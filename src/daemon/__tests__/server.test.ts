@@ -254,6 +254,166 @@ describe("DaemonServer", () => {
   });
 });
 
+describe("DaemonServer attach / state", () => {
+  it("should reject attach when the daemon has no session", async () => {
+    const { daemon } = await startFixture();
+    await expect(daemon.request(DaemonCommands.attach, {})).rejects.toThrow(/no active session/i);
+  });
+
+  it("should reject attach for an unknown session id", async () => {
+    const { daemon } = await startFixture();
+    await expect(
+      daemon.request(DaemonCommands.attach, { sessionId: "session_missing" }),
+    ).rejects.toThrow(/not found/i);
+  });
+
+  it("should attach to an explicit session and return its metadata and config", async () => {
+    const { daemon } = await startFixture();
+    const sessionId = await startSession(daemon);
+
+    const meta = (await daemon.request(DaemonCommands.attach, { sessionId })) as {
+      sessionId: string;
+      protocol: string;
+      connected: boolean;
+      host: string;
+      port: number;
+      config: { protocol: string };
+    };
+    expect(meta.sessionId).toBe(sessionId);
+    expect(meta.protocol).toBe("mock");
+    expect(meta.connected).toBe(true);
+    expect(meta.host).toBe("127.0.0.1");
+    expect(meta.port).toBe(5005);
+    expect(meta.config.protocol).toBe("mock");
+  });
+
+  it("should attach to the daemon's current session when no id is given", async () => {
+    const { daemon } = await startFixture();
+    const first = await startSession(daemon);
+    const second = await startSession(daemon);
+    expect(second).not.toBe(first);
+
+    const meta = (await daemon.request(DaemonCommands.attach, {})) as { sessionId: string };
+    expect(meta.sessionId).toBe(second);
+
+    const explicit = (await daemon.request(DaemonCommands.attach, { sessionId: first })) as {
+      sessionId: string;
+    };
+    expect(explicit.sessionId).toBe(first);
+
+    const back = (await daemon.request(DaemonCommands.attach, {})) as { sessionId: string };
+    expect(back.sessionId).toBe(first);
+  });
+
+  it("should persist active thread and frame state across requests", async () => {
+    const { daemon } = await startFixture();
+    const sessionId = await startSession(daemon);
+
+    const initial = (await daemon.request(DaemonCommands.state, {}, sessionId)) as {
+      activeThreadId?: string;
+      activeFrameIndex: number;
+    };
+    expect(initial.activeThreadId).toBeUndefined();
+    expect(initial.activeFrameIndex).toBe(0);
+
+    await daemon.request(
+      DaemonCommands.state,
+      { activeThreadId: "7", activeFrameIndex: 2 },
+      sessionId,
+    );
+
+    const after = (await daemon.request(DaemonCommands.state, {}, sessionId)) as {
+      activeThreadId?: string;
+      activeFrameIndex: number;
+    };
+    expect(after.activeThreadId).toBe("7");
+    expect(after.activeFrameIndex).toBe(2);
+  });
+
+  it("should reject state for an unknown session", async () => {
+    const { daemon } = await startFixture();
+    await expect(
+      daemon.request(DaemonCommands.state, {}, "session_missing"),
+    ).rejects.toThrow(/not found|no active session/i);
+  });
+});
+
+describe("DaemonServer await cursor", () => {
+  it("should consume stop events sequentially via the server-side await cursor", async () => {
+    const { daemon, server } = await startFixture();
+    const sessionId = await startSession(daemon);
+
+    // Consumer A (fresh connection, cursor mode) consumes the first stop event
+    lastMock?.enqueue(makeEvent("breakpoint", ["first"]));
+    await vi_waitForEvents(daemon, sessionId, 1);
+    const hitA = (await daemon.awaitStop(2000)) as { event: DebugEvent };
+    expect(hitA.event.type).toBe("breakpoint");
+    expect(hitA.event.data).toEqual(["first"]);
+
+    // Consumer B (another fresh connection, simulating a new CLI process)
+    // must NOT receive the already-consumed event and must wait instead.
+    const clientB = await DaemonClient.connect(server.socketPath);
+    clients.push(clientB);
+    const t0 = Date.now();
+    const miss = await clientB.awaitStop(300);
+    expect(miss).toBeNull();
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(250);
+
+    // The next stop event goes to consumer B
+    lastMock?.enqueue(makeEvent("exception"));
+    await vi_waitForEvents(daemon, sessionId, 2);
+    const hitB = (await clientB.awaitStop(2000)) as { event: DebugEvent };
+    expect(hitB.event.type).toBe("exception");
+  });
+
+  it("should not re-deliver the same stop event for explicit-session awaits", async () => {
+    const { daemon } = await startFixture();
+    const sessionId = await startSession(daemon);
+    lastMock?.enqueue(makeEvent("breakpoint"));
+    await vi_waitForEvents(daemon, sessionId, 1);
+
+    const first = await daemon.awaitStop(1000, sessionId);
+    expect(first).not.toBeNull();
+
+    // Client tracked the per-session watermark: nothing new → null
+    const second = await daemon.awaitStop(150, sessionId);
+    expect(second).toBeNull();
+  });
+});
+
+describe("DaemonServer waitForEvent cursor", () => {
+  it("should return already-buffered events without duplication", async () => {
+    const { daemon } = await startFixture();
+    const sessionId = await startSession(daemon);
+    lastMock?.enqueue(makeEvent("output", ["one"]));
+    lastMock?.enqueue(makeEvent("output", ["two"]));
+    await vi_waitForEvents(daemon, sessionId, 2);
+
+    const first = (await daemon.request(DaemonCommands.waitForEvent, { timeoutMs: 0 }, sessionId)) as DebugEvent | null;
+    expect(first?.data).toEqual(["one"]);
+
+    const second = (await daemon.request(DaemonCommands.waitForEvent, { timeoutMs: 0 }, sessionId)) as DebugEvent | null;
+    expect(second?.data).toEqual(["two"]);
+
+    const third = (await daemon.request(DaemonCommands.waitForEvent, { timeoutMs: 0 }, sessionId)) as DebugEvent | null;
+    expect(third).toBeNull();
+  });
+
+  it("should wait for a new event when the cursor is fully consumed", async () => {
+    const { daemon } = await startFixture();
+    const sessionId = await startSession(daemon);
+
+    const pending = daemon.request(DaemonCommands.waitForEvent, { timeoutMs: 2000 }, sessionId) as Promise<DebugEvent | null>;
+    setTimeout(() => lastMock?.enqueue(makeEvent("output", ["fresh"])), 50);
+    const event = await pending;
+    expect(event?.data).toEqual(["fresh"]);
+
+    // Consumed exactly once
+    const again = (await daemon.request(DaemonCommands.waitForEvent, { timeoutMs: 0 }, sessionId)) as DebugEvent | null;
+    expect(again).toBeNull();
+  });
+});
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 async function vi_waitForEvents(daemon: DaemonClient, sessionId: string, count: number, timeoutMs = 3000): Promise<void> {

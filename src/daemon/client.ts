@@ -2,8 +2,11 @@
  * Daemon Client
  *
  * Request/response client for the DaemonServer IPC protocol.
- * Tracks the server's event-buffer sequence watermark (`lastSeq`) so that
- * `awaitStop()` waits for events that occurred after the last observed one.
+ * Tracks per-session event-buffer sequence watermarks so that explicit
+ * `awaitStop(afterSeq)` calls wait for events after the last observed one.
+ * When no watermark is available (fresh CLI process, no explicit session),
+ * the server-side await cursor is used instead, which persists across
+ * client connections.
  */
 
 import { createIpcConnection, resolveSocketPath } from "../ipc/index.js";
@@ -28,6 +31,9 @@ interface PendingRequest {
   resolve: (value: unknown) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+  sessionId?: string;
+  /** Whether this request is an `await` — only those advance the watermark */
+  isAwait?: boolean;
 }
 
 // ─── DaemonClient ────────────────────────────────────────────────────────────
@@ -37,12 +43,26 @@ export class DaemonClient {
   private nextId = 1;
   private pending = new Map<number, PendingRequest>();
   private requestTimeoutMs: number;
-  private _lastSeq = 0;
+  private lastSeqBySession = new Map<string, number>();
+  private disconnectHandlers: Array<() => void> = [];
+  private closed = false;
 
   private constructor(conn: IpcConnection, requestTimeoutMs: number) {
     this.conn = conn;
     this.requestTimeoutMs = requestTimeoutMs;
     this.conn.onData((msg) => this.handleMessage(msg as IpcResponse));
+    this.conn.onClose(() => {
+      // Reject in-flight requests immediately instead of letting them
+      // run into the request timeout.
+      this.rejectPending(new DaemonError("connection_closed", "Daemon connection closed"));
+      for (const cb of this.disconnectHandlers) {
+        try {
+          cb();
+        } catch {
+          // Listener errors must not break the disconnect path
+        }
+      }
+    });
   }
 
   /**
@@ -55,9 +75,18 @@ export class DaemonClient {
     return new DaemonClient(conn, timeoutMs);
   }
 
-  /** Latest event-buffer sequence watermark reported by the daemon */
+  /** Register a callback invoked when the IPC connection drops */
+  onClose(cb: () => void): void {
+    this.disconnectHandlers.push(cb);
+  }
+
+  /** Highest event-buffer sequence watermark observed for any session */
   get lastSeq(): number {
-    return this._lastSeq;
+    let max = 0;
+    for (const seq of this.lastSeqBySession.values()) {
+      if (seq > max) max = seq;
+    }
+    return max;
   }
 
   /**
@@ -77,7 +106,7 @@ export class DaemonClient {
         this.pending.delete(id);
         reject(new DaemonError("timeout", `Daemon request '${command}' timed out`));
       }, this.requestTimeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, { resolve, reject, timer, sessionId, isAwait: command === DaemonCommands.await });
 
       const req: IpcRequest = { id, command, params, sessionId };
       try {
@@ -91,17 +120,27 @@ export class DaemonClient {
   }
 
   /**
-   * Wait for the next stop event (breakpoint hit, pause, exception...)
-   * that occurred after the last observed sequence number.
+   * Wait for the next stop event (breakpoint hit, pause, exception...).
+   *
+   * Watermark resolution order:
+   * 1. Explicit `afterSeq` — stateless usage (multiple consumers, SDK).
+   * 2. Per-session watermark tracked on this client (when `sessionId` is given).
+   * 3. Server-side await cursor — persists across client connections, so a
+   *    fresh CLI process waits for events after the last consumed one.
+   *
    * @param timeoutMs - Maximum time to wait (default 30000)
    * @param sessionId - Target session
+   * @param afterSeq - Explicit sequence watermark (optional)
    */
-  awaitStop(timeoutMs = 30000, sessionId?: string): Promise<unknown> {
-    return this.request(
-      DaemonCommands.await,
-      { afterSeq: this._lastSeq, timeoutMs },
-      sessionId,
-    );
+  awaitStop(timeoutMs = 30000, sessionId?: string, afterSeq?: number): Promise<unknown> {
+    const explicit =
+      afterSeq ??
+      (sessionId !== undefined ? this.lastSeqBySession.get(sessionId) : undefined);
+    const params: Record<string, unknown> = { timeoutMs };
+    if (explicit !== undefined) {
+      params["afterSeq"] = explicit;
+    }
+    return this.request(DaemonCommands.await, params, sessionId);
   }
 
   /**
@@ -142,21 +181,27 @@ export class DaemonClient {
 
   /**
    * Called by DaemonProtocolClient when a remote session is closed, so the
-   * client stops treating the (now invalid) session as the current one.
+   * client drops the (now invalid) session's tracked watermark.
    */
-  notifySessionClosed(_sessionId: string): void {
-    this._lastSeq = 0;
+  notifySessionClosed(sessionId: string): void {
+    this.lastSeqBySession.delete(sessionId);
   }
 
   /** Close the IPC connection and reject all pending requests */
   close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.rejectPending(new DaemonError("connection_closed", "Daemon connection closed"));
+    this.conn.close();
+  }
+
+  private rejectPending(err: DaemonError): void {
     const pending = Array.from(this.pending.values());
     this.pending.clear();
     for (const p of pending) {
       clearTimeout(p.timer);
-      p.reject(new DaemonError("connection_closed", "Daemon connection closed"));
+      p.reject(err);
     }
-    this.conn.close();
   }
 
   private handleMessage(res: IpcResponse): void {
@@ -166,8 +211,9 @@ export class DaemonClient {
     this.pending.delete(res.id);
     clearTimeout(entry.timer);
 
-    if (typeof res.seq === "number" && res.seq > this._lastSeq) {
-      this._lastSeq = res.seq;
+    const sid = entry.sessionId;
+    if (entry.isAwait && sid && typeof res.seq === "number" && res.seq > (this.lastSeqBySession.get(sid) ?? 0)) {
+      this.lastSeqBySession.set(sid, res.seq);
     }
 
     if (res.ok) {

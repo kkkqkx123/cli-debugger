@@ -20,6 +20,8 @@ import type { BreakpointInfo } from "../types/debug.js";
 import { detectProtocol } from "../sdk/config/index.js";
 import { readSourceContext } from "../sdk/query/index.js";
 import { DaemonClient, remoteClientFactory } from "../daemon/index.js";
+import { DaemonProtocolClient } from "../daemon/index.js";
+import type { RemoteSessionMeta } from "../daemon/index.js";
 import { DaemonCommands } from "../daemon/index.js";
 import { STOP_EVENT_TYPES } from "../daemon/index.js";
 import { resolveSocketPath } from "../ipc/index.js";
@@ -56,16 +58,61 @@ function requireClient(): NonNullable<ReturnType<typeof sessionManager.getCurren
 }
 
 /**
+ * Load session state (active thread / frame). Daemon mode reads the
+ * daemon-side persistent state so it survives across CLI processes.
+ */
+async function loadSessionState(): Promise<{
+  activeThreadId?: string;
+  activeFrameIndex: number;
+}> {
+  if (daemonMode && daemonClient) {
+    try {
+      return (await daemonClient.request(DaemonCommands.state, {})) as {
+        activeThreadId?: string;
+        activeFrameIndex: number;
+      };
+    } catch {
+      // No session yet — fall through to local defaults
+    }
+  }
+  return {
+    activeThreadId: sessionManager.getActiveThread(),
+    activeFrameIndex: sessionManager.getActiveFrameIndex(),
+  };
+}
+
+/**
+ * Persist session state locally and, in daemon mode, on the daemon side.
+ */
+async function saveSessionState(
+  patch: { activeThreadId?: string; activeFrameIndex?: number },
+): Promise<void> {
+  if (patch.activeThreadId !== undefined) {
+    sessionManager.setActiveThread(patch.activeThreadId);
+  }
+  if (patch.activeFrameIndex !== undefined) {
+    sessionManager.setActiveFrameIndex(patch.activeFrameIndex);
+  }
+  if (daemonMode && daemonClient) {
+    try {
+      await daemonClient.request(DaemonCommands.state, patch);
+    } catch {
+      // State persistence is best-effort
+    }
+  }
+}
+
+/**
  * Get the active thread ID or the first available one
  */
 async function resolveThreadId(threadId?: string): Promise<string> {
   if (threadId) {
-    sessionManager.setActiveThread(threadId);
+    await saveSessionState({ activeThreadId: threadId });
     return threadId;
   }
 
-  const existing = sessionManager.getActiveThread();
-  if (existing) return existing;
+  const state = await loadSessionState();
+  if (state.activeThreadId) return state.activeThreadId;
 
   const client = requireClient();
   const threads = await client.threads();
@@ -76,7 +123,7 @@ async function resolveThreadId(threadId?: string): Promise<string> {
 
   const first = threads[0];
   if (first) {
-    sessionManager.setActiveThread(first.id);
+    await saveSessionState({ activeThreadId: first.id });
     return first.id;
   }
 
@@ -91,7 +138,8 @@ async function buildAutoContext(
   const client = requireClient();
   const ctx: AutoContext = {};
 
-  const tid = threadId ?? sessionManager.getActiveThread();
+  const state = await loadSessionState();
+  const tid = threadId ?? state.activeThreadId;
   const opts = {
     includeSource: true,
     includeLocals: true,
@@ -136,8 +184,7 @@ async function buildAutoContext(
 
           // Locals
           if (opts.includeLocals) {
-            const frameIndex = sessionManager.getActiveFrameIndex();
-            ctx.locals = await client.locals(tid, frameIndex);
+            ctx.locals = await client.locals(tid, state.activeFrameIndex);
           }
         }
       }
@@ -170,14 +217,11 @@ program
   .option("--session <id>", "Session ID to use")
   .option("--daemon", "Route all commands through the persistent debug daemon")
   .option("--socket <path>", "Daemon socket path (implies --daemon for session commands)")
-  .hook("preAction", async (thisCommand) => {
+  .hook("preAction", async (thisCommand, actionCommand) => {
     const opts = thisCommand.optsWithGlobals() as Record<string, unknown>;
     outputMode = opts["json"] ? "json" : "text";
     contextLines = parseInt((opts["contextLines"] as string) ?? "5", 10) || 5;
     const sessionId = opts["session"] as string | undefined;
-    if (sessionId) {
-      sessionManager.setCurrentSession(sessionId);
-    }
 
     const socket = opts["socket"] as string | undefined;
     if (socket) {
@@ -185,7 +229,8 @@ program
     }
 
     daemonMode = Boolean(opts["daemon"]) || Boolean(socket);
-    if (!daemonMode || thisCommand.name() === "daemon") return;
+    const actionName = actionCommand?.name() ?? "";
+    if (!daemonMode || actionName === "daemon") return;
 
     try {
       daemonClient = await DaemonClient.connect(daemonSocketPath);
@@ -197,6 +242,34 @@ program
       process.exit(2);
     }
     sessionManager.setClientFactory(remoteClientFactory(daemonClient));
+
+    // Attach to a persistent daemon session so single commands
+    // (threads/step/break/...) can operate on it across CLI processes.
+    if (actionName === "debug" || actionName === "sessions") return;
+    try {
+      const meta = (await daemonClient.request(
+        DaemonCommands.attach,
+        sessionId ? { sessionId } : {},
+      )) as RemoteSessionMeta;
+      sessionManager.registerSession(
+        new DaemonProtocolClient(daemonClient, meta),
+        meta.config ?? {
+          protocol: meta.protocol,
+          host: meta.host ?? "daemon",
+          port: meta.port ?? 0,
+          timeout: 30000,
+        },
+      );
+    } catch {
+      if (sessionId) {
+        writeError(
+          `Session '${sessionId}' not found on daemon at ${daemonSocketPath}`,
+          outputMode,
+        );
+        process.exit(1);
+      }
+      // No session to attach — command handlers surface it themselves.
+    }
   });
 
 // ─── debug - Start a debug session ──────────────────────────────────────────
@@ -476,15 +549,38 @@ program
           const [, file, lineStr] = match;
           const bpId = await client.setBreakpoint(`${file}:${lineStr}`);
           await client.resume(tid);
-          // The temp breakpoint will be hit naturally; auto-context will show it
           writeMessage(`Running to ${options.to}...`, outputMode);
-          await emitAutoContext(tid);
-          // Clean up temp breakpoint
+
+          let hitThreadId: string | undefined;
           try {
-            await client.removeBreakpoint(bpId);
-          } catch {
-            // Ignore
+            if (daemonMode && daemonClient) {
+              const hit = (await daemonClient.awaitStop(30000)) as {
+                event: { threadId?: string };
+              } | null;
+              hitThreadId = hit?.event?.threadId;
+            } else {
+              const deadline = Date.now() + 30000;
+              while (Date.now() < deadline) {
+                const remaining = Math.max(deadline - Date.now(), 50);
+                const event = await client.waitForEvent(remaining);
+                if (event && STOP_EVENT_TYPES.includes(event.type)) {
+                  hitThreadId = event.threadId;
+                  break;
+                }
+              }
+            }
+          } finally {
+            try {
+              await client.removeBreakpoint(bpId);
+            } catch {
+              // Ignore
+            }
           }
+
+          if (hitThreadId) {
+            await saveSessionState({ activeThreadId: hitThreadId });
+          }
+          await emitAutoContext(hitThreadId ?? tid);
         } else {
           writeError("Invalid --to format. Use file:line (e.g., src/main.ts:42)", outputMode);
           return;
@@ -556,7 +652,9 @@ breakCmd
   .description("Add a breakpoint")
   .argument("<location>", "Breakpoint location (file:line or file:line:condition; use 'exception' for exception breakpoints)")
   .option("--type <type>", "Breakpoint type: line, exception, method-entry, method-exit (default: line)", "line")
-  .action(async (location: string, options: { type?: string }) => {
+  .option("--condition <expr>", "Breakpoint condition (overrides the inline file:line:condition form)")
+  .option("--hit-count <n>", "Hit count (reported as unsupported and ignored if no backend implements it)")
+  .action(async (location: string, options: { type?: string; condition?: string; hitCount?: string }) => {
     try {
       const client = requireClient();
       const bpType = (options.type ?? "line") as "line" | "exception" | "method-entry" | "method-exit";
@@ -574,8 +672,19 @@ breakCmd
         fileLine = location;
       }
 
+      if (options.condition) {
+        condition = options.condition;
+      }
+
+      if (options.hitCount !== undefined) {
+        writeMessage(
+          "--hit-count is not supported by any protocol backend; the value was ignored.",
+          outputMode,
+        );
+      }
+
       const bpId = await client.setBreakpoint(fileLine, condition, bpType);
-      writeSuccess(`Breakpoint ${bpId} set at ${location} (type: ${bpType})`, outputMode);
+      writeSuccess(`Breakpoint ${bpId} set at ${fileLine} (type: ${bpType})`, outputMode);
       await emitAutoContext();
     } catch (err) {
       writeError(`Add breakpoint failed: ${err instanceof Error ? err.message : String(err)}`, outputMode);
@@ -609,6 +718,68 @@ breakCmd
       await emitAutoContext();
     } catch (err) {
       writeError(`Clear breakpoints failed: ${err instanceof Error ? err.message : String(err)}`, outputMode);
+    }
+  });
+
+breakCmd
+  .command("enable")
+  .alias("on")
+  .description("Enable a breakpoint")
+  .argument("<id>", "Breakpoint ID to enable")
+  .action(async (id: string) => {
+    try {
+      requireClient();
+      await sessionManager.enableBreakpoint(id, sessionManager.getCurrentSessionId());
+      writeSuccess(`Breakpoint ${id} enabled`, outputMode);
+      await emitAutoContext();
+    } catch (err) {
+      writeError(`Enable breakpoint failed: ${err instanceof Error ? err.message : String(err)}`, outputMode);
+    }
+  });
+
+breakCmd
+  .command("disable")
+  .alias("off")
+  .description("Disable a breakpoint")
+  .argument("<id>", "Breakpoint ID to disable")
+  .action(async (id: string) => {
+    try {
+      requireClient();
+      await sessionManager.disableBreakpoint(id, sessionManager.getCurrentSessionId());
+      writeSuccess(`Breakpoint ${id} disabled`, outputMode);
+      await emitAutoContext();
+    } catch (err) {
+      writeError(`Disable breakpoint failed: ${err instanceof Error ? err.message : String(err)}`, outputMode);
+    }
+  });
+
+// ─── frame - Select the active stack frame ───────────────────────────────────
+
+program
+  .command("frame")
+  .description("Select the active stack frame (index, up, or down)")
+  .argument("<target>", "Frame index, or 'up'/'down' to move relative")
+  .action(async (target: string) => {
+    try {
+      requireClient();
+      const current = (await loadSessionState()).activeFrameIndex;
+      let index: number;
+      if (target === "up") {
+        index = current + 1;
+      } else if (target === "down") {
+        index = Math.max(0, current - 1);
+      } else {
+        index = parseInt(target, 10);
+        if (isNaN(index) || index < 0) {
+          writeError("Invalid frame target. Use an index >= 0, 'up' or 'down'.", outputMode);
+          return;
+        }
+      }
+      await saveSessionState({ activeFrameIndex: index });
+      writeSuccess(`Active frame: ${index}`, outputMode);
+      await emitAutoContext();
+    } catch (err) {
+      writeError(`Frame switch failed: ${err instanceof Error ? err.message : String(err)}`, outputMode);
     }
   });
 
@@ -793,7 +964,7 @@ program
         writeError(`Thread ${id} not found`, outputMode);
         return;
       }
-      sessionManager.setActiveThread(id);
+      await saveSessionState({ activeThreadId: id });
       writeSuccess(`Switched to thread ${id}: ${thread.name}`, outputMode);
       await emitAutoContext(id);
     } catch (err) {

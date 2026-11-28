@@ -155,11 +155,12 @@ export class EventBuffer {
       }
     }
 
-    const anyWaiters = [...this.anyWaiters];
-    this.anyWaiters = [];
-    for (const w of anyWaiters) {
-      clearTimeout(w.timer);
-      w.resolve(buffered);
+    // Single consumer: only the earliest waiter receives this event so
+    // concurrent consumers do not double-consume the same event.
+    const waiter = this.anyWaiters.shift();
+    if (waiter) {
+      clearTimeout(waiter.timer);
+      waiter.resolve(buffered);
     }
   }
 

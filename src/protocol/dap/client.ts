@@ -122,7 +122,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
 
       // Step 3: Launch/Attach
       // Use the "request" field from launchConfig to determine the command
-      const launchRequest = (this.adapterConfig.launchConfig.request as string) || "launch";
+      const launchRequest = (this.adapterConfig.launchConfig["request"] as string) || "launch";
       // Fire the request but don't block — some adapters defer the response
       transport.sendRequest(launchRequest, {
         ...this.adapterConfig.launchConfig,
@@ -896,7 +896,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
           context: "repl",
         };
         if (frameId !== undefined) {
-          evalArgs.frameId = frameId;
+          evalArgs["frameId"] = frameId;
         }
         const response = await this.sendDAPRequest("evaluate", evalArgs);
         const body = response.body as { result?: string; type?: string } | undefined;

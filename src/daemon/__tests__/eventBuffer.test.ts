@@ -136,6 +136,18 @@ describe("EventBuffer", () => {
       const buf = new EventBuffer();
       expect(await buf.waitForAny(40)).toBeNull();
     });
+
+    it("should deliver each pushed event to exactly one waiter (single consumer)", async () => {
+      const buf = new EventBuffer();
+      const w1 = buf.waitForAny(1000);
+      const w2 = buf.waitForAny(1000);
+      buf.push(makeEvent({ type: "output" }));
+      buf.push(makeEvent({ type: "thread" }));
+      const r1 = await w1;
+      const r2 = await w2;
+      expect(r1?.event.type).toBe("output");
+      expect(r2?.event.type).toBe("thread");
+    });
   });
 
   describe("STOP_EVENT_TYPES", () => {

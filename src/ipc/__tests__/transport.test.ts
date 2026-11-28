@@ -211,4 +211,43 @@ describe("IPC server / connection roundtrip", () => {
     client.close();
     socketDirCleanup(serverPath);
   });
+
+  it("should refuse to listen when the endpoint already has a live listener", async () => {
+    if (os.platform() === "win32") return;
+    const serverPath = makeSocketPath("busy");
+    const first = await createIpcServer(serverPath, (conn) => {
+      conn.onData((msg) => conn.send({ pong: msg }));
+    });
+    createdServers.push(first);
+
+    await expect(createIpcServer(serverPath, () => {})).rejects.toThrow(/already in use/);
+
+    // The original listener must keep working
+    const client = await createIpcConnection(serverPath);
+    const done = new Promise<void>((resolve) => client.onData(() => resolve()));
+    client.send({ probe: true });
+    await done;
+    client.close();
+    socketDirCleanup(serverPath);
+  });
+
+  it("should notify onClose when the peer closes the connection", async () => {
+    const serverPath = makeSocketPath("close-notify");
+    let serverSideClosed = false;
+    const server = await createIpcServer(serverPath, (conn) => {
+      conn.onClose(() => {
+        serverSideClosed = true;
+      });
+    });
+    createdServers.push(server);
+
+    const client = await createIpcConnection(serverPath);
+    const closed = new Promise<void>((resolve) => client.onClose(resolve));
+    client.close();
+    await closed;
+
+    await new Promise((r) => setTimeout(r, 50));
+    expect(serverSideClosed).toBe(true);
+    socketDirCleanup(serverPath);
+  });
 });

@@ -107,6 +107,9 @@ export class DebuggerEventEmitter extends EventEmitter {
       } catch {
         // Timeout is normal — continue polling
       }
+      // Yield to the macrotask queue so clients that resolve instantly
+      // cannot turn this loop into an unbounded microtask storm.
+      await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
 

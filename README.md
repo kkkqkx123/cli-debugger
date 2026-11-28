@@ -4,24 +4,29 @@
 
 ## 项目状态
 
-✅ 已完成核心接口和类型定义
-🚧 JDWP 协议实现进行中
+✅ 核心协议层（JDWP/DLV/LLDB/py-debug/js-debug）与会话管理
+✅ Daemon 持久会话（IPC + 事件缓冲 + await 语义）
+🚧 性能分析设计（docs/perf）
 
 ## 项目结构
 
 ```
 cli-debugger/
-├── src/                           # 源代码
-│   ├── index.ts                   # 主入口
-│   └── protocol/                  # 协议层
-│       ├── index.ts               # 模块导出
-│       ├── types.ts               # 类型定义
-│       ├── base.ts                # DebugProtocol 接口
-│       ├── errors.ts              # 错误类型
-│       └── client.ts              # 客户端工厂
-├── test/                          # 测试文件
-│   └── protocol/
-│       └── client.test.ts
+├── src/
+│   ├── index.ts                   # 主入口（汇出全部公开 API）
+│   ├── protocol/                  # 协议层（dap/dlv/jdwp/lldb/py-debug/js-debug）
+│   ├── session/                   # 会话管理（SessionManager）
+│   ├── sdk/                       # SDK facade（Debugger/查询/断言/格式化）
+│   ├── daemon/                    # Daemon 持久会话（服务端/客户端/事件缓冲）
+│   ├── ipc/                       # IPC 传输（length-prefixed JSON 帧）
+│   ├── cli/                       # CLI 入口（dap 命令）
+│   ├── config/                    # 配置加载与校验
+│   ├── output/                    # 输出格式化
+│   ├── monitor/                   # 进程监控
+│   ├── platform/                  # 平台进程操作
+│   └── types/                     # 类型定义
+├── docs/                          # 设计文档（plans/perf）
+├── tests/                         # e2e 测试
 ├── package.json
 ├── tsconfig.json
 └── vitest.config.ts
@@ -112,6 +117,62 @@ await client.resume(threads[0].id);
 // 关闭连接
 await client.close();
 ```
+
+## Daemon 持久会话
+
+默认模式为无状态直连：每条 `dap` 命令独立运行并在退出时关闭自己创建的会话。启用 daemon 后，调试会话与事件缓冲托管在常驻进程中，跨命令持久存在。
+
+### CLI 用法
+
+```bash
+# 启动/查看/停止 daemon（默认 socket: $XDG_RUNTIME_DIR/cli-debugger-daemon.sock）
+dap daemon start
+dap daemon status
+dap daemon stop
+
+# --daemon 开启持久会话模式（会话在 daemon 进程中存活）
+dap --daemon debug --program ./app &
+dap --daemon break add main.go:10
+dap --daemon continue
+dap --daemon await -t 30000        # 等待下一个 stop 事件（服务端水位，跨进程不重复消费）
+dap --daemon context
+dap --daemon output --follow
+
+# 多会话：--session 指定要附着的会话，thread/frame 切换持久在 daemon 侧
+dap --daemon sessions
+dap --daemon --session session_xxx threads
+dap --daemon thread <thread-id>
+dap --daemon frame up              # 支持索引 / up / down
+
+# 断点增强
+dap --daemon break add main.go:10 --condition 'i > 5'
+dap --daemon break disable bp_1
+dap --daemon break enable bp_1
+
+# 会话与 daemon 生命周期
+dap --daemon stop [session-id]
+dap daemon stop                    # 停止 daemon（关闭全部会话）
+```
+
+### SDK 用法
+
+```typescript
+import { Debugger } from "cli-debugger";
+
+// 会话托管在 daemon 进程，事件与活动上下文跨连接持久
+const dbg = await Debugger.connectViaDaemon({ protocol: "jdwp", port: 5005 });
+dbg.on("breakpoint", (e) => console.log(e.location));
+await dbg.disconnect();
+
+// 或在已有实例上启用
+const dbg2 = new Debugger({ protocol: "dlv", port: 2345 });
+await dbg2.useDaemon();
+await dbg2.connect();
+```
+
+### 安全说明
+
+默认 socket 位于 `$XDG_RUNTIME_DIR`（用户私有运行时目录，POSIX；Windows 为命名管道）。在多用户机器上请勿把 socket 放到公共可写目录。daemon 的远程调用采用方法白名单，未列入白名单的方法会被拒绝。
 
 ## 开发
 

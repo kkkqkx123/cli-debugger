@@ -69,11 +69,21 @@ const DEFAULT_SOCKET_NAME = "cli-debugger-daemon.sock";
 const ENV_SOCKET_PATH = "CLI_DEBUGGER_SOCK";
 
 /**
+ * Default directory for daemon sockets.
+ * Prefers the user-private XDG runtime directory; falls back to `os.tmpdir()`.
+ */
+export function defaultSocketDir(): string {
+  const xdg = process.env["XDG_RUNTIME_DIR"];
+  if (xdg && xdg.length > 0) return xdg;
+  return os.tmpdir();
+}
+
+/**
  * Resolve the IPC endpoint path.
  *
  * - Empty input falls back to `CLI_DEBUGGER_SOCK` or the platform default.
  * - A bare name (no path separators) is expanded into the default socket
- *   directory (`os.tmpdir()` on POSIX, the pipe namespace on Windows).
+ *   directory (see defaultSocketDir, or the pipe namespace on Windows).
  * - Named pipe paths (`\\.\pipe\...`) and absolute paths are returned as-is.
  *
  * @param raw - User-provided socket path or name (optional)
@@ -86,7 +96,7 @@ export function resolveSocketPath(raw?: string): string {
     if (raw.startsWith(WINDOWS_PIPE_PREFIX)) return raw;
     if (isWindows) return `${WINDOWS_PIPE_PREFIX}${raw.replace(/[\\/]+$/, "")}`;
     if (!raw.includes("/") && !raw.includes("\\")) {
-      return path.join(os.tmpdir(), raw);
+      return path.join(defaultSocketDir(), raw);
     }
     return raw;
   }
@@ -95,7 +105,7 @@ export function resolveSocketPath(raw?: string): string {
   if (envPath && envPath.length > 0) return envPath;
 
   if (isWindows) return `${WINDOWS_PIPE_PREFIX}cli-debugger-daemon`;
-  return path.join(os.tmpdir(), DEFAULT_SOCKET_NAME);
+  return path.join(defaultSocketDir(), DEFAULT_SOCKET_NAME);
 }
 
 // ─── Connection Abstraction ──────────────────────────────────────────────────
@@ -106,6 +116,8 @@ export interface IpcConnection {
   send(msg: object): void;
   /** Register a callback for decoded incoming messages */
   onData(cb: (msg: object) => void): void;
+  /** Register a callback invoked when the connection closes */
+  onClose(cb: () => void): void;
   /** Close the connection */
   close(): void;
 }
@@ -123,6 +135,7 @@ export interface IpcServerHandle {
 function wrapSocket(socket: net.Socket): IpcConnection {
   const decode = frameDecoder();
   const handlers: Array<(msg: object) => void> = [];
+  const closeHandlers: Array<() => void> = [];
 
   socket.setNoDelay(true);
 
@@ -145,6 +158,18 @@ function wrapSocket(socket: net.Socket): IpcConnection {
     }
   });
 
+  const notifyClose = (): void => {
+    for (const cb of closeHandlers) {
+      try {
+        cb();
+      } catch {
+        // Listener errors must not break the close path
+      }
+    }
+  };
+  socket.on("close", notifyClose);
+  socket.on("error", notifyClose);
+
   return {
     send(msg: object): void {
       if (socket.destroyed || !socket.writable) return;
@@ -153,6 +178,9 @@ function wrapSocket(socket: net.Socket): IpcConnection {
     onData(cb: (msg: object) => void): void {
       handlers.push(cb);
     },
+    onClose(cb: () => void): void {
+      closeHandlers.push(cb);
+    },
     close(): void {
       socket.end();
       socket.destroy();
@@ -160,19 +188,55 @@ function wrapSocket(socket: net.Socket): IpcConnection {
   };
 }
 
+// ─── Occupancy Probe ─────────────────────────────────────────────────────────
+
+/**
+ * Probe whether an IPC endpoint currently has a live listener.
+ * Resolves true only when a connection is established.
+ */
+function probeSocketActive(path: string, timeoutMs = 500): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (active: boolean): void => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      clearTimeout(timer);
+      resolve(active);
+    };
+    const socket = net.connect(path);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+  });
+}
+
 // ─── Server / Client ─────────────────────────────────────────────────────────
 
 /**
  * Create an IPC server listening on the given path.
- * On POSIX, a stale socket file at the same path is removed first.
+ * On POSIX, a stale socket file at the same path is removed first;
+ * an endpoint with a live listener is rejected instead of being unlinked.
  * @param path - Socket path (see resolveSocketPath)
  * @param onConnection - Called for each accepted connection
  * @returns The server handle once listening
  */
-export function createIpcServer(
+export async function createIpcServer(
   path: string,
   onConnection: (conn: IpcConnection) => void,
 ): Promise<IpcServerHandle> {
+  if (os.platform() !== "win32" && fs.existsSync(path)) {
+    const active = await probeSocketActive(path);
+    if (active) {
+      throw new Error(`IPC endpoint ${path} is already in use`);
+    }
+    try {
+      fs.unlinkSync(path);
+    } catch {
+      // Stale entry vanished — safe to proceed
+    }
+  }
+
   return new Promise((resolve, reject) => {
     const connections = new Set<IpcConnection>();
     const server = net.createServer((socket) => {
@@ -182,14 +246,6 @@ export function createIpcServer(
       socket.on("error", () => connections.delete(conn));
       onConnection(conn);
     });
-
-    if (os.platform() !== "win32") {
-      try {
-        fs.unlinkSync(path);
-      } catch {
-        // Path absent — safe to proceed
-      }
-    }
 
     server.once("error", (err) => {
       reject(new Error(`Failed to start IPC server on ${path}: ${err.message}`));

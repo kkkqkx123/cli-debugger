@@ -47,6 +47,9 @@ export interface AutoContext {
 /** Output mode for the CLI */
 export type OutputMode = "text" | "json";
 
+/** In-process monotonic counter ensuring unique fallback session IDs */
+let sessionCounter = 0;
+
 /**
  * SessionManager
  *
@@ -83,17 +86,30 @@ export class SessionManager {
     const client = this.clientFactory
       ? await this.clientFactory(config)
       : await createClient(config);
+    return this.registerSession(client, config);
+  }
+
+  /**
+   * Register an already-connected client as a session without opening a
+   * new protocol connection. Used by daemon mode to attach to sessions
+   * hosted by the daemon process.
+   * @param client - Connected protocol client
+   * @param config - Debug configuration backing the session
+   * @param id - Explicit session ID (defaults to the client's daemonSessionId)
+   * @returns Session ID
+   */
+  registerSession(client: DebugProtocol, config: DebugConfig, id?: string): string {
     const daemonSessionId = (client as { daemonSessionId?: string }).daemonSessionId;
-    const id = daemonSessionId ?? `session_${Date.now()}`;
-    this.sessions.set(id, {
+    const sid = id ?? daemonSessionId ?? `session_${Date.now()}_${++sessionCounter}`;
+    this.sessions.set(sid, {
       client,
       config,
       activeFrameIndex: 0,
       createdAt: new Date(),
       disabledBreakpoints: new Map(),
     });
-    this.currentSessionId = id;
-    return id;
+    this.currentSessionId = sid;
+    return sid;
   }
 
   /**

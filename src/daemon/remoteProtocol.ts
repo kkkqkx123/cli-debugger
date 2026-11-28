@@ -21,12 +21,18 @@ import { DaemonCommands } from "./protocol.js";
 
 // ─── Session Metadata ────────────────────────────────────────────────────────
 
-/** Metadata returned by the daemon when a remote session is created */
+/** Metadata returned by the daemon when a remote session is created or attached */
 export interface RemoteSessionMeta {
   sessionId: string;
   protocol: string;
   languages: string[];
   connected: boolean;
+  /** Target host the session is attached to (from the stored config) */
+  host?: string;
+  /** Target port the session is attached to (from the stored config) */
+  port?: number;
+  /** The full debug config stored on the daemon side (attach only) */
+  config?: DebugConfig;
 }
 
 // ─── DaemonProtocolClient ────────────────────────────────────────────────────

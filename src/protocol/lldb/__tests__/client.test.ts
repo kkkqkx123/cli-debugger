@@ -608,7 +608,6 @@ describe("LLDBClient", () => {
       await client.connect();
 
       // 先设置 selected thread 和 frame，使内部状态有值
-      const setThreadSpy = vi.fn().mockResolvedValue({ success: true, threadId: 1 });
       mockCall.mockImplementation((method: string) => {
         if (method === "setSelectedThread") return Promise.resolve({ success: true, threadId: 1 });
         if (method === "setSelectedFrame") return Promise.resolve({ success: true, threadId: 1, frameIndex: 0 });

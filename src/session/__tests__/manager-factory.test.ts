@@ -87,6 +87,29 @@ describe("SessionManager client factory", () => {
       /not registered/,
     );
   });
+
+  it("should register an external client without creating a connection", async () => {
+    const manager = new SessionManager();
+    const mock = createMockClient() as DebugProtocol & { daemonSessionId?: string };
+    mock.daemonSessionId = "session_daemon_attach";
+
+    const id = manager.registerSession(mock, makeConfig());
+    expect(id).toBe("session_daemon_attach");
+    expect(manager.getCurrentClient()).toBe(mock);
+    expect(manager.getCurrentSessionId()).toBe("session_daemon_attach");
+    expect(manager.listSessions()).toHaveLength(1);
+    await manager.closeAllSessions();
+  });
+
+  it("should generate unique session ids for rapid registrations", () => {
+    const manager = new SessionManager();
+    const ids = new Set<string>();
+    for (let i = 0; i < 5; i++) {
+      ids.add(manager.registerSession(createMockClient(), makeConfig()));
+    }
+    expect(ids.size).toBe(5);
+    expect(manager.listSessions()).toHaveLength(5);
+  });
 });
 
 describe("SessionManager breakpoint enable/disable", () => {

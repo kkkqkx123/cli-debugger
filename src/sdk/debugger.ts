@@ -44,6 +44,7 @@ import type { AssertModule } from "./assert/index.js";
 import { createFormat } from "./format/index.js";
 import type { FormatModule } from "./format/index.js";
 import { ConfigBuilder } from "./config/builder.js";
+import { DaemonClient, remoteClientFactory } from "../daemon/index.js";
 
 // ─── Watch Types ─────────────────────────────────────────────────────────────
 
@@ -104,6 +105,7 @@ export class Debugger {
   private _assert: AssertModule | null = null;
   private _format: FormatModule | null = null;
   private _config: DebugConfig;
+  private _daemon: DaemonClient | null = null;
   private _connected = false;
   private _state: "connected" | "disconnected" | "running" | "paused" = "disconnected";
 
@@ -174,7 +176,52 @@ export class Debugger {
     return Debugger.connect(config);
   }
 
+  /**
+   * Create a Debugger whose sessions are hosted by a persistent daemon.
+   * Sessions survive across daemon client connections; events and state
+   * live in the daemon process.
+   *
+   * @param config - Debug configuration or protocol name string
+   * @param socketPath - Daemon socket path (defaults to CLI_DEBUGGER_SOCK or platform default)
+   * @returns Connected Debugger instance
+   *
+   * @example
+   * ```ts
+   * const dbg = await Debugger.connectViaDaemon({ protocol: 'jdwp', port: 5005 });
+   * ```
+   */
+  static async connectViaDaemon(
+    config: DebugConfig | PartialDebugConfig | string,
+    socketPath?: string,
+  ): Promise<Debugger> {
+    const cfg =
+      typeof config === "string"
+        ? DebugConfigSchema.parse({ protocol: config })
+        : DebugConfigSchema.parse(config);
+    const dbg = new Debugger(cfg);
+    await dbg.useDaemon(socketPath);
+    await dbg.connect();
+    return dbg;
+  }
+
   // ─── Connection Management ───
+
+  /**
+   * Route all sessions through a persistent debug daemon.
+   * Must be called before `connect()`.
+   * @param socketPath - Daemon socket path (defaults to CLI_DEBUGGER_SOCK or platform default)
+   */
+  async useDaemon(socketPath?: string): Promise<this> {
+    if (this._connected) {
+      throw new Error("Already connected");
+    }
+    if (this._daemon) {
+      return this;
+    }
+    this._daemon = await DaemonClient.connect(socketPath);
+    this.manager.setClientFactory(remoteClientFactory(this._daemon));
+    return this;
+  }
 
   /**
    * Connect to the debug target.
@@ -204,6 +251,8 @@ export class Debugger {
     await this.manager.closeAllSessions();
     this._connected = false;
     this._state = "disconnected";
+    this._daemon?.close();
+    this._daemon = null;
   }
 
   /**
