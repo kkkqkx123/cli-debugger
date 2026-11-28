@@ -98,13 +98,19 @@ export class SessionManager {
    * @param id - Explicit session ID (defaults to the client's daemonSessionId)
    * @returns Session ID
    */
-  registerSession(client: DebugProtocol, config: DebugConfig, id?: string): string {
+  registerSession(
+    client: DebugProtocol,
+    config: DebugConfig,
+    id?: string,
+    state?: { activeThreadId?: string; activeFrameIndex?: number },
+  ): string {
     const daemonSessionId = (client as { daemonSessionId?: string }).daemonSessionId;
     const sid = id ?? daemonSessionId ?? `session_${Date.now()}_${++sessionCounter}`;
     this.sessions.set(sid, {
       client,
       config,
-      activeFrameIndex: 0,
+      activeThreadId: state?.activeThreadId,
+      activeFrameIndex: state?.activeFrameIndex ?? 0,
       createdAt: new Date(),
       disabledBreakpoints: new Map(),
     });
@@ -140,6 +146,15 @@ export class SessionManager {
   async closeAllSessions(): Promise<void> {
     const ids = Array.from(this.sessions.keys());
     await Promise.all(ids.map((id) => this.closeSession(id)));
+  }
+
+  /**
+   * Drop all local session bookkeeping without closing the remote sessions.
+   * Used when a daemon-backed Debugger disconnects but keeps sessions alive.
+   */
+  clearSessions(): void {
+    this.sessions.clear();
+    this.currentSessionId = undefined;
   }
 
   /**

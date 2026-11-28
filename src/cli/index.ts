@@ -10,6 +10,7 @@
 import process from "node:process";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import "../protocol/index.js";
 import { Command } from "commander";
 import { SessionManager } from "../session/manager.js";
 import type { OutputMode } from "../session/manager.js";
@@ -67,7 +68,11 @@ async function loadSessionState(): Promise<{
 }> {
   if (daemonMode && daemonClient) {
     try {
-      return (await daemonClient.request(DaemonCommands.state, {})) as {
+      return (await daemonClient.request(
+        DaemonCommands.state,
+        {},
+        sessionManager.getCurrentSessionId(),
+      )) as {
         activeThreadId?: string;
         activeFrameIndex: number;
       };
@@ -95,7 +100,11 @@ async function saveSessionState(
   }
   if (daemonMode && daemonClient) {
     try {
-      await daemonClient.request(DaemonCommands.state, patch);
+      await daemonClient.request(
+        DaemonCommands.state,
+        patch,
+        sessionManager.getCurrentSessionId(),
+      );
     } catch {
       // State persistence is best-effort
     }
@@ -164,8 +173,8 @@ async function buildAutoContext(
         const frames = await client.stack(tid);
         ctx.stack = frames;
 
-        // Location from top frame
-        const topFrame = frames[0];
+        // Location from the active frame (frame selection affects locals and context)
+        const topFrame = frames[state.activeFrameIndex] ?? frames[0];
         if (topFrame) {
           ctx.location = {
             file: topFrame.location,
@@ -230,7 +239,8 @@ program
 
     daemonMode = Boolean(opts["daemon"]) || Boolean(socket);
     const actionName = actionCommand?.name() ?? "";
-    if (!daemonMode || actionName === "daemon") return;
+    const parentName = actionCommand?.parent?.name() ?? "";
+    if (!daemonMode || actionName === "daemon" || parentName === "daemon") return;
 
     try {
       daemonClient = await DaemonClient.connect(daemonSocketPath);
@@ -258,6 +268,11 @@ program
           host: meta.host ?? "daemon",
           port: meta.port ?? 0,
           timeout: 30000,
+        },
+        meta.sessionId,
+        {
+          activeThreadId: meta.activeThreadId,
+          activeFrameIndex: meta.activeFrameIndex,
         },
       );
     } catch {
@@ -456,12 +471,16 @@ program
   .action(async () => {
     try {
       if (daemonMode && daemonClient) {
-        const sessions = (await daemonClient.request(DaemonCommands.sessions)) as SessionInfo[];
+        const status = (await daemonClient.status()) as {
+          sessions?: SessionInfo[];
+          currentSessionId?: string;
+        };
+        const sessions = status.sessions ?? [];
         if (sessions.length === 0) {
           writeMessage("No active sessions", outputMode);
           return;
         }
-        const currentId = sessionManager.getCurrentSessionId();
+        const currentId = status.currentSessionId;
         writeTable(
           ["ID", "Protocol", "Target", "Status", "Thread"],
           sessions.map((s) => [
@@ -547,6 +566,15 @@ program
         const match = options.to.match(/^(.+):(\d+)$/);
         if (match) {
           const [, file, lineStr] = match;
+          const sid = sessionManager.getCurrentSessionId();
+          let baselineSeq: number | undefined;
+          if (daemonMode && daemonClient) {
+            try {
+              baselineSeq = await daemonClient.latestSeq(sid);
+            } catch {
+              // Fall back to server-side watermarks
+            }
+          }
           const bpId = await client.setBreakpoint(`${file}:${lineStr}`);
           await client.resume(tid);
           writeMessage(`Running to ${options.to}...`, outputMode);
@@ -554,7 +582,12 @@ program
           let hitThreadId: string | undefined;
           try {
             if (daemonMode && daemonClient) {
-              const hit = (await daemonClient.awaitStop(30000)) as {
+              const hit = (await daemonClient.awaitStop(
+                30000,
+                sid,
+                baselineSeq,
+                baselineSeq === undefined ? "new" : "since",
+              )) as {
                 event: { threadId?: string };
               } | null;
               hitThreadId = hit?.event?.threadId;
@@ -794,7 +827,8 @@ program
   .action(async (threadId?: string, options?: { lines?: string }) => {
     try {
       const client = requireClient();
-      const tid = threadId ?? sessionManager.getActiveThread();
+      const state = await loadSessionState();
+      const tid = threadId ?? state.activeThreadId;
 
       if (!tid) {
         writeError("No thread available. Start a debug session first.", outputMode);
@@ -832,12 +866,14 @@ program
   .description("Evaluate an expression in the current context")
   .argument("<expression>", "Expression to evaluate")
   .argument("[thread-id]", "Thread ID (defaults to active thread)")
-  .option("--frame <index>", "Stack frame index", "0")
+  .option("--frame <index>", "Stack frame index")
   .action(async (expression: string, threadId?: string, options?: { frame?: string }) => {
     try {
       const client = requireClient();
       const tid = await resolveThreadId(threadId);
-      const frameIndex = parseInt(options?.frame ?? "0", 10) || 0;
+      const frameIndex = options?.frame !== undefined
+        ? parseInt(options.frame, 10) || 0
+        : (await loadSessionState()).activeFrameIndex;
 
       // Try extended eval first
       const extClient = sessionManager.getExtendedClient();
@@ -882,12 +918,14 @@ program
   .argument("<variable>", "Variable name to inspect")
   .argument("[thread-id]", "Thread ID (defaults to active thread)")
   .option("--depth <number>", "Inspection depth", "1")
-  .option("--frame <index>", "Stack frame index", "0")
+  .option("--frame <index>", "Stack frame index")
   .action(async (variable: string, threadId?: string, options?: { depth?: string; frame?: string }) => {
     try {
       const client = requireClient();
       const tid = await resolveThreadId(threadId);
-      const frameIndex = parseInt(options?.frame ?? "0", 10) || 0;
+      const frameIndex = options?.frame !== undefined
+        ? parseInt(options.frame, 10) || 0
+        : (await loadSessionState()).activeFrameIndex;
 
       // Show locals and find the requested variable
       const locals = await client.locals(tid, frameIndex);
@@ -982,16 +1020,17 @@ daemonCmd
   .command("start")
   .description("Start the debug daemon (persists sessions across commands)")
   .option("--socket <path>", "Daemon socket path")
-  .action(async (options: { socket?: string }) => {
+  .option("--idle-timeout <ms>", "Stop the daemon after this many idle milliseconds")
+  .action(async (options: { socket?: string; idleTimeout?: string }) => {
     try {
-      const socketPath = resolveSocketPath(options.socket);
+      const socketPath = resolveSocketPath(options.socket ?? daemonSocketPath);
 
       // Probe for an already-running daemon
       try {
         const probe = await DaemonClient.connect(socketPath, 2000);
         const pong = await probe.ping();
         probe.close();
-        writeError(
+        writeMessage(
           `Daemon already running (pid ${pong.pid}) on ${socketPath}`,
           outputMode,
         );
@@ -1003,7 +1042,12 @@ daemonCmd
       const standalonePath = fileURLToPath(
         new URL("../daemon/standalone.js", import.meta.url),
       );
-      const child = spawn(process.execPath, [standalonePath, "--socket", socketPath], {
+      const daemonArgs = [standalonePath, "--socket", socketPath];
+      const idleTimeout = parseInt(options.idleTimeout ?? "", 10);
+      if (Number.isFinite(idleTimeout) && idleTimeout > 0) {
+        daemonArgs.push("--idle-timeout", String(idleTimeout));
+      }
+      const child = spawn(process.execPath, daemonArgs, {
         detached: true,
         stdio: "ignore",
       });
@@ -1037,7 +1081,7 @@ daemonCmd
   .option("--socket <path>", "Daemon socket path")
   .action(async (options: { socket?: string }) => {
     try {
-      const socketPath = resolveSocketPath(options.socket);
+      const socketPath = resolveSocketPath(options.socket ?? daemonSocketPath);
       const client = await DaemonClient.connect(socketPath, 2000);
       const status = (await client.status()) as {
         pid: number;
@@ -1063,7 +1107,7 @@ daemonCmd
   .option("--socket <path>", "Daemon socket path")
   .action(async (options: { socket?: string }) => {
     try {
-      const socketPath = resolveSocketPath(options.socket);
+      const socketPath = resolveSocketPath(options.socket ?? daemonSocketPath);
       const client = await DaemonClient.connect(socketPath, 2000);
       await client.shutdown();
       writeSuccess("Daemon stopped", outputMode);
@@ -1078,17 +1122,24 @@ program
   .command("await")
   .description("Wait for the next stop event (breakpoint hit, pause, exception)")
   .option("-t, --timeout <ms>", "Maximum time to wait in milliseconds", "30000")
-  .action(async (options: { timeout?: string }) => {
+  .option("--all", "Consume historical stop events instead of waiting for new ones")
+  .action(async (options: { timeout?: string; all?: boolean }) => {
     try {
       const timeoutMs = parseInt(options?.timeout ?? "30000", 10) || 30000;
 
       // Daemon mode: server-side await with sequence watermark
       if (daemonMode && daemonClient) {
-        const hit = (await daemonClient.awaitStop(timeoutMs)) as {
+        const hit = (await daemonClient.awaitStop(
+          timeoutMs,
+          sessionManager.getCurrentSessionId(),
+          undefined,
+          options?.all ? "all" : "new",
+        )) as {
           seq: number;
           event: { type: string; threadId: string; location: string };
         } | null;
         if (!hit) {
+          process.exitCode = 3;
           writeMessage("Timed out waiting for a stop event", outputMode);
           return;
         }
@@ -1109,6 +1160,7 @@ program
           return;
         }
       }
+      process.exitCode = 3;
       writeMessage("Timed out waiting for a stop event", outputMode);
     } catch (err) {
       writeError(`Await failed: ${err instanceof Error ? err.message : String(err)}`, outputMode);
@@ -1130,7 +1182,16 @@ program
 
       // Daemon mode: drain output with server-side cursor semantics
       if (daemonMode && daemonClient) {
-        const { lines } = await daemonClient.output();
+        const sessionId = sessionManager.getCurrentSessionId();
+        const output = await daemonClient.output(sessionId);
+        if (!output.supported) {
+          writeMessage(
+            `Program output is not available for ${output.protocol} sessions in daemon mode.`,
+            outputMode,
+          );
+          return;
+        }
+        const { lines } = output;
         if (lines.length > 0) {
           writeResult("Output", `${lines.length} line(s)`, outputMode);
           for (const line of lines) {
@@ -1143,8 +1204,8 @@ program
         if (options?.follow) {
           writeMessage("Following output... (Ctrl+C to stop)", outputMode);
           for (let i = 0; i < 60; i++) {
-            const { lines: followLines } = await daemonClient.output();
-            for (const line of followLines) {
+            const output = await daemonClient.output(sessionId);
+            for (const line of output.lines) {
               writeMessage(`  ${line}`, outputMode);
             }
             await new Promise((r) => setTimeout(r, 1000));

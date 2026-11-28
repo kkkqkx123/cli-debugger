@@ -6,6 +6,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
+import net from "node:net";
 import {
   frameEncode,
   frameDecoder,
@@ -199,10 +200,36 @@ describe("IPC server / connection roundtrip", () => {
     socketDirCleanup(serverPath);
   });
 
+  it("should create the socket with owner-only permissions (POSIX)", async () => {
+    if (os.platform() === "win32") return;
+    const serverPath = makeSocketPath("perms");
+    const server = await createIpcServer(serverPath, () => {});
+    createdServers.push(server);
+    expect(fs.statSync(serverPath).mode & 0o777).toBe(0o600);
+    socketDirCleanup(serverPath);
+  });
+
+  it("should reject a regular file at the socket path", async () => {
+    if (os.platform() === "win32") return;
+    const serverPath = makeSocketPath("not-socket");
+    fs.writeFileSync(serverPath, "stale-content");
+
+    await expect(createIpcServer(serverPath, () => {})).rejects.toThrow(/not a socket/);
+    socketDirCleanup(serverPath);
+  });
+
   it("should remove a stale socket file before listening (POSIX)", async () => {
     if (os.platform() === "win32") return;
     const serverPath = makeSocketPath("stale");
-    fs.writeFileSync(serverPath, "stale-content");
+    const stale = net.createServer();
+    await new Promise<void>((resolve, reject) => {
+      stale.once("error", reject);
+      stale.listen(serverPath, () => resolve());
+    });
+    await new Promise<void>((resolve) => stale.close(() => resolve()));
+    if (fs.existsSync(serverPath)) {
+      expect(fs.lstatSync(serverPath).isSocket()).toBe(true);
+    }
 
     const server = await createIpcServer(serverPath, () => {});
     createdServers.push(server);

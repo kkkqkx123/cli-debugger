@@ -293,7 +293,7 @@ export function createEvalScope(
 
 // ==================== Additional Types ====================
 
-interface DlvConfig extends DlvLoadConfig {}
+type DlvConfig = DlvLoadConfig;
 
 interface DlvDisassembleResult {
   Locs: DlvAssemblyLocation[];

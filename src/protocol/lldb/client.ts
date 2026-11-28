@@ -494,7 +494,7 @@ export class LLDBClient implements ExtendedDebugProtocol {
     const currentThread = threads.find((t) => t.state === "stopped");
 
     return {
-      type: this.mapEventType(event.type),
+      type: this.mapEventType(event.type, event.description),
       threadId: currentThread?.id ?? "",
       location: currentThread?.name ?? "",
       timestamp: new Date(),
@@ -765,16 +765,34 @@ export class LLDBClient implements ExtendedDebugProtocol {
     };
   }
 
-  private mapEventType(type: string): DebugEvent["type"] {
+  private mapEventType(type: string, description = ""): DebugEvent["type"] {
+    const detail = `${type} ${description}`.toLowerCase();
     switch (type) {
       case "stopped":
+        if (detail.includes("breakpoint")) return "breakpoint";
+        if (detail.includes("step") || detail.includes("plan")) return "step";
+        if (detail.includes("signal") || detail.includes("exception") || detail.includes("crash")) {
+          return "exception";
+        }
+        return "stopped";
+      case "stepping":
+        return "step";
+      case "breakpoint":
         return "breakpoint";
+      case "step":
+        return "step";
+      case "pause":
+      case "suspended":
+        return "pause";
       case "crashed":
+      case "signal":
+      case "exception":
         return "exception";
       case "exited":
+      case "terminated":
         return "terminated";
       default:
-        return "breakpoint";
+        return "stopped";
     }
   }
 

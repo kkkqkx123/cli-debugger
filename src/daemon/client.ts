@@ -11,8 +11,8 @@
 
 import { createIpcConnection, resolveSocketPath } from "../ipc/index.js";
 import type { IpcConnection } from "../ipc/index.js";
-import { DaemonCommands, deserializeValue } from "./protocol.js";
-import type { IpcRequest, IpcResponse } from "./protocol.js";
+import { DaemonCommands, PROTOCOL_VERSION, deserializeValue } from "./protocol.js";
+import type { AwaitMode, IpcRequest, IpcResponse } from "./protocol.js";
 
 // ─── Errors ──────────────────────────────────────────────────────────────────
 
@@ -52,6 +52,9 @@ export class DaemonClient {
     this.requestTimeoutMs = requestTimeoutMs;
     this.conn.onData((msg) => this.handleMessage(msg as IpcResponse));
     this.conn.onClose(() => {
+      // Mark the client closed so requests issued after the transport
+      // dropped fail immediately instead of waiting for the full timeout.
+      this.closed = true;
       // Reject in-flight requests immediately instead of letting them
       // run into the request timeout.
       this.rejectPending(new DaemonError("connection_closed", "Daemon connection closed"));
@@ -72,7 +75,25 @@ export class DaemonClient {
    */
   static async connect(socketPath?: string, timeoutMs = 30000): Promise<DaemonClient> {
     const conn = await createIpcConnection(resolveSocketPath(socketPath));
-    return new DaemonClient(conn, timeoutMs);
+    const client = new DaemonClient(conn, timeoutMs);
+    try {
+      const hello = (await client.request(
+        DaemonCommands.hello,
+        { protocolVersion: PROTOCOL_VERSION },
+        undefined,
+        Math.min(timeoutMs, 5000),
+      )) as { protocolVersion?: number };
+      if (hello.protocolVersion !== PROTOCOL_VERSION) {
+        throw new DaemonError(
+          "protocol_mismatch",
+          `Daemon protocol version ${hello.protocolVersion ?? "unknown"} does not match client version ${PROTOCOL_VERSION}. Restart the daemon.`,
+        );
+      }
+      return client;
+    } catch (err) {
+      client.close();
+      throw err;
+    }
   }
 
   /** Register a callback invoked when the IPC connection drops */
@@ -99,13 +120,19 @@ export class DaemonClient {
     command: string,
     params?: Record<string, unknown>,
     sessionId?: string,
+    timeoutMs = this.requestTimeoutMs,
   ): Promise<unknown> {
+    if (this.closed) {
+      return Promise.reject(
+        new DaemonError("connection_closed", "Daemon connection closed"),
+      );
+    }
     return new Promise<unknown>((resolve, reject) => {
       const id = this.nextId++;
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new DaemonError("timeout", `Daemon request '${command}' timed out`));
-      }, this.requestTimeoutMs);
+      }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer, sessionId, isAwait: command === DaemonCommands.await });
 
       const req: IpcRequest = { id, command, params, sessionId };
@@ -132,15 +159,39 @@ export class DaemonClient {
    * @param sessionId - Target session
    * @param afterSeq - Explicit sequence watermark (optional)
    */
-  awaitStop(timeoutMs = 30000, sessionId?: string, afterSeq?: number): Promise<unknown> {
-    const explicit =
-      afterSeq ??
-      (sessionId !== undefined ? this.lastSeqBySession.get(sessionId) : undefined);
-    const params: Record<string, unknown> = { timeoutMs };
+  awaitStop(
+    timeoutMs = 30000,
+    sessionId?: string,
+    afterSeq?: number,
+    mode: AwaitMode = "since",
+  ): Promise<unknown> {
+    const localWatermark =
+      mode === "since" && sessionId !== undefined
+        ? this.lastSeqBySession.get(sessionId)
+        : undefined;
+    const explicit = afterSeq ?? localWatermark;
+    const params: Record<string, unknown> = { timeoutMs, mode };
     if (explicit !== undefined) {
       params["afterSeq"] = explicit;
     }
-    return this.request(DaemonCommands.await, params, sessionId);
+    // The client-side timer must outlive the server-side wait; otherwise a
+    // default 30s await races the 30s request timeout and reports a client
+    // timeout instead of a normal no-event result.
+    return this.request(
+      DaemonCommands.await,
+      params,
+      sessionId,
+      Math.max(timeoutMs + 5000, 10000),
+    );
+  }
+
+  /**
+   * Read the latest event sequence number for a session without consuming
+   * any event. Useful for capturing a watermark before resuming execution.
+   */
+  async latestSeq(sessionId?: string): Promise<number> {
+    const result = (await this.request(DaemonCommands.seq, {}, sessionId)) as { seq?: number };
+    return typeof result.seq === "number" ? result.seq : 0;
   }
 
   /**
@@ -156,8 +207,16 @@ export class DaemonClient {
    * Drain program output lines recorded since the previous call.
    * @param sessionId - Target session
    */
-  output(sessionId?: string): Promise<{ lines: string[] }> {
-    return this.request(DaemonCommands.output, {}, sessionId) as Promise<{ lines: string[] }>;
+  output(sessionId?: string): Promise<{
+    lines: string[];
+    supported: boolean;
+    protocol: string;
+  }> {
+    return this.request(DaemonCommands.output, {}, sessionId) as Promise<{
+      lines: string[];
+      supported: boolean;
+      protocol: string;
+    }>;
   }
 
   /** Query daemon status (sessions, uptime, socket path) */

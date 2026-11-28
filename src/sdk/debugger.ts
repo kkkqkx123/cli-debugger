@@ -44,7 +44,8 @@ import type { AssertModule } from "./assert/index.js";
 import { createFormat } from "./format/index.js";
 import type { FormatModule } from "./format/index.js";
 import { ConfigBuilder } from "./config/builder.js";
-import { DaemonClient, remoteClientFactory } from "../daemon/index.js";
+import { DaemonClient, DaemonCommands, DaemonProtocolClient, remoteClientFactory } from "../daemon/index.js";
+import type { RemoteSessionMeta } from "../daemon/index.js";
 
 // ─── Watch Types ─────────────────────────────────────────────────────────────
 
@@ -212,6 +213,42 @@ export class Debugger {
   }
 
   /**
+   * Attach to a session that already lives in the daemon process.
+   * Unlike `connectViaDaemon`, this does not create a new target session.
+   * @param sessionId - Daemon session ID
+   * @param socketPath - Daemon socket path
+   */
+  async attachDaemonSession(sessionId: string, socketPath?: string): Promise<this> {
+    if (this._connected) {
+      throw new Error("Already connected");
+    }
+    await this.useDaemon(socketPath);
+    if (!this._daemon) {
+      throw new Error("Daemon connection is not available");
+    }
+    const meta = (await this._daemon.request(
+      DaemonCommands.attach,
+      { sessionId },
+      sessionId,
+    )) as RemoteSessionMeta;
+    const client = new DaemonProtocolClient(this._daemon, meta);
+    this.manager.registerSession(
+      client,
+      meta.config ?? this._config,
+      meta.sessionId,
+      {
+        activeThreadId: meta.activeThreadId,
+        activeFrameIndex: meta.activeFrameIndex,
+      },
+    );
+    if (meta.config) this._config = meta.config;
+    this._connected = true;
+    this._state = "paused";
+    this._events.startPolling(client);
+    return this;
+  }
+
+  /**
    * Connect to the debug target.
    * The config was provided at construction time.
    */
@@ -233,10 +270,19 @@ export class Debugger {
   /**
    * Disconnect from the debug target.
    */
-  async disconnect(): Promise<void> {
+  async disconnect(options?: { keepSession?: boolean }): Promise<void> {
     if (!this._connected) return;
     this._events.stopPolling();
-    await this.manager.closeAllSessions();
+    if (options?.keepSession) {
+      if (typeof this.manager.clearSessions === "function") {
+        this.manager.clearSessions();
+      }
+    } else {
+      await this.manager.closeAllSessions();
+    }
+    if (typeof this.manager.clearClientFactory === "function") {
+      this.manager.clearClientFactory();
+    }
     this._connected = false;
     this._state = "disconnected";
     this._daemon?.close();

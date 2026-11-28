@@ -27,6 +27,9 @@ const MAX_FRAME_SIZE = 32 * 1024 * 1024;
  */
 export function frameEncode(payload: object): Buffer {
   const body = Buffer.from(JSON.stringify(payload), "utf8");
+  if (body.length > MAX_FRAME_SIZE) {
+    throw new Error(`IPC frame exceeds maximum size: ${body.length} bytes`);
+  }
   const header = Buffer.alloc(HEADER_SIZE);
   header.writeUInt32BE(body.length, 0);
   return Buffer.concat([header, body]);
@@ -70,12 +73,22 @@ const ENV_SOCKET_PATH = "CLI_DEBUGGER_SOCK";
 
 /**
  * Default directory for daemon sockets.
- * Prefers the user-private XDG runtime directory; falls back to `os.tmpdir()`.
+ * Prefers the user-private XDG runtime directory; otherwise creates a
+ * per-user directory under the system temp directory.
  */
 export function defaultSocketDir(): string {
   const xdg = process.env["XDG_RUNTIME_DIR"];
   if (xdg && xdg.length > 0) return xdg;
-  return os.tmpdir();
+  const uid = typeof process.getuid === "function" ? process.getuid() : "user";
+  const dir = path.join(os.tmpdir(), `cli-debugger-${uid}`);
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.chmodSync(dir, 0o700);
+  } catch {
+    // If the directory cannot be secured, fall back to the temp dir.
+    return os.tmpdir();
+  }
+  return dir;
 }
 
 /**
@@ -94,7 +107,12 @@ export function resolveSocketPath(raw?: string): string {
 
   if (raw && raw.length > 0) {
     if (raw.startsWith(WINDOWS_PIPE_PREFIX)) return raw;
-    if (isWindows) return `${WINDOWS_PIPE_PREFIX}${raw.replace(/[\\/]+$/, "")}`;
+    if (isWindows) {
+      // Keep absolute paths and drive-letter paths as-is instead of turning
+      // them into a named pipe name.
+      if (/^[A-Za-z]:[\\/]/.test(raw) || raw.startsWith("\\\\")) return raw;
+      return `${WINDOWS_PIPE_PREFIX}${raw.replace(/[\\/]+$/, "")}`;
+    }
     if (!raw.includes("/") && !raw.includes("\\")) {
       return path.join(defaultSocketDir(), raw);
     }
@@ -143,7 +161,7 @@ function wrapSocket(socket: net.Socket): IpcConnection {
     let messages: object[];
     try {
       messages = decode(chunk);
-    } catch (err) {
+    } catch {
       socket.destroy();
       return;
     }
@@ -226,6 +244,10 @@ export async function createIpcServer(
   onConnection: (conn: IpcConnection) => void,
 ): Promise<IpcServerHandle> {
   if (os.platform() !== "win32" && fs.existsSync(path)) {
+    const stat = fs.lstatSync(path);
+    if (!stat.isSocket()) {
+      throw new Error(`IPC endpoint ${path} exists but is not a socket`);
+    }
     const active = await probeSocketActive(path);
     if (active) {
       throw new Error(`IPC endpoint ${path} is already in use`);
@@ -252,6 +274,13 @@ export async function createIpcServer(
     });
 
     server.listen(path, () => {
+      if (os.platform() !== "win32") {
+        try {
+          fs.chmodSync(path, 0o600);
+        } catch {
+          // Best effort; the parent directory may already be private.
+        }
+      }
       const handle: IpcServerHandle = {
         path,
         connections: () => Array.from(connections),

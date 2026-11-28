@@ -98,9 +98,11 @@ export class DebuggerEventEmitter extends EventEmitter {
   }
 
   private async pollLoop(client: DebugProtocol): Promise<void> {
+    let consecutiveErrors = 0;
     while (!this.stopped) {
       try {
         const event = await client.waitForEvent(200);
+        consecutiveErrors = 0;
         if (event) {
           this.dispatch(event);
         }
@@ -117,6 +119,13 @@ export class DebuggerEventEmitter extends EventEmitter {
             context: { source: "pollLoop" },
           } satisfies ErrorEvent);
         }
+        consecutiveErrors++;
+        // Back off after a failure so a dead connection cannot turn the
+        // polling loop into a hot loop.
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.min(1000, 100 * consecutiveErrors)),
+        );
+        continue;
       }
       // Yield to the macrotask queue so clients that resolve instantly
       // cannot turn this loop into an unbounded microtask storm.

@@ -12,6 +12,9 @@
 // Export all types
 export * from "./types/index.js";
 
+// Register built-in protocols as a side effect of importing the package.
+import "./protocol/index.js";
+
 // Export session manager
 export { SessionManager } from "./session/manager.js";
 export type { SessionInfo, AutoContext, OutputMode } from "./session/manager.js";

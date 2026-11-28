@@ -7,6 +7,15 @@
  */
 
 import type { DebugProtocol } from "../protocol/base.js";
+import type {
+  EvalOptions,
+  ExtendedBreakpointInfo,
+  TypeInfo,
+  SymbolInfo,
+  TargetMetadata,
+  ThreadBatchInfo,
+  ExpandedVariable,
+} from "../protocol/extended.js";
 import type { DebugConfig } from "../types/config.js";
 import type { VersionInfo, Capabilities } from "../types/metadata.js";
 import type {
@@ -33,6 +42,10 @@ export interface RemoteSessionMeta {
   port?: number;
   /** The full debug config stored on the daemon side (attach only) */
   config?: DebugConfig;
+  /** Active thread persisted by the daemon */
+  activeThreadId?: string;
+  /** Active stack frame persisted by the daemon */
+  activeFrameIndex?: number;
 }
 
 // ─── DaemonProtocolClient ────────────────────────────────────────────────────
@@ -171,9 +184,10 @@ export class DaemonProtocolClient implements DebugProtocol {
     expression: string,
     threadId: string,
     frameIndex: number,
+    options?: EvalOptions,
   ): Promise<{ value: string; type?: string; error: string | null }> {
     try {
-      return (await this.invoke("eval", [expression, threadId, frameIndex])) as {
+      return (await this.invoke("eval", [expression, threadId, frameIndex, options])) as {
         value: string;
         type?: string;
         error: string | null;
@@ -195,6 +209,61 @@ export class DaemonProtocolClient implements DebugProtocol {
 
   disableBreakpoint(id: string): Promise<void> {
     return this.invoke("disableBreakpoint", [id]) as Promise<void>;
+  }
+
+  getBreakpointInfo(id: string): Promise<ExtendedBreakpointInfo> {
+    return this.invoke("getBreakpointInfo", [id]) as Promise<ExtendedBreakpointInfo>;
+  }
+
+  getTypeInfo(
+    typeName: string,
+    includeFields?: boolean,
+    includeTemplateArgs?: boolean,
+  ): Promise<TypeInfo> {
+    return this.invoke("getTypeInfo", [
+      typeName,
+      includeFields,
+      includeTemplateArgs,
+    ]) as Promise<TypeInfo>;
+  }
+
+  getSymbol(
+    threadId: string,
+    frameIndex: number,
+    symbolName?: string,
+    fuzzyMatch?: boolean,
+  ): Promise<SymbolInfo> {
+    return this.invoke("getSymbol", [
+      threadId,
+      frameIndex,
+      symbolName,
+      fuzzyMatch,
+    ]) as Promise<SymbolInfo>;
+  }
+
+  getTargetMetadata(): Promise<TargetMetadata> {
+    return this.invoke("getTargetMetadata") as Promise<TargetMetadata>;
+  }
+
+  getThreadBatchInfo(threadId: string): Promise<ThreadBatchInfo> {
+    return this.invoke("getThreadBatchInfo", [threadId]) as Promise<ThreadBatchInfo>;
+  }
+
+  expandVariable(objectId: string, depth?: number): Promise<ExpandedVariable[]> {
+    return this.invoke("expandVariable", [objectId, depth]) as Promise<ExpandedVariable[]>;
+  }
+
+  supportsFeature(feature: string): boolean {
+    return [
+      "eval",
+      "enableDisableBreakpoint",
+      "extendedBreakpointInfo",
+      "typeInfo",
+      "symbolInfo",
+      "targetMetadata",
+      "threadBatchInfo",
+      "expandVariable",
+    ].includes(feature);
   }
 
   private invoke(method: string, args: unknown[] = []): Promise<unknown> {

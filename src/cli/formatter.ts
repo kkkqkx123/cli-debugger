@@ -191,6 +191,7 @@ export function writeMessage(msg: string, mode: OutputMode): void {
 
 /** Write an error message */
 export function writeError(msg: string, mode: OutputMode): void {
+  process.exitCode = 1;
   if (mode === "json") {
     process.stdout.write(
       JSON.stringify({ type: "error", message: msg }) + "\n",

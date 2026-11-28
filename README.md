@@ -125,8 +125,11 @@ await client.close();
 ### CLI 用法
 
 ```bash
-# 启动/查看/停止 daemon（默认 socket: $XDG_RUNTIME_DIR/cli-debugger-daemon.sock）
+# 启动/查看/停止 daemon（默认 socket: $XDG_RUNTIME_DIR/cli-debugger-daemon.sock，
+# 无 XDG_RUNTIME_DIR 时使用 $TMPDIR/cli-debugger-<uid>/cli-debugger-daemon.sock）
 dap daemon start
+dap daemon start --socket /tmp/my-debug.sock
+dap daemon start --idle-timeout 600000   # 空闲 10 分钟后自动退出
 dap daemon status
 dap daemon stop
 
@@ -134,9 +137,14 @@ dap daemon stop
 dap --daemon debug --program ./app &
 dap --daemon break add main.go:10
 dap --daemon continue
-dap --daemon await -t 30000        # 等待下一个 stop 事件（服务端水位，跨进程不重复消费）
+dap --daemon await -t 30000        # 默认只等待调用之后的新 stop 事件
+dap --daemon await --all           # 可选：消费历史 stop 事件
 dap --daemon context
 dap --daemon output --follow
+
+# 自定义 socket
+dap --socket /tmp/my-debug.sock debug --program ./app &
+dap --socket /tmp/my-debug.sock sessions
 
 # 多会话：--session 指定要附着的会话，thread/frame 切换持久在 daemon 侧
 dap --daemon sessions
@@ -168,11 +176,18 @@ await dbg.disconnect();
 const dbg2 = new Debugger({ protocol: "dlv", port: 2345 });
 await dbg2.useDaemon();
 await dbg2.connect();
+
+// 附着到 daemon 中已有会话
+const dbg3 = new Debugger({ protocol: "jdwp", port: 5005 });
+await dbg3.attachDaemonSession("session_xxx");
+await dbg3.disconnect({ keepSession: true }); // 仅断开客户端，保留 daemon 会话
 ```
 
 ### 安全说明
 
-默认 socket 位于 `$XDG_RUNTIME_DIR`（用户私有运行时目录，POSIX；Windows 为命名管道）。在多用户机器上请勿把 socket 放到公共可写目录。daemon 的远程调用采用方法白名单，未列入白名单的方法会被拒绝。
+默认 socket 位于 `$XDG_RUNTIME_DIR`（用户私有运行时目录，POSIX；Windows 为命名管道）。没有该变量时使用 `$TMPDIR/cli-debugger-<uid>/` 私有目录（权限 0700），socket 文件权限为 0600。daemon 启动时会校验目标路径必须是 socket 文件，不会删除普通文件。daemon 的远程调用采用方法白名单，未列入白名单的方法会被拒绝。
+
+`output` 仅对具备程序输出能力的会话可用（DAP 适配器，以及未来由 daemon 托管并捕获 stdout 的 launch 会话）；对 JDWP/DLV attach 会话会明确返回不支持，而不是静默为空。
 
 ## 开发
 

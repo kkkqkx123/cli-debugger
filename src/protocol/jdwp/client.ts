@@ -34,6 +34,23 @@ import * as stackFrame from "./stack-frame.js";
 import * as objectReference from "./object-reference.js";
 import * as event from "./event.js";
 
+interface BufferedReply {
+  errorCode: number;
+  message: string;
+  data: Buffer;
+}
+
+interface ReplyWaiter {
+  resolve: (reply: BufferedReply) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+interface EventWaiter {
+  resolve: (event: DebugEvent | null) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
 /**
  * JDWP Client
  */
@@ -46,6 +63,14 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
   /** Stores breakpoint creation parameters for enable/disable via remove+recreate */
   private breakpointParams: Map<string, { type: string; location: string; condition?: string; params: Record<string, unknown> }> = new Map();
   private packetBuffer: Buffer = Buffer.alloc(0);
+  private readerStarted = false;
+  private readerBuffer: Buffer = Buffer.alloc(0);
+  private readerCleanup: (() => void) | null = null;
+  private replyQueue: BufferedReply[] = [];
+  private replyWaiters: ReplyWaiter[] = [];
+  private eventQueue: DebugEvent[] = [];
+  private eventWaiters: EventWaiter[] = [];
+  private commandChain: Promise<unknown> = Promise.resolve();
 
   constructor(config: DebugConfig) {
     // Validate configuration
@@ -120,6 +145,10 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
           this.idSizes = await vm.getIDSizes(executor);
 
           this.connected = true;
+          // Disable the idle socket timeout; command timeouts are enforced
+          // by readReply/awaitReply and events may legitimately be idle.
+          this.socket.setTimeout(0);
+          this.startReader();
           resolve();
         } catch (err) {
           this.socket?.destroy();
@@ -137,6 +166,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
     }
 
     const socket = this.socket;
+    this.stopReader();
     this.connected = false;
     this.socket = null;
 
@@ -1009,9 +1039,20 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
   // ==================== Event Handling ====================
 
   async waitForEvent(timeout?: number): Promise<DebugEvent | null> {
-    return this.executeCommand((executor) =>
-      this.waitForEventInternal(executor, timeout ?? this.config.timeout),
-    );
+    if (!this.connected || !this.readerStarted) {
+      throw new APIError(
+        ErrorType.ConnectionError,
+        ErrorCodes.ConnectionClosed,
+        "Not connected",
+        { host: this.config.host, port: this.config.port },
+      );
+    }
+    return this.awaitEvent(timeout ?? this.config.timeout);
+  }
+
+  /** Drain events already decoded by the reader without waiting. */
+  drainEvents(): DebugEvent[] {
+    return this.eventQueue.splice(0);
   }
 
   // ==================== Private Methods ====================
@@ -1034,7 +1075,188 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
       idSizes: this.idSizes,
     };
 
-    return fn(executor);
+    // Only one command may be outstanding at a time. The reader loop is the
+    // sole socket consumer, so command replies and events cannot be stolen by
+    // a concurrent waitForEvent call.
+    const run = (): Promise<T> => {
+      this.replyQueue = [];
+      return fn(executor);
+    };
+    const result = this.commandChain.then(run, run);
+    this.commandChain = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  private startReader(): void {
+    if (!this.socket || this.readerStarted) return;
+    this.readerStarted = true;
+    const socket = this.socket;
+    const onData = (chunk: Buffer) => this.consumeReaderChunk(chunk);
+    const onError = (err: Error) => this.failReader(err);
+    const onClose = () => this.failReader(new Error("Connection closed"));
+    socket.on("data", onData);
+    socket.on("error", onError);
+    socket.on("close", onClose);
+    this.readerCleanup = () => {
+      socket.removeListener("data", onData);
+      socket.removeListener("error", onError);
+      socket.removeListener("close", onClose);
+    };
+    if (this.packetBuffer.length > 0) {
+      const buffered = this.packetBuffer;
+      this.packetBuffer = Buffer.alloc(0);
+      this.consumeReaderChunk(buffered);
+    }
+  }
+
+  private consumeReaderChunk(chunk: Buffer): void {
+    this.readerBuffer = Buffer.concat([this.readerBuffer, chunk]);
+    while (this.readerBuffer.length >= 4) {
+      const length = this.readerBuffer.readUInt32BE(0);
+      if (length < 11 || length > 64 * 1024 * 1024) {
+        this.failReader(new Error(`Invalid JDWP packet length: ${length}`));
+        return;
+      }
+      if (this.readerBuffer.length < length) break;
+      const packet = this.readerBuffer.subarray(0, length);
+      this.readerBuffer = this.readerBuffer.subarray(length);
+
+      const flags = packet[8];
+      if (flags === 0x80) {
+        try {
+          this.deliverReply(decodeReplyPacket(packet.subarray(4)));
+        } catch (err) {
+          this.failReader(err instanceof Error ? err : new Error(String(err)));
+          return;
+        }
+        continue;
+      }
+
+      // Event packet: command set 64 (EventRequest), command 100 (Composite).
+      // Never drop it while a command is waiting for its reply.
+      if (flags === 0x00 && packet[9] === 64 && this.idSizes) {
+        try {
+          const decoded = event.parseEvent(packet.subarray(11), this.idSizes);
+          if (decoded) this.enqueueEvent(decoded);
+        } catch {
+          // Malformed event payload; ignore rather than killing the session
+        }
+      }
+    }
+  }
+
+  private deliverReply(reply: BufferedReply): void {
+    const waiter = this.replyWaiters.shift();
+    if (waiter) {
+      clearTimeout(waiter.timer);
+      waiter.resolve(reply);
+      return;
+    }
+    this.replyQueue.push(reply);
+  }
+
+  private enqueueEvent(decoded: DebugEvent): void {
+    const waiter = this.eventWaiters.shift();
+    if (waiter) {
+      clearTimeout(waiter.timer);
+      waiter.resolve(decoded);
+      return;
+    }
+    this.eventQueue.push(decoded);
+    if (this.eventQueue.length > 2000) {
+      this.eventQueue.splice(0, this.eventQueue.length - 2000);
+    }
+  }
+
+  private failReader(err: Error): void {
+    const apiError =
+      err instanceof APIError
+        ? err
+        : new APIError(
+            ErrorType.ConnectionError,
+            ErrorCodes.ConnectionClosed,
+            "Connection error",
+            { host: this.config.host, port: this.config.port, phase: "read" },
+            err,
+          );
+    this.stopReader(apiError);
+  }
+
+  private stopReader(err?: Error): void {
+    this.readerStarted = false;
+    if (this.readerCleanup) {
+      this.readerCleanup();
+      this.readerCleanup = null;
+    }
+    const failure =
+      err ??
+      new APIError(
+        ErrorType.ConnectionError,
+        ErrorCodes.ConnectionClosed,
+        "Connection closed",
+        { host: this.config.host, port: this.config.port, phase: "read" },
+      );
+    const waiters = this.replyWaiters.splice(0);
+    for (const waiter of waiters) {
+      clearTimeout(waiter.timer);
+      waiter.reject(failure);
+    }
+    const eventWaiters = this.eventWaiters.splice(0);
+    for (const waiter of eventWaiters) {
+      clearTimeout(waiter.timer);
+      waiter.resolve(null);
+    }
+    this.replyQueue = [];
+    this.readerBuffer = Buffer.alloc(0);
+  }
+
+  private awaitReply(): Promise<BufferedReply> {
+    const queued = this.replyQueue.shift();
+    if (queued) return Promise.resolve(queued);
+    if (!this.readerStarted) {
+      return Promise.reject(
+        new APIError(
+          ErrorType.ConnectionError,
+          ErrorCodes.ConnectionClosed,
+          "Not connected",
+          { host: this.config.host, port: this.config.port, phase: "read" },
+        ),
+      );
+    }
+    return new Promise<BufferedReply>((resolve, reject) => {
+      const waiter: ReplyWaiter = { resolve, reject, timer: setTimeout(() => {}, 0) };
+      waiter.timer = setTimeout(() => {
+        const index = this.replyWaiters.indexOf(waiter);
+        if (index >= 0) this.replyWaiters.splice(index, 1);
+        reject(
+          new APIError(
+            ErrorType.ConnectionError,
+            ErrorCodes.Timeout,
+            "Read timeout",
+            { host: this.config.host, port: this.config.port, timeout: this.config.timeout, phase: "read" },
+          ),
+        );
+      }, this.config.timeout);
+      this.replyWaiters.push(waiter);
+    });
+  }
+
+  private awaitEvent(timeout: number): Promise<DebugEvent | null> {
+    const queued = this.eventQueue.shift();
+    if (queued) return Promise.resolve(queued);
+    if (timeout <= 0) return Promise.resolve(null);
+    return new Promise<DebugEvent | null>((resolve) => {
+      const waiter: EventWaiter = { resolve, timer: setTimeout(() => {}, 0) };
+      waiter.timer = setTimeout(() => {
+        const index = this.eventWaiters.indexOf(waiter);
+        if (index >= 0) this.eventWaiters.splice(index, 1);
+        resolve(null);
+      }, timeout);
+      this.eventWaiters.push(waiter);
+    });
   }
 
   private async sendPacket(packet: Buffer): Promise<void> {
@@ -1071,6 +1293,9 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
     message: string;
     data: Buffer;
   }> {
+    if (this.readerStarted) {
+      return this.awaitReply();
+    }
     if (!this.socket) {
       throw new APIError(
         ErrorType.ConnectionError,

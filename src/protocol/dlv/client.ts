@@ -48,6 +48,10 @@ export class DlvClient implements ExtendedDebugProtocol {
   private breakpointMap = new Map<string, DlvBreakpoint>();
   private currentFrameIndex = 0;
   private loadConfig: DlvLoadConfig;
+  /** Last stop signature delivered to avoid re-emitting the same stop on every poll */
+  private lastStopSignature: string | undefined;
+  /** Stop reason implied by the most recent execution-control command */
+  private pendingStopKind: "step" | "pause" | null = null;
 
   constructor(config: DebugConfig, loadConfig?: DlvLoadConfig) {
     // Validate configuration
@@ -306,6 +310,8 @@ export class DlvClient implements ExtendedDebugProtocol {
       await debuggerApi.switchGoroutine(this.rpc, goroutineId);
     }
 
+    this.pendingStopKind = "pause";
+    this.lastStopSignature = undefined;
     await debuggerApi.halt(this.rpc);
   }
 
@@ -318,12 +324,16 @@ export class DlvClient implements ExtendedDebugProtocol {
     } else {
       await debuggerApi.continueExecution(this.rpc);
     }
+    this.lastStopSignature = undefined;
+    this.pendingStopKind = null;
   }
 
   async stepInto(threadId: string): Promise<void> {
     this.ensureConnected();
 
     const goroutineId = parseInt(threadId, 10);
+    this.pendingStopKind = "step";
+    this.lastStopSignature = undefined;
     await debuggerApi.step(this.rpc, goroutineId);
   }
 
@@ -331,6 +341,8 @@ export class DlvClient implements ExtendedDebugProtocol {
     this.ensureConnected();
 
     const goroutineId = parseInt(threadId, 10);
+    this.pendingStopKind = "step";
+    this.lastStopSignature = undefined;
     await debuggerApi.next(this.rpc, goroutineId);
   }
 
@@ -338,6 +350,8 @@ export class DlvClient implements ExtendedDebugProtocol {
     this.ensureConnected();
 
     const goroutineId = parseInt(threadId, 10);
+    this.pendingStopKind = "step";
+    this.lastStopSignature = undefined;
     await debuggerApi.stepOut(this.rpc, goroutineId);
   }
 
@@ -555,8 +569,8 @@ export class DlvClient implements ExtendedDebugProtocol {
   async waitForEvent(timeout?: number): Promise<DebugEvent | null> {
     this.ensureConnected();
 
-    // Delve doesn't have a direct event API like JDWP
-    // We poll for state changes
+    // Delve doesn't have a direct event API like JDWP. Poll the debugger
+    // state, but only emit a stop once per distinct stop location/reason.
     const startTime = Date.now();
     const pollInterval = 100;
     const actualTimeout = timeout ?? this.config.timeout;
@@ -564,32 +578,63 @@ export class DlvClient implements ExtendedDebugProtocol {
     while (Date.now() - startTime < actualTimeout) {
       const state = await debuggerApi.getState(this.rpc);
 
-      // Check if stopped at breakpoint
-      if (!state.running && state.currentThread?.breakPoint) {
-        const bp = state.currentThread.breakPoint;
-        return {
-          type: "breakpoint",
-          threadId: String(state.currentGoroutine?.id ?? 0),
-          location: bp.file ? `${bp.file}:${bp.line}` : bp.functionName,
-          timestamp: new Date(),
-          data: {
-            breakpointId: bp.id,
-            hitCount: bp.hitCount,
-          },
-        };
-      }
-
-      // Check if exited
       if (state.exited) {
-        return {
-          type: "terminated",
-          threadId: "",
-          location: "",
-          timestamp: new Date(),
-          data: {
-            exitStatus: state.exitStatus,
-          },
-        };
+        const signature = `exited:${state.exitStatus}`;
+        if (signature !== this.lastStopSignature) {
+          this.lastStopSignature = signature;
+          this.pendingStopKind = null;
+          return {
+            type: "terminated",
+            threadId: "",
+            location: "",
+            timestamp: new Date(),
+            data: {
+              exitStatus: state.exitStatus,
+            },
+          };
+        }
+      } else if (
+        !state.running &&
+        (state.currentThread !== null ||
+          state.currentGoroutine !== null ||
+          this.pendingStopKind !== null)
+      ) {
+        const bp = state.currentThread?.breakPoint ?? null;
+        const threadId = String(
+          state.currentGoroutine?.id ?? state.currentThread?.goroutineID ?? 0,
+        );
+        const signature = bp
+          ? `bp:${threadId}:${bp.id}:${bp.hitCount}:${bp.file}:${bp.line}`
+          : `stop:${threadId}:${state.currentThread?.id ?? ""}`;
+
+        if (signature !== this.lastStopSignature) {
+          this.lastStopSignature = signature;
+          const pending = this.pendingStopKind;
+          this.pendingStopKind = null;
+
+          let type: DebugEvent["type"] = "stopped";
+          if (bp) {
+            type = bp.functionName.includes("gopanic") ? "exception" : "breakpoint";
+          } else if (pending) {
+            type = pending;
+          }
+
+          return {
+            type,
+            threadId,
+            location: bp
+              ? bp.file
+                ? `${bp.file}:${bp.line}`
+                : bp.functionName
+              : "",
+            timestamp: new Date(),
+            data: {
+              breakpointId: bp?.id,
+              hitCount: bp?.hitCount,
+              state: "stopped",
+            },
+          };
+        }
       }
 
       // Wait before next poll

@@ -1,0 +1,19 @@
+import { describe, it, expect } from "vitest";
+import { getRegisteredProtocols } from "../client.js";
+import "../index.js";
+
+describe("protocol registry", () => {
+  it("registers built-in protocols when the protocol entry is imported", () => {
+    const protocols = getRegisteredProtocols();
+    expect(protocols).toContain("jdwp");
+    expect(protocols).toContain("dlv");
+    expect(protocols).toContain("lldb");
+    expect(protocols).toContain("js-debug");
+  });
+
+  it("registers py-debug as an alias for debugpy", () => {
+    const protocols = getRegisteredProtocols();
+    expect(protocols).toContain("debugpy");
+    expect(protocols).toContain("py-debug");
+  });
+});

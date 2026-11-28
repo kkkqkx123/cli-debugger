@@ -9,6 +9,7 @@
  */
 
 import process from "node:process";
+import "../protocol/index.js";
 import { DaemonServer } from "./server.js";
 import { resolveSocketPath } from "../ipc/index.js";
 
@@ -22,15 +23,40 @@ function parseSocketArg(args: string[]): string | undefined {
   return undefined;
 }
 
-const socketPath = resolveSocketPath(parseSocketArg(process.argv.slice(2)));
+function parseNumberArg(args: string[], flag: string): number | undefined {
+  const index = args.indexOf(flag);
+  if (index >= 0 && args[index + 1]) {
+    const value = Number(args[index + 1]);
+    return Number.isFinite(value) && value > 0 ? value : undefined;
+  }
+  return undefined;
+}
+
+const args = process.argv.slice(2);
+const socketPath = resolveSocketPath(parseSocketArg(args));
+const idleTimeoutMs = parseNumberArg(args, "--idle-timeout");
 
 // ─── Startup ─────────────────────────────────────────────────────────────────
 
 const server = new DaemonServer({
   socketPath,
+  idleTimeoutMs,
   onStopped: () => {
     process.exit(0);
   },
+});
+
+process.on("uncaughtException", (err) => {
+  process.stderr.write(
+    `cli-debugger daemon uncaught exception: ${err instanceof Error ? err.stack ?? err.message : String(err)}\n`,
+  );
+  void server.stop();
+});
+process.on("unhandledRejection", (reason) => {
+  process.stderr.write(
+    `cli-debugger daemon unhandled rejection: ${reason instanceof Error ? reason.stack ?? reason.message : String(reason)}\n`,
+  );
+  void server.stop();
 });
 
 server

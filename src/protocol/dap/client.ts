@@ -1188,6 +1188,11 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     return null;
   }
 
+  /** Drain all queued events without waiting. */
+  drainEvents(): DebugEvent[] {
+    return this.eventQueue.splice(0);
+  }
+
   // ==================== Protected Helpers ====================
 
   /**

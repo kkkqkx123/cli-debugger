@@ -74,4 +74,5 @@ registerProtocol("jdwp", (config) => new JDWPClient(config));
 registerProtocol("dlv", (config) => new DlvClient(config));
 registerProtocol("lldb", (config) => new LLDBClient(config));
 registerProtocol("debugpy", (config) => new DebugPyClient(config));
+registerProtocol("py-debug", (config) => new DebugPyClient(config));
 registerProtocol("js-debug", (config) => new JsDebugClient(config));
