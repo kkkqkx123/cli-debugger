@@ -19,3 +19,6 @@ export { runCli } from "./cli/index.js";
 
 // Export SDK
 export * from "./sdk/index.js";
+
+// Export daemon (persistent sessions over IPC)
+export * from "./daemon/index.js";

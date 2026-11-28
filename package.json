@@ -40,6 +40,10 @@
     "./sdk/format": {
       "import": "./dist/sdk/format/index.js",
       "types": "./dist/sdk/format/index.d.ts"
+    },
+    "./daemon": {
+      "import": "./dist/daemon/index.js",
+      "types": "./dist/daemon/index.d.ts"
     }
   },
   "scripts": {

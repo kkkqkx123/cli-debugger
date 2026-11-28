@@ -28,6 +28,8 @@ interface Session {
   activeThreadId?: string;
   activeFrameIndex: number;
   createdAt: Date;
+  /** Breakpoints disabled via simulated enable/disable (location cache) */
+  disabledBreakpoints: Map<string, { location: string; condition?: string }>;
 }
 
 /** Auto-context result returned after each mutation command */
@@ -54,6 +56,23 @@ export type OutputMode = "text" | "json";
 export class SessionManager {
   private sessions = new Map<string, Session>();
   private currentSessionId: string | undefined;
+  private clientFactory: ((config: DebugConfig) => Promise<DebugProtocol>) | undefined;
+
+  /**
+   * Inject a custom client factory used by createSession.
+   * Used by daemon mode to substitute remote protocol clients.
+   * @param factory - Async factory producing a connected DebugProtocol client
+   */
+  setClientFactory(factory: (config: DebugConfig) => Promise<DebugProtocol>): void {
+    this.clientFactory = factory;
+  }
+
+  /**
+   * Remove the injected client factory and restore registry-based creation.
+   */
+  clearClientFactory(): void {
+    this.clientFactory = undefined;
+  }
 
   /**
    * Create a new debug session
@@ -61,13 +80,17 @@ export class SessionManager {
    * @returns Session ID
    */
   async createSession(config: DebugConfig): Promise<string> {
-    const client = await createClient(config);
-    const id = `session_${Date.now()}`;
+    const client = this.clientFactory
+      ? await this.clientFactory(config)
+      : await createClient(config);
+    const daemonSessionId = (client as { daemonSessionId?: string }).daemonSessionId;
+    const id = daemonSessionId ?? `session_${Date.now()}`;
     this.sessions.set(id, {
       client,
       config,
       activeFrameIndex: 0,
       createdAt: new Date(),
+      disabledBreakpoints: new Map(),
     });
     this.currentSessionId = id;
     return id;
@@ -231,5 +254,67 @@ export class SessionManager {
    */
   getCurrentSessionInfo(): SessionInfo | undefined {
     return this.listSessions().find((s) => s.id === this.currentSessionId);
+  }
+
+  /**
+   * Get all active sessions with their clients (for event polling)
+   */
+  getActiveSessions(): Array<{ id: string; client: DebugProtocol }> {
+    return Array.from(this.sessions.entries()).map(([id, s]) => ({ id, client: s.client }));
+  }
+
+  /**
+   * Disable a breakpoint for a session.
+   * Prefers the extended protocol's disableBreakpoint; otherwise simulates
+   * by removing the breakpoint and caching its location for re-enabling.
+   * @param id - Breakpoint ID
+   * @param sessionId - Session ID (defaults to current session)
+   */
+  async disableBreakpoint(id: string, sessionId?: string): Promise<void> {
+    const session = this.sessions.get(sessionId ?? this.currentSessionId ?? "");
+    if (!session) {
+      throw new Error(`Session not found: ${sessionId ?? this.currentSessionId}`);
+    }
+
+    const ext = session.client as ExtendedDebugProtocol;
+    if (typeof ext.disableBreakpoint === "function") {
+      await ext.disableBreakpoint(id);
+      return;
+    }
+
+    const bps = await session.client.breakpoints();
+    const bp = bps.find((b) => b.id === id);
+    if (!bp) {
+      throw new Error(`Breakpoint '${id}' not found`);
+    }
+    await session.client.removeBreakpoint(id);
+    session.disabledBreakpoints.set(id, { location: bp.location, condition: bp.condition });
+  }
+
+  /**
+   * Enable a previously disabled breakpoint for a session.
+   * Prefers the extended protocol's enableBreakpoint; otherwise re-sets
+   * the breakpoint from the cached location.
+   * @param id - Breakpoint ID
+   * @param sessionId - Session ID (defaults to current session)
+   */
+  async enableBreakpoint(id: string, sessionId?: string): Promise<void> {
+    const session = this.sessions.get(sessionId ?? this.currentSessionId ?? "");
+    if (!session) {
+      throw new Error(`Session not found: ${sessionId ?? this.currentSessionId}`);
+    }
+
+    const ext = session.client as ExtendedDebugProtocol;
+    if (typeof ext.enableBreakpoint === "function") {
+      await ext.enableBreakpoint(id);
+      return;
+    }
+
+    const disabled = session.disabledBreakpoints.get(id);
+    if (!disabled) {
+      throw new Error(`Breakpoint '${id}' is not disabled or was not recorded`);
+    }
+    await session.client.setBreakpoint(disabled.location, disabled.condition);
+    session.disabledBreakpoints.delete(id);
   }
 }

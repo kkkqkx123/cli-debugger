@@ -8,14 +8,21 @@
  */
 
 import process from "node:process";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { SessionManager } from "../session/manager.js";
 import type { OutputMode } from "../session/manager.js";
 import type { AutoContext } from "../session/manager.js";
+import type { SessionInfo } from "../session/manager.js";
 import type { DebugConfig } from "../types/config.js";
 import type { BreakpointInfo } from "../types/debug.js";
 import { detectProtocol } from "../sdk/config/index.js";
 import { readSourceContext } from "../sdk/query/index.js";
+import { DaemonClient, remoteClientFactory } from "../daemon/index.js";
+import { DaemonCommands } from "../daemon/index.js";
+import { STOP_EVENT_TYPES } from "../daemon/index.js";
+import { resolveSocketPath } from "../ipc/index.js";
 import {
   writeContext,
   writeMessage,
@@ -30,6 +37,9 @@ import {
 const sessionManager = new SessionManager();
 let outputMode: OutputMode = "text";
 let contextLines = 5;
+let daemonMode = false;
+let daemonClient: DaemonClient | null = null;
+let daemonSocketPath = resolveSocketPath();
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -158,7 +168,9 @@ program
   .option("--json", "Output in JSON format")
   .option("--context-lines <number>", "Number of source context lines", "5")
   .option("--session <id>", "Session ID to use")
-  .hook("preAction", (thisCommand) => {
+  .option("--daemon", "Route all commands through the persistent debug daemon")
+  .option("--socket <path>", "Daemon socket path (implies --daemon for session commands)")
+  .hook("preAction", async (thisCommand) => {
     const opts = thisCommand.optsWithGlobals() as Record<string, unknown>;
     outputMode = opts["json"] ? "json" : "text";
     contextLines = parseInt((opts["contextLines"] as string) ?? "5", 10) || 5;
@@ -166,6 +178,25 @@ program
     if (sessionId) {
       sessionManager.setCurrentSession(sessionId);
     }
+
+    const socket = opts["socket"] as string | undefined;
+    if (socket) {
+      daemonSocketPath = resolveSocketPath(socket);
+    }
+
+    daemonMode = Boolean(opts["daemon"]) || Boolean(socket);
+    if (!daemonMode || thisCommand.name() === "daemon") return;
+
+    try {
+      daemonClient = await DaemonClient.connect(daemonSocketPath);
+    } catch {
+      writeError(
+        `Cannot connect to debug daemon at ${daemonSocketPath}. Start it with: dap daemon start`,
+        outputMode,
+      );
+      process.exit(2);
+    }
+    sessionManager.setClientFactory(remoteClientFactory(daemonClient));
   });
 
 // ─── debug - Start a debug session ──────────────────────────────────────────
@@ -351,6 +382,27 @@ program
   .description("List all active debug sessions")
   .action(async () => {
     try {
+      if (daemonMode && daemonClient) {
+        const sessions = (await daemonClient.request(DaemonCommands.sessions)) as SessionInfo[];
+        if (sessions.length === 0) {
+          writeMessage("No active sessions", outputMode);
+          return;
+        }
+        const currentId = sessionManager.getCurrentSessionId();
+        writeTable(
+          ["ID", "Protocol", "Target", "Status", "Thread"],
+          sessions.map((s) => [
+            s.id === currentId ? `${s.id} *` : s.id,
+            s.protocol,
+            s.target,
+            s.status,
+            s.activeThreadId ?? "-",
+          ]),
+          outputMode,
+        );
+        return;
+      }
+
       const sessions = sessionManager.listSessions();
       if (sessions.length === 0) {
         writeMessage("No active sessions", outputMode);
@@ -749,6 +801,149 @@ program
     }
   });
 
+// ─── daemon - Manage the persistent debug daemon ────────────────────────────
+
+const daemonCmd = program
+  .command("daemon")
+  .description("Manage the persistent debug daemon");
+
+daemonCmd
+  .command("start")
+  .description("Start the debug daemon (persists sessions across commands)")
+  .option("--socket <path>", "Daemon socket path")
+  .action(async (options: { socket?: string }) => {
+    try {
+      const socketPath = resolveSocketPath(options.socket);
+
+      // Probe for an already-running daemon
+      try {
+        const probe = await DaemonClient.connect(socketPath, 2000);
+        const pong = await probe.ping();
+        probe.close();
+        writeError(
+          `Daemon already running (pid ${pong.pid}) on ${socketPath}`,
+          outputMode,
+        );
+        return;
+      } catch {
+        // Not running — proceed to spawn
+      }
+
+      const standalonePath = fileURLToPath(
+        new URL("../daemon/standalone.js", import.meta.url),
+      );
+      const child = spawn(process.execPath, [standalonePath, "--socket", socketPath], {
+        detached: true,
+        stdio: "ignore",
+      });
+      child.unref();
+
+      for (let i = 0; i < 25; i++) {
+        await new Promise((r) => setTimeout(r, 200));
+        try {
+          const probe = await DaemonClient.connect(socketPath, 1000);
+          const pong = await probe.ping();
+          probe.close();
+          writeSuccess(
+            `Daemon started (pid ${pong.pid}) on ${socketPath}. Use --daemon on session commands to persist sessions.`,
+            outputMode,
+          );
+          return;
+        } catch {
+          // Retry until ready
+        }
+      }
+      writeError("Daemon failed to become ready within 5s", outputMode);
+      process.exit(1);
+    } catch (err) {
+      writeError(`Daemon start failed: ${err instanceof Error ? err.message : String(err)}`, outputMode);
+    }
+  });
+
+daemonCmd
+  .command("status")
+  .description("Show daemon status (sessions, uptime, socket path)")
+  .option("--socket <path>", "Daemon socket path")
+  .action(async (options: { socket?: string }) => {
+    try {
+      const socketPath = resolveSocketPath(options.socket);
+      const client = await DaemonClient.connect(socketPath, 2000);
+      const status = (await client.status()) as {
+        pid: number;
+        uptimeMs: number;
+        socketPath: string;
+        sessions: Array<{ id: string; protocol: string; target: string }>;
+      };
+      client.close();
+
+      writeResult("Status", "running", outputMode);
+      writeResult("PID", String(status.pid), outputMode);
+      writeResult("Uptime", `${Math.round(status.uptimeMs / 1000)}s`, outputMode);
+      writeResult("Socket", status.socketPath, outputMode);
+      writeResult("Sessions", String(status.sessions.length), outputMode);
+    } catch {
+      writeMessage("Daemon not running. Start it with: dap daemon start", outputMode);
+    }
+  });
+
+daemonCmd
+  .command("stop")
+  .description("Stop the debug daemon and all its sessions")
+  .option("--socket <path>", "Daemon socket path")
+  .action(async (options: { socket?: string }) => {
+    try {
+      const socketPath = resolveSocketPath(options.socket);
+      const client = await DaemonClient.connect(socketPath, 2000);
+      await client.shutdown();
+      writeSuccess("Daemon stopped", outputMode);
+    } catch {
+      writeMessage("Daemon not running", outputMode);
+    }
+  });
+
+// ─── await - Wait for the next stop event ────────────────────────────────────
+
+program
+  .command("await")
+  .description("Wait for the next stop event (breakpoint hit, pause, exception)")
+  .option("-t, --timeout <ms>", "Maximum time to wait in milliseconds", "30000")
+  .action(async (options: { timeout?: string }) => {
+    try {
+      const timeoutMs = parseInt(options?.timeout ?? "30000", 10) || 30000;
+
+      // Daemon mode: server-side await with sequence watermark
+      if (daemonMode && daemonClient) {
+        const hit = (await daemonClient.awaitStop(timeoutMs)) as {
+          seq: number;
+          event: { type: string; threadId: string; location: string };
+        } | null;
+        if (!hit) {
+          writeMessage("Timed out waiting for a stop event", outputMode);
+          return;
+        }
+        writeResult("Stop event", hit.event.type, outputMode);
+        await emitAutoContext(hit.event.threadId);
+        return;
+      }
+
+      // Local mode: poll waitForEvent for a stop-type event
+      const client = requireClient();
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const remaining = Math.max(deadline - Date.now(), 50);
+        const event = await client.waitForEvent(remaining);
+        if (event && STOP_EVENT_TYPES.includes(event.type)) {
+          writeResult("Stop event", event.type, outputMode);
+          await emitAutoContext(event.threadId);
+          return;
+        }
+      }
+      writeMessage("Timed out waiting for a stop event", outputMode);
+    } catch (err) {
+      writeError(`Await failed: ${err instanceof Error ? err.message : String(err)}`, outputMode);
+    }
+  });
+
 // ─── output - Flush buffered output ─────────────────────────────────────────
 
 program
@@ -762,7 +957,32 @@ program
       const client = requireClient();
       const timeoutMs = parseInt(options?.timeout ?? "500", 10) || 500;
 
-      // Drain buffered output events
+      // Daemon mode: drain output with server-side cursor semantics
+      if (daemonMode && daemonClient) {
+        const { lines } = await daemonClient.output();
+        if (lines.length > 0) {
+          writeResult("Output", `${lines.length} line(s)`, outputMode);
+          for (const line of lines) {
+            writeMessage(`  ${line}`, outputMode);
+          }
+        } else {
+          writeMessage("No buffered output", outputMode);
+        }
+
+        if (options?.follow) {
+          writeMessage("Following output... (Ctrl+C to stop)", outputMode);
+          for (let i = 0; i < 60; i++) {
+            const { lines: followLines } = await daemonClient.output();
+            for (const line of followLines) {
+              writeMessage(`  ${line}`, outputMode);
+            }
+            await new Promise((r) => setTimeout(r, 1000));
+          }
+        }
+        return;
+      }
+
+      // Local mode: drain buffered output events
       const events: string[] = [];
       const MAX_DRAIN = 20;
 
@@ -830,7 +1050,12 @@ export async function runCli(argv: string[] = process.argv): Promise<void> {
     );
     process.exit(1);
   } finally {
-    await sessionManager.closeAllSessions();
+    // Daemon mode: sessions live in the daemon process — keep them running.
+    if (daemonClient) {
+      daemonClient.close();
+    } else {
+      await sessionManager.closeAllSessions();
+    }
   }
 }
 
