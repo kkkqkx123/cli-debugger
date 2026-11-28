@@ -266,13 +266,13 @@ describe("Query Module", () => {
   // ─── readSourceContext ──────────────────────────────────────────────────────
 
   describe("readSourceContext", () => {
-    it("should return empty array for non-existent file", () => {
-      const lines = readSourceContext("/nonexistent/file.ts", 10);
+    it("should return empty array for non-existent file", async () => {
+      const lines = await readSourceContext("/nonexistent/file.ts", 10);
       expect(lines).toEqual([]);
     });
 
-    it("should return empty array for line 0", () => {
-      const lines = readSourceContext("/nonexistent/file.ts", 0);
+    it("should return empty array for line 0", async () => {
+      const lines = await readSourceContext("/nonexistent/file.ts", 0);
       expect(lines).toEqual([]);
     });
   });

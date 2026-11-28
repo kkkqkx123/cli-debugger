@@ -104,8 +104,19 @@ export class DebuggerEventEmitter extends EventEmitter {
         if (event) {
           this.dispatch(event);
         }
-      } catch {
-        // Timeout is normal — continue polling
+      } catch (err) {
+        // waitForEvent resolves null on timeout; a thrown error is a
+        // protocol failure. Surface it unless we are shutting down.
+        // Emitting "error" with no listeners throws ERR_UNHANDLED_ERROR,
+        // so only emit when a handler is registered.
+        if (!this.stopped && this.listenerCount("error") > 0) {
+          this.emit("error", {
+            type: "error",
+            code: -1,
+            message: err instanceof Error ? err.message : String(err),
+            context: { source: "pollLoop" },
+          } satisfies ErrorEvent);
+        }
       }
       // Yield to the macrotask queue so clients that resolve instantly
       // cannot turn this loop into an unbounded microtask storm.

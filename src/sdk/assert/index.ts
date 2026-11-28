@@ -7,7 +7,7 @@
  *
  * @example
  * ```ts
- * import { createAssert } from '@cli-debugger/sdk/assert';
+ * import { createAssert } from 'cli-debugger/assert';
  *
  * const assert = createAssert(dbg);
  * await assert.hitBreakpoint('bp-1', { timeout: 10000 });

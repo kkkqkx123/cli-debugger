@@ -38,12 +38,21 @@ const FIXTURE_DIR = path.join(__dirname, "java");
 /**
  * Check if Java is available
  */
-export async function checkJavaAvailable(): Promise<boolean> {
+function checkCommandAvailable(command: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const proc = spawn("java", ["-version"], { stdio: "pipe" });
+    const proc = spawn(command, ["-version"], { stdio: "pipe" });
     proc.on("error", () => resolve(false));
     proc.on("close", (code) => resolve(code === 0));
   });
+}
+
+export async function checkJavaAvailable(): Promise<boolean> {
+  // Fixtures are compiled at test time, so both the JRE and javac are needed.
+  const [java, javac] = await Promise.all([
+    checkCommandAvailable("java"),
+    checkCommandAvailable("javac"),
+  ]);
+  return java && javac;
 }
 
 /**

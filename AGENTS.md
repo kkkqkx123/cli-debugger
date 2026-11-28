@@ -57,42 +57,11 @@ cli-debugger/
 ├── src/                           # Source code root
 │   ├── index.ts                   # Public API exports
 │   ├── protocol/                  # Protocol layer
-│   │   ├── index.ts               # Protocol module exports
-│   │   ├── base.ts                # DebugProtocol interface definition
-│   │   ├── types.ts               # Type definitions (ThreadInfo, StackFrame, etc.)
-│   │   ├── client.ts              # Client factory function + protocol registry
-│   │   ├── errors.ts              # Error types (APIError, ErrorType, ErrorCodes)
-│   │   └── jdwp/                  # JDWP protocol implementation
-│   │       ├── index.ts           # JDWP module exports
-│   │       ├── client.ts          # JDWP client (implements DebugProtocol)
-│   │       ├── codec.ts           # JDWP packet encode/decode
-│   │       ├── handshake.ts       # JDWP handshake protocol
-│   │       ├── vm.ts              # VirtualMachine command set
-│   │       ├── thread.ts          # ThreadReference command set
-│   │       ├── breakpoint.ts      # EventRequest command set
-│   │       ├── stack.ts           # StackFrame queries
-│   │       ├── variable.ts        # Variable inspection
-│   │       └── event.ts           # Event handling
 │   ├── dsl/                       # DSL layer
-│   │   ├── index.ts               # DSL module exports
-│   │   ├── builder.ts             # Chainable API builder
-│   │   └── interpreter.ts         # Script interpreter
 │   ├── cli/                       # CLI implementation
-│   │   ├── index.ts               # CLI entry point
 │   │   ├── commands/              # Command implementations
-│   │   │   ├── threads.ts         # Thread listing command
-│   │   │   ├── stack.ts           # Stack trace command
-│   │   │   ├── breakpoints.ts     # Breakpoint management
-│   │   │   ├── variables.ts       # Variable inspection
-│   │   │   ├── control.ts         # Suspend/Resume commands
-│   │   │   └── step.ts            # Step Into/Over/Out commands
 │   │   └── utils/
-│   │       ├── formatter.ts       # Output formatting (text/json/table)
-│   │       └── config.ts          # Configuration loading
 │   └── monitor/                   # Watch mode
-│       ├── index.ts
-│       ├── poller.ts              # HTTP polling monitor
-│       └── stream.ts              # WebSocket streaming
 │
 ├── ref/                           # Reference implementation (Go version)
 │   └── ...
@@ -223,14 +192,6 @@ await dsl.run(async (debug) => {
 ---
 
 ## Development Conventions
-
-### Code Style
-
-- Follow TypeScript standard formatting (Prettier)
-- Interface names should use `-er` or `-able` suffix (e.g., `DebugProtocol`, `Formatter`)
-- Factory functions should use `create` or `new` prefix (e.g., `createClient`, `new DebugDSL`)
-- Use custom error types for error handling (`APIError` with typed error codes)
-- All async functions should use `async/await` pattern (no raw Promises or callbacks)
 
 ### Configuration Standards
 

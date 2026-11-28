@@ -175,7 +175,7 @@ async function buildAutoContext(
 
           // Source context (uses shared SDK utility)
           if (opts.includeSource && topFrame.location !== "<unknown>") {
-            ctx.sourceContext = readSourceContext(
+            ctx.sourceContext = await readSourceContext(
               topFrame.location,
               topFrame.line,
               contextLines,

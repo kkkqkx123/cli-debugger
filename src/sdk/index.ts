@@ -1,5 +1,5 @@
 /**
- * @cli-debugger/sdk — Public API Entry Point
+ * cli-debugger — Public API Entry Point
  *
  * The SDK provides a programmatic debugging API with:
  * - Debugger main class (chainable, event-driven)
@@ -10,7 +10,7 @@
  *
  * @example
  * ```ts
- * import { Debugger, Presets } from '@cli-debugger/sdk';
+ * import { Debugger, Presets } from 'cli-debugger';
  *
  * const dbg = await Debugger.connect(Presets.jdwp(5005));
  * await dbg.breakpoint('com.example.App:42');

@@ -165,18 +165,6 @@ export class Debugger {
   }
 
   /**
-   * Create a Debugger using a preset.
-   *
-   * @example
-   * ```ts
-   * const dbg = await Debugger.preset(Presets.jdwp(5005));
-   * ```
-   */
-  static async preset(config: DebugConfig): Promise<Debugger> {
-    return Debugger.connect(config);
-  }
-
-  /**
    * Create a Debugger whose sessions are hosted by a persistent daemon.
    * Sessions survive across daemon client connections; events and state
    * live in the daemon process.
@@ -356,7 +344,7 @@ export class Debugger {
             }
 
             if (opts.includeSource && topFrame.location !== "<unknown>") {
-              ctx.sourceContext = readSourceContext(topFrame.location, topFrame.line, 5);
+              ctx.sourceContext = await readSourceContext(topFrame.location, topFrame.line, 5);
             }
           }
         }
@@ -767,15 +755,10 @@ export class Debugger {
     callback: (newValue: unknown, oldValue: unknown) => void,
     options?: WatchOptions,
   ): Promise<WatchHandle> {
-    const interval = options?.interval ?? 200;
-    const timeout = options?.timeout ?? 30000;
-    let active = true;
     let lastValue: unknown = undefined;
-    let timer: ReturnType<typeof setInterval> | null = null;
 
-    const poll = async () => {
-      if (!active) return;
-      try {
+    return this.startWatch(
+      async () => {
         const tid = options?.threadId ?? this.manager.getActiveThread();
         const frameIndex = options?.frameIndex ?? this.manager.getActiveFrameIndex();
         if (!tid) return;
@@ -789,32 +772,9 @@ export class Debugger {
             callback(newValue, old);
           }
         }
-      } catch {
-        // Ignore poll errors
-      }
-    };
-
-    timer = setInterval(poll, interval);
-
-    // Stop after timeout
-    if (timeout > 0) {
-      setTimeout(() => {
-        if (active) {
-          active = false;
-          if (timer) clearInterval(timer);
-        }
-      }, timeout);
-    }
-
-    return {
-      cancel: () => {
-        active = false;
-        if (timer) clearInterval(timer);
       },
-      get active() {
-        return active;
-      },
-    };
+      { interval: options?.interval ?? 200, timeout: options?.timeout ?? 30000 },
+    );
   }
 
   /**
@@ -838,15 +798,9 @@ export class Debugger {
       );
     }
 
-    const interval = options?.interval ?? 500;
-    const timeout = options?.timeout ?? 30000;
-    let active = true;
     let lastResult: EvalResult | undefined;
-    let timer: ReturnType<typeof setInterval> | null = null;
-
-    const poll = async () => {
-      if (!active) return;
-      try {
+    return this.startWatch(
+      async () => {
         const tid = options?.threadId ?? this.manager.getActiveThread();
         const frameIndex = options?.frameIndex ?? this.manager.getActiveFrameIndex();
         if (!tid) return;
@@ -857,20 +811,48 @@ export class Debugger {
           lastResult = result;
           callback(result, old);
         }
+      },
+      { interval: options?.interval ?? 500, timeout: options?.timeout ?? 30000 },
+    );
+  }
+
+  /**
+   * Cancel a watch by handle.
+   */
+  unwatch(handle: WatchHandle): void {
+    handle.cancel();
+  }
+
+  /**
+   * Shared watch scaffolding: runs `poll` on an interval, ignores poll
+   * errors (transient state during suspend/resume is expected), and
+   * auto-expires after the configured timeout.
+   */
+  private startWatch(
+    poll: () => Promise<void>,
+    opts: { interval: number; timeout: number },
+  ): WatchHandle {
+    let active = true;
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const wrappedPoll = async () => {
+      if (!active) return;
+      try {
+        await poll();
       } catch {
         // Ignore poll errors
       }
     };
 
-    timer = setInterval(poll, interval);
+    timer = setInterval(wrappedPoll, opts.interval);
 
-    if (timeout > 0) {
+    if (opts.timeout > 0) {
       setTimeout(() => {
         if (active) {
           active = false;
           if (timer) clearInterval(timer);
         }
-      }, timeout);
+      }, opts.timeout);
     }
 
     return {
@@ -882,13 +864,6 @@ export class Debugger {
         return active;
       },
     };
-  }
-
-  /**
-   * Cancel a watch by handle.
-   */
-  unwatch(handle: WatchHandle): void {
-    handle.cancel();
   }
 }
 

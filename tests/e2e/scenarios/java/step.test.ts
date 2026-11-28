@@ -3,7 +3,7 @@
  * Tests single-step debugging functionality
  */
 
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach } from "vitest";
 import { JDWPClient } from "../../../../src/protocol/jdwp/client.js";
 import {
   checkJavaAvailable,
@@ -17,10 +17,18 @@ describe("Step Operations E2E", () => {
   let jvm: LaunchedJVM | null = null;
   let client: JDWPClient | null = null;
 
+  let javaAvailable = true;
+
   beforeAll(async () => {
-    const javaAvailable = await checkJavaAvailable();
+    javaAvailable = await checkJavaAvailable();
     if (!javaAvailable) {
-      console.log("Java is not available, skipping E2E tests");
+      console.log("Java/JDK is not available, skipping Java E2E tests");
+    }
+  });
+
+  beforeEach((ctx) => {
+    if (!javaAvailable) {
+      ctx.skip();
     }
   });
 

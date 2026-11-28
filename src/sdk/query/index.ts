@@ -14,7 +14,7 @@ import type {
   Variable,
 } from "../../types/debug.js";
 import type { TargetMetadata } from "../../protocol/extended.js";
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 
 // ─── Query Types ─────────────────────────────────────────────────────────────
 
@@ -67,13 +67,13 @@ export interface BreakpointFilter {
  * // Returns: [">   42|   const x = 42;", "    43|   console.log(x);"]
  * ```
  */
-export function readSourceContext(
+export async function readSourceContext(
   filePath: string,
   line: number,
   contextLines = 5,
-): string[] {
+): Promise<string[]> {
   try {
-    const content = readFileSync(filePath, "utf-8");
+    const content = await readFile(filePath, "utf-8");
     const lines = content.split("\n");
     const start = Math.max(0, line - 1 - contextLines);
     const end = Math.min(lines.length, line - 1 + contextLines);
@@ -256,7 +256,7 @@ export function createQuery(
       const top = frames[0];
       if (!top || top.location === "<unknown>") return undefined;
 
-      const lines = readSourceContext(top.location, top.line, 5);
+      const lines = await readSourceContext(top.location, top.line, 5);
 
       return {
         file: top.location,

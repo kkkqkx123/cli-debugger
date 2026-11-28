@@ -139,14 +139,6 @@ describe("Debugger", () => {
     });
   });
 
-  describe("static preset", () => {
-    it("should create and connect using a preset config", async () => {
-      dbg = await Debugger.preset(config);
-      expect(dbg.isConnected).toBe(true);
-      expect(dbg.config.protocol).toBe("jdwp");
-    });
-  });
-
   describe("disconnect", () => {
     it("should disconnect from debug target", async () => {
       dbg = new Debugger(config);
