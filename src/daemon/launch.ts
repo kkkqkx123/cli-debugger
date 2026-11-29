@@ -10,6 +10,7 @@ import net from "node:net";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { Readable } from "node:stream";
 import type { DebugConfig } from "../types/config.js";
 import type { TargetController } from "./backend.js";
 
@@ -34,6 +35,80 @@ export interface LaunchSpec {
 
 const JAVASCRIPT_ADAPTER_HINT =
   "js-debug requires launchCommand (for example a vscode-js-debug adapter command)";
+
+/**
+ * Environment switch that disables the target watchdog reaper. Intended for
+ * tests and exotic environments; production daemons should keep it enabled.
+ */
+const WATCHDOG_DISABLE_ENV = "CLI_DEBUGGER_NO_TARGET_WATCHDOG";
+
+/**
+ * POSIX watchdog shim. It owns the target process group and survives the
+ * daemon long enough to kill the target when the daemon dies (even via
+ * SIGKILL, which normal exit handlers cannot observe). The shim polls its
+ * parent pid: when the daemon is gone it SIGKILLs the whole group.
+ *
+ * The shim also reports to the daemon over fd 3 (an extra stdio pipe): the
+ * real target pid as soon as it is spawned, so the daemon can expose the
+ * actual target pid instead of the shim pid.
+ */
+const TARGET_REAPER_SCRIPT = `
+const child_process = require("child_process");
+const fs = require("fs");
+const owner = process.ppid;
+const argv = process.argv.slice(1).filter((a) => a !== "--");
+const cmd = argv[0];
+if (!cmd) process.exit(2);
+function report(payload) {
+  try { fs.writeSync(3, JSON.stringify(payload) + "\\n"); } catch {}
+}
+let child;
+try {
+  child = child_process.spawn(cmd, argv.slice(1), {
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+} catch (err) {
+  process.stderr.write("target reaper: cannot spawn " + cmd + ": " + err.message + "\\n");
+  process.exit(127);
+}
+child.on("spawn", () => {
+  if (child.pid) report({ targetPid: child.pid });
+});
+function reap() {
+  if (process.ppid === owner) return;
+  try { process.kill(-process.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch {} }
+  process.exit(0);
+}
+setInterval(reap, 200);
+child.on("exit", (code, signal) => {
+  process.exit(code == null ? (signal ? 1 : 0) : code);
+});
+child.on("error", (err) => {
+  process.stderr.write("target reaper: " + err.message + "\\n");
+  process.exit(127);
+});
+`;
+
+function watchdogEnabled(): boolean {
+  return process.platform !== "win32" && process.env[WATCHDOG_DISABLE_ENV] !== "1";
+}
+
+/**
+ * Wrap a launch spec into the POSIX watchdog shim so the target process is
+ * reaped even when the daemon is killed with SIGKILL. The shim reports the
+ * real target pid back to the daemon over an extra stdio pipe (fd 3).
+ * @param spec - Original launch specification
+ * @returns Watchdog spec, or null when the platform cannot support it
+ */
+export function buildWatchdogSpec(spec: LaunchSpec): LaunchSpec | null {
+  if (!watchdogEnabled()) return null;
+  return {
+    command: process.execPath,
+    args: ["-e", TARGET_REAPER_SCRIPT, "--", spec.command, ...spec.args],
+    env: spec.env,
+    cwd: spec.cwd,
+  };
+}
 
 /**
  * Split a command line into tokens, honoring single/double quotes and
@@ -227,8 +302,18 @@ export function buildLaunchSpec(config: DebugConfig): LaunchSpec | null {
 /** Daemon-owned child process implementing TargetController */
 export class ManagedTarget implements TargetController {
   readonly managed = true;
+  /**
+   * Process-group leader pid. On POSIX with the watchdog shim this is the
+   * shim pid (the group id used for group signaling); without the shim it
+   * is the target process itself. Use {@link targetPid} for the real
+   * target process pid.
+   */
   readonly pid: number | undefined;
   private child: ChildProcess;
+  private readonly processGroup: boolean;
+  private readonly wrapped: boolean;
+  private targetPidValue: number | undefined;
+  private stopping = false;
   private stderrLines: string[] = [];
   private exitInfo: { code: number | null; signal: NodeJS.Signals | null } | null = null;
   private spawnError: Error | null = null;
@@ -239,12 +324,25 @@ export class ManagedTarget implements TargetController {
     this.exitPromise = new Promise<void>((resolve) => {
       this.resolveExit = resolve;
     });
-    this.child = spawn(spec.command, spec.args, {
-      cwd: spec.cwd,
-      env: { ...process.env, ...spec.env },
-      stdio: ["ignore", "pipe", "pipe"],
+    // POSIX targets run under the watchdog shim, which owns the process
+    // group. Spawning it detached makes the group id equal to the shim pid,
+    // so stop() can signal the whole group (target plus its children).
+    const shimSpec = buildWatchdogSpec(spec);
+    this.wrapped = shimSpec !== null;
+    const effectiveSpec = shimSpec ?? spec;
+    this.processGroup = process.platform !== "win32";
+    // When wrapped, the fourth pipe carries the shim's target-pid report.
+    this.child = spawn(effectiveSpec.command, effectiveSpec.args, {
+      cwd: effectiveSpec.cwd,
+      env: { ...process.env, ...effectiveSpec.env },
+      stdio: this.wrapped
+        ? ["ignore", "pipe", "pipe", "pipe"]
+        : ["ignore", "pipe", "pipe"],
+      detached: this.processGroup,
     });
     this.pid = this.child.pid;
+    if (!this.wrapped) this.targetPidValue = this.child.pid;
+    this.listenTargetPidReport();
     this.child.stderr?.on("data", (chunk: Buffer | string) => {
       this.appendStderr(String(chunk));
     });
@@ -257,12 +355,32 @@ export class ManagedTarget implements TargetController {
     });
     this.child.once("exit", (code, signal) => {
       this.finishExit(code, signal);
+      // The shim exiting outside of stop() means it was killed on its own
+      // (SIGKILL, OOM killer, ...). The group id equals the shim pid and
+      // outlives it, so the orphaned target is still reachable and gets
+      // reaped here. On the normal forwarding path the target already
+      // exited and the kill is a harmless ESRCH.
+      if (!this.stopping) this.reapOrphanedGroup();
     });
+  }
+
+  /**
+   * Pid of the real target process. Equal to {@link pid} when the watchdog
+   * shim is not used; when wrapped, the shim reports the target pid over
+   * the extra pipe and this stays undefined until the report arrives.
+   */
+  get targetPid(): number | undefined {
+    return this.targetPidValue;
   }
 
   /** Whether the child has exited or failed to spawn */
   get exited(): boolean {
     return this.exitInfo !== null;
+  }
+
+  /** Resolves when the child process exits or fails to spawn */
+  get exit(): Promise<void> {
+    return this.exitPromise;
   }
 
   /** Last captured stderr lines, for diagnostics */
@@ -276,19 +394,108 @@ export class ManagedTarget implements TargetController {
   }
 
   /**
-   * Stop the child process with a graceful signal, then force kill.
+   * Read the shim's target-pid report from the extra stdio pipe (fd 3 of
+   * the shim). One JSON object per line; malformed or unknown lines are
+   * ignored. Reporting is best-effort.
+   */
+  private listenTargetPidReport(): void {
+    const report = this.child.stdio?.[3];
+    if (!(report instanceof Readable)) return;
+    let buffer = "";
+    report.setEncoding("utf8");
+    report.on("data", (chunk: string) => {
+      buffer += chunk;
+      for (;;) {
+        const newline = buffer.indexOf("\n");
+        if (newline < 0) break;
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        try {
+          const parsed = JSON.parse(line) as { targetPid?: unknown };
+          if (typeof parsed.targetPid === "number") {
+            this.targetPidValue = parsed.targetPid;
+          }
+        } catch {
+          // Malformed report; ignore
+        }
+      }
+    });
+    report.on("error", () => {
+      // Reporting is best-effort; diagnostics only
+    });
+  }
+
+  /**
+   * Kill the whole process group when the watchdog shim died on its own.
+   * The group id equals the shim pid and outlives it, so any orphaned
+   * target process (and its helpers) is still reachable and gets reaped.
+   * When the group is already empty the kill fails with ESRCH harmlessly.
+   */
+  private reapOrphanedGroup(): void {
+    if (!this.wrapped || !this.processGroup || !this.pid) return;
+    try {
+      process.kill(-this.pid, "SIGKILL");
+      this.appendStderr(
+        "[cli-debugger] watchdog shim exited unexpectedly; reaped the orphaned target process group",
+      );
+    } catch {
+      // Group already gone; nothing to reap
+    }
+  }
+
+  /** Whether any process still belongs to the shim's process group */
+  private groupAlive(): boolean {
+    if (!this.wrapped || !this.processGroup || !this.pid) return !this.exited;
+    try {
+      process.kill(-this.pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Poll until the process group drains or the timeout expires. Waiting on
+   * the group (instead of only the shim exit event) keeps stop() correct
+   * even when the shim is killed on its own, and gives graceful targets
+   * their full window before the SIGKILL escalation.
+   */
+  private async awaitGroupDrain(timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      if (!this.groupAlive()) return true;
+      if (Date.now() >= deadline) return false;
+      await delay(50);
+    }
+  }
+
+  private signalGroup(signal: NodeJS.Signals): void {
+    if (this.processGroup && this.pid) {
+      try {
+        process.kill(-this.pid, signal);
+        return;
+      } catch {
+        // Fall back to a single-process signal below
+      }
+    }
+    this.child.kill(signal);
+  }
+
+  /**
+   * Stop the target process tree with a graceful signal, then force kill.
+   * On POSIX the whole process group is signaled so targets that spawn
+   * helpers cannot survive as orphans. Completion is detected via the
+   * process group draining, which stays correct even when the watchdog
+   * shim is killed separately mid-stop.
    */
   async stop(): Promise<void> {
     if (this.exited) return;
-    this.child.kill("SIGTERM");
-    const stopped = await Promise.race([
-      this.exitPromise.then(() => true),
-      delay(2000).then(() => false),
-    ]);
-    if (!stopped && !this.exited) {
-      this.child.kill("SIGKILL");
-      await Promise.race([this.exitPromise, delay(500)]);
-    }
+    this.stopping = true;
+    this.signalGroup("SIGTERM");
+    if (await this.awaitGroupDrain(2000)) return;
+    this.signalGroup("SIGKILL");
+    if (await this.awaitGroupDrain(500)) return;
+    this.signalGroup("SIGKILL");
   }
 
   private appendStderr(text: string): void {

@@ -24,6 +24,7 @@ import {
   type InternalBreakpointInfo,
   SuspendPolicy,
   StepKind,
+  StepSize,
   EventType,
 } from "./protocol/index.js";
 import * as vm from "./vm.js";
@@ -329,6 +330,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
       const requestID = await event.setStepRequest(
         executor,
         threadId,
+        StepSize.Line,
         StepKind.Into,
         SuspendPolicy.All,
       );
@@ -348,6 +350,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
       const requestID = await event.setStepRequest(
         executor,
         threadId,
+        StepSize.Line,
         StepKind.Over,
         SuspendPolicy.All,
       );
@@ -367,6 +370,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
       const requestID = await event.setStepRequest(
         executor,
         threadId,
+        StepSize.Line,
         StepKind.Out,
         SuspendPolicy.All,
       );
@@ -422,7 +426,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
 
   private async setLineBreakpoint(
     location: string,
-    _condition?: string,
+    condition?: string,
     hitCount?: number,
   ): Promise<string> {
     return this.executeCommand(async (executor) => {
@@ -478,6 +482,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
         lineLocation.lineCodeIndex,
         SuspendPolicy.EventThread,
         hitCount,
+        condition,
       );
 
       // Generate breakpoint ID
@@ -492,7 +497,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
       this.breakpointParams.set(bpID, {
         type: "line",
         location,
-        params: { classInfo: { refID: classInfo.refID }, targetMethod: { methodID: targetMethod.methodID }, lineLocation: { lineCodeIndex: lineLocation.lineCodeIndex }, condition: _condition ?? null },
+        params: { classInfo: { refID: classInfo.refID }, targetMethod: { methodID: targetMethod.methodID }, lineLocation: { lineCodeIndex: lineLocation.lineCodeIndex }, condition: condition ?? null },
       });
 
       return bpID;

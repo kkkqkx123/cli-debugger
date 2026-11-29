@@ -8,8 +8,12 @@
 
 // ─── Message Envelope ────────────────────────────────────────────────────────
 
-/** IPC protocol version. Bump when request/response semantics change. */
-export const PROTOCOL_VERSION = 2;
+/**
+ * IPC protocol version, fixed at 1 for the open beta.
+ * Old data or old clients are never accepted: any mismatch is rejected with
+ * `protocol_mismatch` instead of being migrated. This value must not be bumped.
+ */
+export const PROTOCOL_VERSION = 1;
 
 /** Request sent by a client to the daemon */
 export interface IpcRequest {

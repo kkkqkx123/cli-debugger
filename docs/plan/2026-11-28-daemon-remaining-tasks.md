@@ -139,7 +139,7 @@ setBreakpoint(location, condition?, type?, hitCount?: number): Promise<string>
 
 | 协议 | 实现 |
 | --- | --- |
-| JDWP | EventRequest.Set 增加 CountFilter（kind=2，count uint32） |
+| JDWP | EventRequest.Set 增加 CountFilter（modKind=1，count uint32）；条件表达式通过 Conditional modifier（modKind=2）下发 |
 | DLV | `DlvCreateBreakpointParams.HitCond = "== <n>"` |
 | LLDB | bridge `setBreakpoint` 传 `ignoreCount = n - 1` |
 | DAP | `setBreakpoints` 增加 `hitCondition: String(n)` |
@@ -154,7 +154,7 @@ setBreakpoint(location, condition?, type?, hitCount?: number): Promise<string>
 
 ### 4.1 协议
 
-- `PROTOCOL_VERSION` 从 1 升到 2，强制旧 daemon 重启。
+- `PROTOCOL_VERSION` 固定为 1（开放阶段决定）：不接受任何旧版本数据，也不能更新版本。客户端与服务端严格校验，任何不匹配直接拒绝并返回 `protocol_mismatch`，不做兼容或迁移。
 - `hello` 请求增加 `token`；`DaemonServer` 配置 token 后校验，失败返回 `unauthorized`。
 - 使用常量时间比较，避免时序侧信道。
 
@@ -237,7 +237,7 @@ export async function spawnDaemon(socketPath, options?): Promise<{ pid?: number;
 | SessionBackend/EventSource/TargetController/Capabilities | 新增 `src/daemon/backend.ts`，server 使用 backend 轮询、output 能力判断、stop 回收 |
 | launcher | 新增 `src/daemon/launch.ts`；JDWP/DLV/debugpy/js-debug 自定义命令；ManagedTarget SIGTERM/SIGKILL；端口等待与 stderr 诊断 |
 | hit-count | JDWP CountFilter、DLV HitCond、LLDB ignoreCount、DAP hitCondition；CLI `--hit-count` 透传并校验 |
-| token 认证 | 协议版本升到 2；standalone 生成 0600 token；client 读取并发送；server 常量时间校验 |
+| token 认证 | 协议版本固定为 1；standalone 生成 0600 token；client 读取并发送；server 常量时间校验 |
 | 自动启动 | CLI `--auto-start`、`CLI_DEBUGGER_AUTO_START=1`、SDK `useDaemon(..., {autoStart:true})` |
 | 多项目隔离 | `--project`、`CLI_DEBUGGER_PROJECT`、`resolveProjectSocketPath` |
 | 进程级 e2e | `tests/daemon-e2e/` 覆盖生命周期、认证、自动启动、项目隔离、未知会话 |
@@ -245,7 +245,7 @@ export async function spawnDaemon(socketPath, options?): Promise<{ pid?: number;
 ### 10.2 验证
 
 - `tsc --noEmit`：通过。
-- `vitest run src`：66 个测试文件、941 个用例通过。
+- `vitest run src`：66 个测试文件、945 个用例通过。
 - `vitest run -c tests/daemon-e2e/vitest.config.ts`：5 个进程级用例通过。
 - 手工验证：
   - token 文件 0600，停止后删除；
@@ -254,9 +254,96 @@ export async function spawnDaemon(socketPath, options?): Promise<{ pid?: number;
   - `--launch-command "node fake-dap.mjs {port}"` 成功启动并连接 DAP，daemon 停止后目标端口释放；
   - `break add a.ts:10 --hit-count 3` 经 daemon 透传为 `["a.ts:10", null, "line", 3]`。
 
-### 10.3 已知限制
+## 11. 剩余任务实施（2026-11-29）
 
-- JDWP 条件断点表达式仍未通过 Conditional modifier 下发；本次只实现 hit-count。
+### 11.1 协议版本固定为 1
+
+- `PROTOCOL_VERSION` 从 2 改回 1 并固定：开放阶段不接受任何旧数据，也不能更新版本。任何版本不匹配直接返回 `protocol_mismatch`，不做兼容。
+
+### 11.2 JDWP 条件断点（原已知限制 1）
+
+- `setBreakpointRequest` 增加 `condition` 参数，通过 JDWP Conditional modifier（modKind=2，字符串表达式）下发；`setLineBreakpoint` 的 condition 不再忽略。
+- 顺带修正两处既有 JDWP 编码错误：Count modifier 实际是 modKind=1（此前误用 2）；`setClassRequest` 的 ClassMatch 是 modKind=5（此前误用 2）。新增 `EventModifierKind` 常量表。
+- 注意：HotSpot 对 Conditional modifier 可能返回 NOT_SUPPORTED，由调用方按协议错误处理。
+
+### 11.3 目标进程防孤儿（原已知限制 3）
+
+- POSIX 上 `ManagedTarget` 通过 node watchdog shim（`process.execPath`）代管目标进程：shim 由 daemon 以 `detached: true` spawn（自成进程组），目标加入该组，stdio 直通转发。
+- shim 每 200ms 轮询父 pid，daemon 死亡（含 SIGKILL）即对整组 SIGKILL；`stop()` 对整组先 SIGTERM、2 秒后 SIGKILL，目标树（含孙进程）全部回收。
+- Windows 无进程组语义，维持直接 spawn；`CLI_DEBUGGER_NO_TARGET_WATCHDOG=1` 可禁用 watchdog。
+- 新增单测：watchdog spec 构建、目标进程组整体杀灭（孙进程验证）。
+
+### 11.4 验证（本轮）
+
+- `npm run typecheck`：通过。
+- `vitest run src`：66 个测试文件、945 个用例通过（原 941 + 新增 4）。
+- `npm run build`：通过。
+- `vitest run -c tests/daemon-e2e/vitest.config.ts`：5 个进程级用例通过。
+
+### 11.5 已知限制（更新）
+
 - js-debug 的 adapter 形态差异大，必须显式提供 `launchCommand`。
-- 目标进程由 daemon 直接持有；daemon 被 SIGKILL 时目标可能成为孤儿，需要后续用进程组/父进程死亡信号处理。
 - token 认证解决同用户之外进程访问，不做用户级 ACL；socket 目录仍为 0700。
+- watchdog shim 被 SIGKILL（而非随组回收）时目标仍可能残留；正常 daemon 生命周期（含 SIGKILL daemon）下目标均被回收。
+
+## 12. JDWP modifier 修复与 daemon 收尾（2026-11-29）
+
+### 12.1 Step modifier 修复（`setStepRequest`）
+
+- `setStepRequest` 此前把 Step modifier 误编码为 modKind=1（Count），且缺少 size 参数；VM 会把 threadID 低 32 位当作 Count 解析，单步调试（stepInto/stepOver/stepOut）在真实 JVM 上无法工作。
+- 签名改为 `setStepRequest(executor, threadID, size, depth, suspendPolicy?)`，modifier 使用 `EventModifierKind.Step`（modKind=10），数据补全为 `threadID + size(uint32) + depth(uint32)`。
+- 新增 `StepSize` 常量（`Min=0` 指令级、`Line=1` 源码行级）；client 的 stepInto/stepOver/stepOut 统一使用 `StepSize.Line`。
+
+### 12.2 ThreadOnly modifier 修复（`setThreadRequest`）
+
+- `setThreadRequest` 此前误用 modKind=4（ClassOnly），thread-start/thread-death 断点（`setThreadBreakpoint` 与 `enableBreakpoint` 重建路径）会把 threadID 当作 referenceTypeID 发送。
+- 修正为 `EventModifierKind.ThreadOnly`（modKind=3）。
+
+### 12.3 Modifier 常量表收口
+
+- `EventModifierKind` 补全至 JDWP 规范完整列表（新增 ExceptionOnly=8、FieldOnly=9、Step=10、SourceNameMatch=11）。
+- `setMethodRequest`（LocationOnly=7）、`setExceptionRequest`（ExceptionOnly=8）、`setFieldRequest`（FieldOnly=9）改用常量引用，EventRequest.Set 所有 modifier 不再存在硬编码字面量。
+
+### 12.4 daemon 异常退出码
+
+- standalone 的 `uncaughtException` / `unhandledRejection` 路径此前经 `onStopped` 以 `exit(0)` 退出；现改为 `exit(1)`（正常 SIGTERM/SIGINT/shutdown 仍为 0），并兜底 `stop()` 失败时直接 `exit(1)`。
+
+### 12.5 验证（本轮）
+
+- `npm run typecheck`：通过。
+- `vitest run src`：66 个测试文件、949 个用例通过（原 945 + 新增 4：Step/ThreadOnly/ExceptionOnly/FieldOnly modifier 编码断言）。
+- `npm run build`：通过。
+- `vitest run -c tests/daemon-e2e/vitest.config.ts`：5 个进程级用例通过。
+
+### 12.6 已知限制（补充，已在第 13 节解决）
+
+- `ManagedTarget.pid` 为 watchdog shim 的 pid，而非目标进程自身 pid（status/诊断中的 target pid 语义如此）；如需真实目标 pid，需要 shim 与 daemon 之间增加上报通道。→ 已在第 13.1 节解决。
+- watchdog shim 自身被单独 SIGKILL（而非随组回收）时目标仍可能残留；正常 daemon 生命周期（含 SIGKILL daemon）下目标均被回收。→ 已在第 13.2 节解决。
+
+## 13. watchdog pid 语义与 shim 残留窗口收口（2026-11-29）
+
+### 13.1 目标 pid 上报通道（解决 12.6 限制 1）
+
+- shim spawn 目标成功后，通过额外 stdio 管道（shim 的 fd 3，daemon 侧 `stdio[3]`）以行协议上报真实目标 pid：`{"targetPid": N}`，上报尽力而为，失败静默。
+- `ManagedTarget` 新增 `targetPid` getter：shim 包装时为上报的真实目标 pid（上报到达前为 undefined）；未包装（Windows / `CLI_DEBUGGER_NO_TARGET_WATCHDOG=1`）时等于 `pid`。
+- `pid` 的语义在文档注释中固定为"进程组领导 pid"（shim pid），仅用于信号与进程组管理；诊断/展示应使用 `targetPid`。
+
+### 13.2 shim 单独 SIGKILL 的残留窗口（解决 12.6 限制 2）
+
+- 关键依据：shim 由 daemon 以 `detached` spawn，是进程组长，组 id == shim pid；shim 死亡后组 id 依然有效（只要组内还有进程），`kill(-pgid)` 仍可送达幸存进程。
+- shim 意外退出（非 stop 流程触发的 exit 事件）时，daemon 对进程组兜底 SIGKILL，收割被孤立的目标及其后代；正常转发路径组已空，kill 返回 ESRCH 无害。兜底实际清掉进程时向 stderr 诊断缓冲写入一条说明。
+- `stop()` 的完成判定从"shim exit"改为"进程组清空"（`kill(-pgid, 0)` 以 50ms 轮询）：SIGTERM → 2s 优雅窗口 → SIGKILL → 500ms → 最终扫尾。此前 shim 收到 SIGTERM 立即退出、`stop()` 随即返回，2 秒优雅窗口从未真正生效，目标可能尚在优雅关闭中；同时该判定覆盖 stop 期间 shim 被单独杀死的场景。
+- 顺带修复：目标自发退出后遗留孙进程的残留问题（exit 兜底与组清空判定沿同一路径覆盖）。
+
+### 13.3 验证（本轮）
+
+- `npm run typecheck`：通过。
+- `npm run lint`：0 errors，告警总数与基线一致（121 warnings，无新增）。
+- `vitest run src`：66 个测试文件、953 个用例通过（原 949 + 新增 4：watchdog env 禁用、targetPid 上报、watchdog 禁用时 targetPid 语义、shim 单独 SIGKILL 兜底收割）。
+- `npm run build`：通过。
+- `vitest run -c tests/daemon-e2e/vitest.config.ts`：5 个进程级用例通过。
+
+### 13.4 已知限制（更新）
+
+- 12.6 的两条限制已解决。
+- 目标进程若自行 `setsid` 脱离进程组（守护进程化），组信号无法覆盖，需依赖协议层自身清理。

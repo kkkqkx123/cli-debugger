@@ -2,14 +2,18 @@
  * Tests for launch spec construction and managed target lifecycle
  */
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import net from "node:net";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { DebugConfig } from "../../types/config.js";
 import {
   LaunchError,
   ManagedTarget,
   buildLaunchSpec,
+  buildWatchdogSpec,
   launchTarget,
   tokenizeCommand,
   waitForPort,
@@ -24,6 +28,72 @@ const base = (overrides: Partial<DebugConfig> = {}): DebugConfig => ({
 });
 
 const targets: ManagedTarget[] = [];
+
+/**
+ * A terminated but not-yet-reaped process still answers kill(pid, 0),
+ * so treat both "gone" and zombie (/proc state "Z") as dead.
+ */
+async function isProcessDead(pid: number): Promise<boolean> {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const start = stat.lastIndexOf(") ") + 2;
+    return stat.substring(start, start + 1) === "Z";
+  } catch {
+    return true;
+  }
+}
+
+/** Poll until every pid is dead or the retry budget is exhausted */
+async function waitForProcessesDead(pids: number[]): Promise<boolean> {
+  for (let i = 0; i < 30; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    let allDead = true;
+    for (const pid of pids) {
+      if (!(await isProcessDead(pid))) {
+        allDead = false;
+        break;
+      }
+    }
+    if (allDead) return true;
+  }
+  return false;
+}
+
+/** Spawn a managed target that records its own and its child's pid */
+function groupProbeTarget(marker: string): ManagedTarget {
+  return new ManagedTarget({
+    command: process.execPath,
+    args: [
+      "-e",
+      [
+        `const fs = require("fs");`,
+        `const { spawn } = require("child_process");`,
+        `const child = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" });`,
+        `fs.writeFileSync(${JSON.stringify(marker)}, JSON.stringify({ child: process.pid, grand: child.pid }));`,
+        `setInterval(()=>{},1000);`,
+      ].join("\n"),
+    ],
+  });
+}
+
+/** Poll the marker file until the probe writes its pid pair */
+async function readMarkerPids(
+  marker: string,
+): Promise<{ child: number; grand: number } | undefined> {
+  let pids: { child: number; grand: number } | undefined;
+  for (let i = 0; i < 40 && !pids; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    try {
+      pids = JSON.parse(fs.readFileSync(marker, "utf8")) as {
+        child: number;
+        grand: number;
+      };
+    } catch {
+      // Marker not written yet
+    }
+  }
+  return pids;
+}
 
 afterEach(async () => {
   for (const target of targets.splice(0)) await target.stop();
@@ -129,6 +199,31 @@ describe("buildLaunchSpec", () => {
   });
 });
 
+describe("buildWatchdogSpec", () => {
+  it("wraps the spec into a node reaper shim on POSIX", () => {
+    if (process.platform === "win32") return;
+    const spec = buildWatchdogSpec({
+      command: "java",
+      args: ["-jar", "app.jar"],
+      cwd: "/tmp",
+    });
+    expect(spec?.command).toBe(process.execPath);
+    expect(spec?.cwd).toBe("/tmp");
+    expect(spec?.args[0]).toBe("-e");
+    expect(spec?.args.at(-4)).toBe("--");
+    expect(spec?.args.slice(-3)).toEqual(["java", "-jar", "app.jar"]);
+  });
+
+  it("returns null when the watchdog is disabled via env", () => {
+    vi.stubEnv("CLI_DEBUGGER_NO_TARGET_WATCHDOG", "1");
+    try {
+      expect(buildWatchdogSpec({ command: "java", args: ["-jar", "app.jar"] })).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe("ManagedTarget / waitForPort", () => {
   it("waits for a listening port", async () => {
     const server = net.createServer();
@@ -168,6 +263,95 @@ describe("ManagedTarget / waitForPort", () => {
     expect(error).toBeInstanceOf(LaunchError);
     expect((error as LaunchError).code).toBe("target_exited");
     expect((error as LaunchError).message).toContain("127.0.0.1:1");
+  });
+
+  it("kills the whole target process group on stop", async () => {
+    if (process.platform === "win32") return;
+    const marker = path.join(
+      os.tmpdir(),
+      `cli-debugger-group-test-${process.pid}-${Date.now()}`,
+    );
+    const target = groupProbeTarget(marker);
+    targets.push(target);
+    const pids = await readMarkerPids(marker);
+    expect(pids?.child).toBeGreaterThan(0);
+    expect(pids?.grand).toBeGreaterThan(0);
+    const targetPid = pids?.child ?? 0;
+    const grandPid = pids?.grand ?? 0;
+    expect(targetPid).toBeGreaterThan(0);
+    expect(grandPid).toBeGreaterThan(0);
+    await target.stop();
+    expect(await waitForProcessesDead([targetPid, grandPid])).toBe(true);
+    fs.rmSync(marker, { force: true });
+  });
+
+  it("reports the real target pid through the watchdog shim", async () => {
+    if (process.platform === "win32") return;
+    const target = new ManagedTarget({
+      command: process.execPath,
+      args: ["-e", "setInterval(() => {}, 1000)"],
+    });
+    targets.push(target);
+    let reported: number | undefined;
+    for (let i = 0; i < 40 && reported === undefined; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      reported = target.targetPid;
+    }
+    expect(reported).toBeGreaterThan(0);
+    expect(reported).not.toBe(target.pid);
+    let alive = false;
+    if (reported !== undefined) {
+      try {
+        process.kill(reported, 0);
+        alive = true;
+      } catch {
+        alive = false;
+      }
+    }
+    expect(alive).toBe(true);
+  });
+
+  it("uses the child pid as target pid when the watchdog is disabled", async () => {
+    vi.stubEnv("CLI_DEBUGGER_NO_TARGET_WATCHDOG", "1");
+    try {
+      const target = new ManagedTarget({
+        command: process.execPath,
+        args: ["-e", "setInterval(() => {}, 1000)"],
+      });
+      targets.push(target);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(target.pid).toBeGreaterThan(0);
+      expect(target.targetPid).toBe(target.pid);
+      await target.stop();
+      expect(target.exited).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("reaps the target tree when the shim is killed separately", async () => {
+    if (process.platform === "win32") return;
+    const marker = path.join(
+      os.tmpdir(),
+      `cli-debugger-shim-kill-test-${process.pid}-${Date.now()}`,
+    );
+    const target = groupProbeTarget(marker);
+    targets.push(target);
+    const pids = await readMarkerPids(marker);
+    expect(pids?.child).toBeGreaterThan(0);
+    expect(pids?.grand).toBeGreaterThan(0);
+    const targetPid = pids?.child ?? 0;
+    const grandPid = pids?.grand ?? 0;
+    expect(targetPid).toBeGreaterThan(0);
+    expect(grandPid).toBeGreaterThan(0);
+    const shimPid = target.pid;
+    expect(shimPid).toBeGreaterThan(0);
+    // Kill only the shim. The daemon must notice the unexpected exit and
+    // reap the orphaned process group by itself.
+    if (shimPid) process.kill(shimPid, "SIGKILL");
+    expect(await waitForProcessesDead([targetPid, grandPid])).toBe(true);
+    expect(target.exited).toBe(true);
+    fs.rmSync(marker, { force: true });
   });
 
   it("returns null for attach-only protocols", async () => {

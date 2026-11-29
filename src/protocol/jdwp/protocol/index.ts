@@ -43,6 +43,7 @@ export {
   EventType,
   SuspendPolicy,
   StepKind,
+  StepSize,
   ThreadState,
   JDWPError,
 } from "./constants.js";

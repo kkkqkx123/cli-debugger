@@ -198,11 +198,17 @@ export const SuspendPolicy = {
   All: 2,
 } as const;
 
-// Step Kind
+// Step Kind (depth of a Step modifier)
 export const StepKind = {
   Into: 0,
   Over: 1,
   Out: 2,
+} as const;
+
+// Step Size (granularity of a Step modifier)
+export const StepSize = {
+  Min: 0,
+  Line: 1,
 } as const;
 
 // Thread States

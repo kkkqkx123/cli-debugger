@@ -63,27 +63,32 @@ function cleanupToken(): void {
 
 // ─── Startup ─────────────────────────────────────────────────────────────────
 
+/** Exit code used when the daemon stops. Fatal errors exit non-zero. */
+let exitCode = 0;
+
 const server = new DaemonServer({
   socketPath,
   idleTimeoutMs,
   token,
   onStopped: () => {
     cleanupToken();
-    process.exit(0);
+    process.exit(exitCode);
   },
 });
 
 process.on("uncaughtException", (err) => {
+  exitCode = 1;
   process.stderr.write(
     `cli-debugger daemon uncaught exception: ${err instanceof Error ? err.stack ?? err.message : String(err)}\n`,
   );
-  void server.stop();
+  void server.stop().catch(() => process.exit(1));
 });
 process.on("unhandledRejection", (reason) => {
+  exitCode = 1;
   process.stderr.write(
     `cli-debugger daemon unhandled rejection: ${reason instanceof Error ? reason.stack ?? reason.message : String(reason)}\n`,
   );
-  void server.stop();
+  void server.stop().catch(() => process.exit(1));
 });
 
 server

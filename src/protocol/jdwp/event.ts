@@ -31,6 +31,34 @@ export interface JDWPCommandExecutor {
 }
 
 /**
+ * JDWP EventRequest modifier kinds (per the JDWP specification).
+ */
+export const EventModifierKind = {
+  /** Count: uint32 count */
+  Count: 1,
+  /** Conditional: string expression (evaluated by the VM) */
+  Conditional: 2,
+  /** ThreadOnly: threadID */
+  ThreadOnly: 3,
+  /** ClassOnly: referenceTypeID */
+  ClassOnly: 4,
+  /** ClassMatch: string classPattern */
+  ClassMatch: 5,
+  /** ClassExclude: string classPattern */
+  ClassExclude: 6,
+  /** LocationOnly: location */
+  LocationOnly: 7,
+  /** ExceptionOnly: referenceTypeID + caught + uncaught */
+  ExceptionOnly: 8,
+  /** FieldOnly: referenceTypeID + fieldID */
+  FieldOnly: 9,
+  /** Step: threadID + size + depth */
+  Step: 10,
+  /** SourceNameMatch: string sourceNamePattern + limit */
+  SourceNameMatch: 11,
+} as const;
+
+/**
  * Set breakpoint request
  */
 export async function setBreakpointRequest(
@@ -40,19 +68,24 @@ export async function setBreakpointRequest(
   codeIndex: bigint,
   suspendPolicy: number = SuspendPolicy.EventThread,
   hitCount?: number,
+  condition?: string,
 ): Promise<number> {
   const count = Number.isFinite(hitCount) && hitCount && hitCount > 0
     ? Math.floor(hitCount)
     : 0;
+  const expression =
+    typeof condition === "string" && condition.length > 0 ? condition : null;
+  const modifierCount =
+    1 + (expression ? 1 : 0) + (count > 0 ? 1 : 0);
   const parts: Buffer[] = [
     // Event type
     Buffer.from([EventType.Breakpoint]),
     // Suspend policy
     Buffer.from([suspendPolicy]),
-    // Modifier count (LocationOnly + optional CountFilter)
-    encodeUint32(count > 0 ? 2 : 1),
+    // Modifier count (LocationOnly + optional Conditional + optional Count)
+    encodeUint32(modifierCount),
     // Filter type: LocationOnly (7)
-    Buffer.from([7]),
+    Buffer.from([EventModifierKind.LocationOnly]),
     // Class ID
     encodeID(classID, executor.idSizes.referenceTypeIDSize),
     // Method ID
@@ -60,9 +93,14 @@ export async function setBreakpointRequest(
     // Code index
     encodeUint64(codeIndex),
   ];
+  if (expression) {
+    // Filter type: Conditional (2), expression is a Java boolean expression
+    parts.push(Buffer.from([EventModifierKind.Conditional]));
+    parts.push(encodeString(expression));
+  }
   if (count > 0) {
-    // Filter type: Count (2)
-    parts.push(Buffer.from([2]));
+    // Filter type: Count (1); the Count modifier must come last
+    parts.push(Buffer.from([EventModifierKind.Count]));
     parts.push(encodeUint32(count));
   }
 
@@ -140,11 +178,18 @@ export async function clearAllBreakpoints(
 
 /**
  * Set step request (single step)
+ * @param executor - JDWP command executor
+ * @param threadID - Thread ID to step in
+ * @param size - Step granularity: StepSize.Min (by instruction) or StepSize.Line (by source line)
+ * @param depth - Step direction: StepKind.Into / StepKind.Over / StepKind.Out
+ * @param suspendPolicy - Suspend policy for this event
+ * @returns requestID for this event request
  */
 export async function setStepRequest(
   executor: JDWPCommandExecutor,
   threadID: string,
-  stepKind: number,
+  size: number,
+  depth: number,
   suspendPolicy: number = SuspendPolicy.All,
 ): Promise<number> {
   const parts: Buffer[] = [
@@ -154,12 +199,14 @@ export async function setStepRequest(
     Buffer.from([suspendPolicy]),
     // Number of filters (1 filter: Step)
     encodeUint32(1),
-    // Filter type: Step (1)
-    Buffer.from([1]),
+    // Filter type: Step (10); carries threadID + size + depth
+    Buffer.from([EventModifierKind.Step]),
     // Thread ID
     encodeID(threadID, executor.idSizes.objectIDSize),
-    // Step kind
-    encodeUint32(stepKind),
+    // Step size (instruction/line granularity)
+    encodeUint32(size),
+    // Step depth (into/over/out)
+    encodeUint32(depth),
   ];
 
   const data = Buffer.concat(parts);
@@ -449,7 +496,7 @@ export async function setMethodRequest(
     // Number of filters (1 filter: LocationOnly)
     encodeUint32(1),
     // Filter type: LocationOnly (7)
-    Buffer.from([7]),
+    Buffer.from([EventModifierKind.LocationOnly]),
     // Class ID
     encodeID(classID, executor.idSizes.referenceTypeIDSize),
     // Method ID
@@ -503,7 +550,7 @@ export async function setExceptionRequest(
     // Number of filters (1 filter: ExceptionOnly)
     encodeUint32(1),
     // Filter type: ExceptionOnly (8)
-    Buffer.from([8]),
+    Buffer.from([EventModifierKind.ExceptionOnly]),
     // Exception reference type ID (0 for all exceptions)
     exceptionRefTypeID
       ? encodeID(exceptionRefTypeID, executor.idSizes.referenceTypeIDSize)
@@ -559,7 +606,7 @@ export async function setFieldRequest(
     // Number of filters (1 filter: FieldOnly)
     encodeUint32(1),
     // Filter type: FieldOnly (9)
-    Buffer.from([9]),
+    Buffer.from([EventModifierKind.FieldOnly]),
     // Declaring class ID
     encodeID(declaring, executor.idSizes.referenceTypeIDSize),
     // Field ID
@@ -608,8 +655,8 @@ export async function setClassRequest(
     Buffer.from([suspendPolicy]),
     // Number of filters (1 filter: ClassMatch)
     encodeUint32(1),
-    // Filter type: ClassMatch (2)
-    Buffer.from([2]),
+    // Filter type: ClassMatch (5)
+    Buffer.from([EventModifierKind.ClassMatch]),
     // Class pattern (UTF-8 string with length prefix)
     encodeString(classPattern),
   ];
@@ -656,8 +703,8 @@ export async function setThreadRequest(
     Buffer.from([suspendPolicy]),
     // Number of filters (1 filter: ThreadOnly)
     encodeUint32(1),
-    // Filter type: ThreadOnly (4)
-    Buffer.from([4]),
+    // Filter type: ThreadOnly (3)
+    Buffer.from([EventModifierKind.ThreadOnly]),
     // Thread ID
     encodeID(threadID, executor.idSizes.objectIDSize),
   ];
