@@ -25,7 +25,7 @@
 // ─── Main Class ───
 
 export { Debugger } from "./debugger.js";
-export type { WatchOptions, WatchHandle, BreakpointOptions, InspectOptions } from "./debugger.js";
+export type { WatchOptions, WatchHandle, BreakpointOptions, InspectOptions, DaemonConnectOptions } from "./debugger.js";
 
 // ─── Events ───
 

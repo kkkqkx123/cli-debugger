@@ -269,6 +269,7 @@ export interface DlvCreateBreakpointParams {
   line?: number;
   functionName?: string;
   Cond?: string;
+  HitCond?: string;
   tracepoint?: boolean;
 }
 

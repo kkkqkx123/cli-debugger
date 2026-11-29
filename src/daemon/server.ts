@@ -11,13 +11,17 @@
  */
 
 import process from "node:process";
+import crypto from "node:crypto";
 import { SessionManager } from "../session/manager.js";
 import { getRegisteredProtocols } from "../protocol/client.js";
 import type { DebugConfig, DebugEvent } from "../types/index.js";
 import type { DebugProtocol } from "../protocol/base.js";
 import { createIpcServer, resolveSocketPath } from "../ipc/index.js";
 import type { IpcServerHandle, IpcConnection } from "../ipc/index.js";
-import { EventBuffer, STOP_EVENT_TYPES } from "./eventBuffer.js";
+import { EventBuffer } from "./eventBuffer.js";
+import { createSessionBackend } from "./backend.js";
+import type { EventSource, SessionBackend, SessionCapabilities, TargetController } from "./backend.js";
+import { LaunchError, launchTarget } from "./launch.js";
 import {
   DaemonCommands,
   INVOKE_WHITELIST,
@@ -37,6 +41,8 @@ export interface DaemonServerOptions {
   pollIntervalMs?: number;
   /** Stop the daemon after this many milliseconds without requests (0 disables) */
   idleTimeoutMs?: number;
+  /** Require this token in the `hello` handshake */
+  token?: string;
   /** Invoked after the server fully stops (used by the standalone entry) */
   onStopped?: () => void;
 }
@@ -55,12 +61,21 @@ class CommandError extends Error {
 
 export class DaemonServer {
   private manager: SessionManager;
+  private backends = new Map<string, SessionBackend>();
   private buffers = new Map<string, EventBuffer>();
   private outputCursors = new Map<string, number>();
   /** Server-side await cursor per session (persists across client connections) */
   private awaitCursors = new Map<string, number>();
-  /** Consume cursor for the `waitForEvent` command per session */
+  /** Consume cursor for the `waitForEvent` command per session (fallback) */
   private eventCursors = new Map<string, number>();
+  /** Per-connection consume cursor so clients do not steal each other's events */
+  private connectionEventCursors = new WeakMap<IpcConnection, Map<string, number>>();
+  /** Per-session await serialization chain */
+  private awaitChains = new Map<string, Promise<void>>();
+  /** Consecutive poll failures per session */
+  private pollErrors = new Map<string, number>();
+  /** Last poll error per session */
+  private lastPollErrors = new Map<string, string>();
   private handle: IpcServerHandle | null = null;
   private running = false;
   private pollPromise: Promise<void> | null = null;
@@ -69,6 +84,7 @@ export class DaemonServer {
   private idleTimeoutMs: number;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private _socketPath: string;
+  private token: string | undefined;
   private startedAt = Date.now();
   private onStoppedCallback: (() => void) | undefined;
   /** Session explicitly bound to an IPC connection by `attach`/`debug` */
@@ -80,6 +96,7 @@ export class DaemonServer {
     this.pollIntervalMs = options.pollIntervalMs ?? 200;
     this.idleTimeoutMs = options.idleTimeoutMs ?? 0;
     this._socketPath = resolveSocketPath(options.socketPath);
+    this.token = options.token;
     this.onStoppedCallback = options.onStopped;
   }
 
@@ -116,11 +133,20 @@ export class DaemonServer {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
     }
-    await this.manager.closeAllSessions();
+    const ids = new Set<string>([
+      ...this.backends.keys(),
+      ...this.manager.getActiveSessions().map(({ id }) => id),
+    ]);
+    await Promise.all(Array.from(ids).map((id) => this.closeSession(id)));
+    this.manager.clearSessions();
+    this.backends.clear();
     this.buffers.clear();
     this.outputCursors.clear();
     this.awaitCursors.clear();
     this.eventCursors.clear();
+    this.awaitChains.clear();
+    this.pollErrors.clear();
+    this.lastPollErrors.clear();
     if (this.pollPromise) {
       await this.pollPromise;
       this.pollPromise = null;
@@ -130,6 +156,30 @@ export class DaemonServer {
       this.handle = null;
     }
     this.onStoppedCallback?.();
+  }
+
+  // ─── Session lifecycle ───
+
+  private async closeSession(id: string): Promise<void> {
+    const backend = this.backends.get(id);
+    try {
+      if (backend) {
+        await backend.close();
+      } else {
+        await this.manager.closeSession(id);
+      }
+    } catch {
+      // Session teardown is best-effort
+    }
+    this.manager.removeSession(id);
+    this.backends.delete(id);
+    this.buffers.delete(id);
+    this.outputCursors.delete(id);
+    this.awaitCursors.delete(id);
+    this.eventCursors.delete(id);
+    this.awaitChains.delete(id);
+    this.pollErrors.delete(id);
+    this.lastPollErrors.delete(id);
   }
 
   // ─── Event Polling ───
@@ -168,27 +218,43 @@ export class DaemonServer {
 
   private async pollSession(id: string, client: DebugProtocol): Promise<void> {
     if (!this.running) return;
+    const backend = this.backends.get(id);
+    const source: EventSource = backend?.eventSource ?? (client as EventSource);
+    if (!source.isConnected()) {
+      // A disconnected session must not spin the poll loop. Yield to the
+      // event loop so IPC commands and timers remain responsive.
+      await sleep(this.pollIntervalMs);
+      return;
+    }
     try {
-      const drain = (client as { drainEvents?: () => DebugEvent[] }).drainEvents;
-      const drained = typeof drain === "function" ? drain.call(client) : [];
+      const drain = source.drainEvents;
+      const drained = typeof drain === "function" ? drain.call(source) : [];
       if (drained.length > 0) {
         const buffer = this.getBuffer(id);
         for (const event of drained) buffer.push(event);
+        this.pollErrors.set(id, 0);
+        this.lastPollErrors.delete(id);
         return;
       }
-      const event = await client.waitForEvent(this.pollIntervalMs);
+      const event = await source.waitForEvent(this.pollIntervalMs);
       if (event && this.running) {
         this.getBuffer(id).push(event as DebugEvent);
         if (typeof drain === "function") {
-          const more = drain.call(client);
+          const more = drain.call(source);
           if (more.length > 0) {
             const buffer = this.getBuffer(id);
             for (const extra of more) buffer.push(extra);
           }
         }
       }
-    } catch {
-      // Poll failures are non-fatal; retried on the next iteration
+      this.pollErrors.set(id, 0);
+      this.lastPollErrors.delete(id);
+    } catch (err) {
+      // Back off so a protocol that rejects immediately cannot starve the
+      // daemon's event loop (and therefore all IPC handling).
+      this.pollErrors.set(id, (this.pollErrors.get(id) ?? 0) + 1);
+      this.lastPollErrors.set(id, err instanceof Error ? err.message : String(err));
+      await sleep(this.pollIntervalMs);
     }
   }
 
@@ -202,8 +268,23 @@ export class DaemonServer {
     const response = await this.handleRequest(req, conn);
     try {
       conn.send(response);
-    } catch {
-      // Connection may have closed mid-request
+    } catch (err) {
+      // The response could not be encoded (for example an oversized result).
+      // Fall back to a small structured error so the client does not wait
+      // for the request timeout.
+      try {
+        conn.send({
+          id: req.id,
+          ok: false,
+          error: {
+            code: "response_too_large",
+            message: err instanceof Error ? err.message : String(err),
+          },
+          seq: response.seq,
+        });
+      } catch {
+        // Connection may have closed mid-request
+      }
     }
   }
 
@@ -230,6 +311,28 @@ export class DaemonServer {
     return sid ? this.buffers.get(sid)?.latest()?.seq ?? 0 : 0;
   }
 
+  private getCapabilities(
+    sessionId: string,
+    protocol: string,
+  ): SessionCapabilities {
+    return (
+      this.backends.get(sessionId)?.capabilities ?? {
+        output: ["py-debug", "debugpy", "js-debug", "dap"].includes(protocol),
+        launch: false,
+        hitCount: false,
+        drainEvents: false,
+        eventMode: "poll",
+      }
+    );
+  }
+
+  private tokensMatch(expected: string, provided: string): boolean {
+    const expectedBuffer = Buffer.from(expected);
+    const providedBuffer = Buffer.from(provided);
+    if (expectedBuffer.length !== providedBuffer.length) return false;
+    return crypto.timingSafeEqual(expectedBuffer, providedBuffer);
+  }
+
   private resolveSessionId(req: IpcRequest, conn?: IpcConnection): string | undefined {
     const params = (req.params ?? {}) as { sessionId?: unknown };
     const fromParams = typeof params.sessionId === "string" ? params.sessionId : undefined;
@@ -252,17 +355,46 @@ export class DaemonServer {
     return { id: sid, client };
   }
 
-  /** Keep the event and await cursors from re-delivering the same stop event. */
-  private recordEventCursor(sessionId: string, seq: number, type: string): void {
-    this.eventCursors.set(
-      sessionId,
-      Math.max(this.eventCursors.get(sessionId) ?? 0, seq),
-    );
-    if (STOP_EVENT_TYPES.includes(type)) {
-      this.awaitCursors.set(
+  private getEventCursor(sessionId: string, conn?: IpcConnection): number {
+    if (!conn) return this.eventCursors.get(sessionId) ?? 0;
+    return this.connectionEventCursors.get(conn)?.get(sessionId) ?? 0;
+  }
+
+  private setEventCursor(sessionId: string, seq: number, conn?: IpcConnection): void {
+    if (!conn) {
+      this.eventCursors.set(
         sessionId,
-        Math.max(this.awaitCursors.get(sessionId) ?? 0, seq),
+        Math.max(this.eventCursors.get(sessionId) ?? 0, seq),
       );
+      return;
+    }
+    let cursors = this.connectionEventCursors.get(conn);
+    if (!cursors) {
+      cursors = new Map<string, number>();
+      this.connectionEventCursors.set(conn, cursors);
+    }
+    cursors.set(sessionId, Math.max(cursors.get(sessionId) ?? 0, seq));
+  }
+
+  private async withAwaitLock<T>(
+    sessionId: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const previous = this.awaitChains.get(sessionId) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = previous.then(() => current);
+    this.awaitChains.set(sessionId, tail);
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.awaitChains.get(sessionId) === tail) {
+        this.awaitChains.delete(sessionId);
+      }
     }
   }
 
@@ -280,6 +412,15 @@ export class DaemonServer {
             "protocol_mismatch",
             `Daemon protocol version ${PROTOCOL_VERSION} does not match client version ${version || "unknown"}. Restart the daemon.`,
           );
+        }
+        if (this.token) {
+          const provided = typeof params["token"] === "string" ? params["token"] : "";
+          if (!this.tokensMatch(this.token, provided)) {
+            throw new CommandError(
+              "unauthorized",
+              "Daemon authentication required. Start the daemon again or check the token file.",
+            );
+          }
         }
         return {
           protocolVersion: PROTOCOL_VERSION,
@@ -308,6 +449,18 @@ export class DaemonServer {
           bufferedEvents: Object.fromEntries(
             Array.from(this.buffers.entries()).map(([id, b]) => [id, b.size()]),
           ),
+          droppedEvents: Array.from(this.buffers.values()).reduce(
+            (sum, b) => sum + b.dropped,
+            0,
+          ),
+          pollErrors: Object.fromEntries(this.pollErrors),
+          lastPollErrors: Object.fromEntries(this.lastPollErrors),
+          sessionCapabilities: Object.fromEntries(
+            Array.from(this.backends.entries()).map(([id, backend]) => [
+              id,
+              backend.capabilities,
+            ]),
+          ),
         };
 
       case DaemonCommands.sessions:
@@ -318,16 +471,41 @@ export class DaemonServer {
         if (!config) {
           throw new CommandError("invalid_params", "debug requires a config parameter");
         }
-        const sessionId = await this.manager.createSession(config);
+        let target: TargetController | null;
+        try {
+          target = await launchTarget(config);
+        } catch (err) {
+          const code = err instanceof LaunchError ? err.code : "launch_failed";
+          throw new CommandError(
+            code,
+            err instanceof Error ? err.message : String(err),
+          );
+        }
+        let sessionId: string;
+        try {
+          sessionId = await this.manager.createSession(config);
+        } catch (err) {
+          await target?.stop();
+          throw err;
+        }
+        const client = this.manager.getClient(sessionId);
+        if (!client) {
+          await target?.stop();
+          throw new CommandError("session_failed", "Failed to create debug session");
+        }
+        this.backends.set(
+          sessionId,
+          createSessionBackend(sessionId, config, client, target ?? undefined),
+        );
         this.buffers.set(sessionId, new EventBuffer(this.capacity));
         this.outputCursors.set(sessionId, 0);
         if (conn) this.boundSessions.set(conn, sessionId);
-        const client = this.manager.getClient(sessionId);
         return {
           sessionId,
-          protocol: client?.protocolName() ?? config.protocol,
-          languages: client?.supportedLanguages() ?? [],
-          connected: client?.isConnected() ?? false,
+          protocol: client.protocolName(),
+          languages: client.supportedLanguages(),
+          connected: client.isConnected(),
+          capabilities: this.backends.get(sessionId)?.capabilities,
         };
       }
 
@@ -353,6 +531,7 @@ export class DaemonServer {
           config: session.config,
           activeThreadId: session.activeThreadId,
           activeFrameIndex: session.activeFrameIndex,
+          capabilities: this.getCapabilities(sid, client.protocolName()),
         };
       }
 
@@ -388,12 +567,11 @@ export class DaemonServer {
         if (!sid) {
           throw new CommandError("no_session", "No active session to stop");
         }
-        await this.manager.closeSession(sid);
+        if (!this.manager.getSession(sid)) {
+          throw new CommandError("session_not_found", `Session '${sid}' not found`);
+        }
+        await this.closeSession(sid);
         if (conn) this.boundSessions.delete(conn);
-        this.buffers.delete(sid);
-        this.outputCursors.delete(sid);
-        this.awaitCursors.delete(sid);
-        this.eventCursors.delete(sid);
         return { stopped: sid };
       }
 
@@ -426,16 +604,16 @@ export class DaemonServer {
         const sid = this.requireSession(req, conn).id;
         const timeoutMs = Number(params["timeoutMs"] ?? 0) || 0;
         const buffer = this.getBuffer(sid);
-        const cursor = this.eventCursors.get(sid) ?? 0;
+        const cursor = this.getEventCursor(sid, conn);
         const pending = buffer.since(cursor)[0];
         if (pending) {
-          this.recordEventCursor(sid, pending.seq, pending.event.type);
+          this.setEventCursor(sid, pending.seq, conn);
           return serializeValue(pending.event);
         }
         if (timeoutMs <= 0) return serializeValue(null);
         const buffered = await buffer.waitForAny(timeoutMs);
         if (buffered) {
-          this.recordEventCursor(sid, buffered.seq, buffered.event.type);
+          this.setEventCursor(sid, buffered.seq, conn);
         }
         return serializeValue(buffered?.event ?? null);
       }
@@ -449,27 +627,27 @@ export class DaemonServer {
             : "since";
         const hasExplicitSeq =
           params["afterSeq"] !== undefined && params["afterSeq"] !== null;
-        const buffer = this.getBuffer(sid);
-        let afterSeq: number;
-        if (hasExplicitSeq) {
-          afterSeq = Number(params["afterSeq"]) || 0;
-        } else if (mode === "all") {
-          afterSeq = 0;
-        } else if (mode === "new") {
-          afterSeq = buffer.latest()?.seq ?? 0;
-        } else {
-          afterSeq = this.awaitCursors.get(sid) ?? 0;
-        }
-        const buffered = await buffer.waitForStop(afterSeq, timeoutMs);
-        if (buffered) {
-          this.recordEventCursor(sid, buffered.seq, buffered.event.type);
-          if (!hasExplicitSeq) {
+        const deadline = Date.now() + timeoutMs;
+        const buffered = await this.withAwaitLock(sid, async () => {
+          const buffer = this.getBuffer(sid);
+          let afterSeq: number;
+          if (hasExplicitSeq) {
+            afterSeq = Number(params["afterSeq"]) || 0;
+          } else if (mode === "new") {
+            afterSeq = buffer.latest()?.seq ?? 0;
+          } else {
+            afterSeq = this.awaitCursors.get(sid) ?? 0;
+          }
+          const remaining = Math.max(0, deadline - Date.now());
+          const hit = await buffer.waitForStop(afterSeq, remaining);
+          if (hit && !hasExplicitSeq) {
             this.awaitCursors.set(
               sid,
-              Math.max(this.awaitCursors.get(sid) ?? 0, buffered.seq),
+              Math.max(this.awaitCursors.get(sid) ?? 0, hit.seq),
             );
           }
-        }
+          return hit;
+        });
         return serializeValue(buffered);
       }
 
@@ -482,24 +660,23 @@ export class DaemonServer {
       case DaemonCommands.output: {
         const { id: sid, client } = this.requireSession(req, conn);
         const protocol = client.protocolName();
-        const supported = ["py-debug", "debugpy", "js-debug", "dap"].includes(protocol);
+        const supported =
+          this.backends.get(sid)?.capabilities.output ??
+          ["py-debug", "debugpy", "js-debug", "dap"].includes(protocol);
         const buffer = this.getBuffer(sid);
         const cursor = this.outputCursors.get(sid) ?? 0;
         const lines: string[] = [];
         let newCursor = cursor;
         for (const buffered of buffer.since(cursor)) {
           if (buffered.event.type === "output" && buffered.event.data != null) {
-            const data = buffered.event.data;
-            if (Array.isArray(data)) {
-              for (const d of data) lines.push(String(d));
-            } else {
-              lines.push(String(data));
+            for (const line of extractOutputLines(buffered.event.data)) {
+              lines.push(line);
             }
           }
           newCursor = Math.max(newCursor, buffered.seq);
         }
         this.outputCursors.set(sid, newCursor);
-        return { lines, supported, protocol };
+        return { lines, supported, protocol, dropped: buffer.dropped };
       }
 
       case DaemonCommands.shutdown: {
@@ -513,6 +690,17 @@ export class DaemonServer {
         throw new CommandError("unknown_command", `Unknown command '${req.command}'`);
     }
   }
+}
+
+function extractOutputLines(data: unknown): string[] {
+  if (typeof data === "string") return [data];
+  if (Array.isArray(data)) return data.map((item) => String(item));
+  if (typeof data === "object" && data !== null) {
+    const nested = (data as { data?: unknown }).data;
+    if (typeof nested === "string") return [nested];
+    if (Array.isArray(nested)) return nested.map((item) => String(item));
+  }
+  return [String(data)];
 }
 
 function sleep(ms: number): Promise<void> {

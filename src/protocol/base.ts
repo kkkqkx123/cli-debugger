@@ -55,6 +55,7 @@ export interface DebugProtocol {
       | 'class-unload'
       | 'thread-start'
       | 'thread-death',
+    hitCount?: number,
   ): Promise<string>;
   removeBreakpoint(id: string): Promise<void>;
   clearBreakpoints(): Promise<void>;

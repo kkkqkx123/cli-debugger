@@ -44,10 +44,24 @@ import type { AssertModule } from "./assert/index.js";
 import { createFormat } from "./format/index.js";
 import type { FormatModule } from "./format/index.js";
 import { ConfigBuilder } from "./config/builder.js";
-import { DaemonClient, DaemonCommands, DaemonProtocolClient, remoteClientFactory } from "../daemon/index.js";
-import type { RemoteSessionMeta } from "../daemon/index.js";
+import {
+  DaemonClient,
+  DaemonCommands,
+  DaemonError,
+  DaemonProtocolClient,
+  remoteClientFactory,
+  spawnDaemon,
+} from "../daemon/index.js";
+import type { RemoteSessionMeta, SessionCapabilities } from "../daemon/index.js";
+import { resolveSocketPath } from "../ipc/index.js";
 
 // ─── Watch Types ─────────────────────────────────────────────────────────────
+
+/** Options for connecting through the daemon */
+export interface DaemonConnectOptions {
+  /** Start a daemon automatically when the endpoint is unavailable */
+  autoStart?: boolean;
+}
 
 /** Options for variable/expression watching */
 export interface WatchOptions {
@@ -107,6 +121,7 @@ export class Debugger {
   private _format: FormatModule | null = null;
   private _config: DebugConfig;
   private _daemon: DaemonClient | null = null;
+  private _capabilities: SessionCapabilities | undefined;
   private _connected = false;
   private _state: "connected" | "disconnected" | "running" | "paused" = "disconnected";
 
@@ -182,13 +197,14 @@ export class Debugger {
   static async connectViaDaemon(
     config: DebugConfig | PartialDebugConfig | string,
     socketPath?: string,
+    options?: DaemonConnectOptions,
   ): Promise<Debugger> {
     const cfg =
       typeof config === "string"
         ? DebugConfigSchema.parse({ protocol: config })
         : DebugConfigSchema.parse(config);
     const dbg = new Debugger(cfg);
-    await dbg.useDaemon(socketPath);
+    await dbg.useDaemon(socketPath, options);
     await dbg.connect();
     return dbg;
   }
@@ -200,14 +216,21 @@ export class Debugger {
    * Must be called before `connect()`.
    * @param socketPath - Daemon socket path (defaults to CLI_DEBUGGER_SOCK or platform default)
    */
-  async useDaemon(socketPath?: string): Promise<this> {
+  async useDaemon(socketPath?: string, options?: DaemonConnectOptions): Promise<this> {
     if (this._connected) {
       throw new Error("Already connected");
     }
     if (this._daemon) {
       return this;
     }
-    this._daemon = await DaemonClient.connect(socketPath);
+    try {
+      this._daemon = await DaemonClient.connect(socketPath);
+    } catch (err) {
+      if (!options?.autoStart) throw err;
+      if (err instanceof DaemonError && err.code === "protocol_mismatch") throw err;
+      await spawnDaemon(resolveSocketPath(socketPath));
+      this._daemon = await DaemonClient.connect(socketPath);
+    }
     this.manager.setClientFactory(remoteClientFactory(this._daemon));
     return this;
   }
@@ -218,11 +241,15 @@ export class Debugger {
    * @param sessionId - Daemon session ID
    * @param socketPath - Daemon socket path
    */
-  async attachDaemonSession(sessionId: string, socketPath?: string): Promise<this> {
+  async attachDaemonSession(
+    sessionId: string,
+    socketPath?: string,
+    options?: DaemonConnectOptions,
+  ): Promise<this> {
     if (this._connected) {
       throw new Error("Already connected");
     }
-    await this.useDaemon(socketPath);
+    await this.useDaemon(socketPath, options);
     if (!this._daemon) {
       throw new Error("Daemon connection is not available");
     }
@@ -242,6 +269,7 @@ export class Debugger {
       },
     );
     if (meta.config) this._config = meta.config;
+    this._capabilities = meta.capabilities;
     this._connected = true;
     this._state = "paused";
     this._events.startPolling(client);
@@ -294,6 +322,11 @@ export class Debugger {
    */
   get isConnected(): boolean {
     return this._connected;
+  }
+
+  /** Capabilities reported by the daemon for the attached session */
+  get capabilities(): SessionCapabilities | undefined {
+    return this._capabilities;
   }
 
   /**

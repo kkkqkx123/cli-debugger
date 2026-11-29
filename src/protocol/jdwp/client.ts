@@ -387,6 +387,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
     location: string,
     condition?: string,
     type?: 'line' | 'method-entry' | 'method-exit' | 'exception' | 'field-access' | 'field-modify' | 'class-load' | 'class-unload' | 'thread-start' | 'thread-death',
+    hitCount?: number,
   ): Promise<string> {
     const breakpointType = type ?? 'line';
 
@@ -416,10 +417,14 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
     }
 
     // Handle line breakpoints (existing logic)
-    return this.setLineBreakpoint(location, condition);
+    return this.setLineBreakpoint(location, condition, hitCount);
   }
 
-  private async setLineBreakpoint(location: string, _condition?: string): Promise<string> {
+  private async setLineBreakpoint(
+    location: string,
+    _condition?: string,
+    hitCount?: number,
+  ): Promise<string> {
     return this.executeCommand(async (executor) => {
       const { className, methodName, lineNumber } = this.parseLocation(location);
 
@@ -472,6 +477,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
         targetMethod.methodID,
         lineLocation.lineCodeIndex,
         SuspendPolicy.EventThread,
+        hitCount,
       );
 
       // Generate breakpoint ID

@@ -17,5 +17,31 @@ export type { DaemonServerOptions } from "./server.js";
 
 export { DaemonClient, DaemonError } from "./client.js";
 
+export { spawnDaemon, resolveDaemonLogPath } from "./autostart.js";
+export type { DaemonStartResult, SpawnDaemonOptions } from "./autostart.js";
+
+export {
+  NOOP_TARGET,
+  capabilitiesFor,
+  createSessionBackend,
+} from "./backend.js";
+export type {
+  EventSource,
+  SessionBackend,
+  SessionCapabilities,
+  TargetController,
+} from "./backend.js";
+
+export {
+  LaunchError,
+  ManagedTarget,
+  buildLaunchSpec,
+  launchTarget,
+  managedTargetFromSpec,
+  tokenizeCommand,
+  waitForPort,
+} from "./launch.js";
+export type { LaunchSpec } from "./launch.js";
+
 export { DaemonProtocolClient, remoteClientFactory } from "./remoteProtocol.js";
 export type { RemoteSessionMeta } from "./remoteProtocol.js";

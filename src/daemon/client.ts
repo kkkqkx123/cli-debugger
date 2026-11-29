@@ -9,7 +9,8 @@
  * client connections.
  */
 
-import { createIpcConnection, resolveSocketPath } from "../ipc/index.js";
+import fs from "node:fs";
+import { createIpcConnection, resolveSocketPath, resolveTokenPath } from "../ipc/index.js";
 import type { IpcConnection } from "../ipc/index.js";
 import { DaemonCommands, PROTOCOL_VERSION, deserializeValue } from "./protocol.js";
 import type { AwaitMode, IpcRequest, IpcResponse } from "./protocol.js";
@@ -74,12 +75,14 @@ export class DaemonClient {
    * @param timeoutMs - Per-request timeout in milliseconds (default 30000)
    */
   static async connect(socketPath?: string, timeoutMs = 30000): Promise<DaemonClient> {
-    const conn = await createIpcConnection(resolveSocketPath(socketPath));
+    const resolvedSocket = resolveSocketPath(socketPath);
+    const conn = await createIpcConnection(resolvedSocket);
     const client = new DaemonClient(conn, timeoutMs);
+    const token = readToken(resolvedSocket);
     try {
       const hello = (await client.request(
         DaemonCommands.hello,
-        { protocolVersion: PROTOCOL_VERSION },
+        { protocolVersion: PROTOCOL_VERSION, ...(token ? { token } : {}) },
         undefined,
         Math.min(timeoutMs, 5000),
       )) as { protocolVersion?: number };
@@ -211,11 +214,13 @@ export class DaemonClient {
     lines: string[];
     supported: boolean;
     protocol: string;
+    dropped: number;
   }> {
     return this.request(DaemonCommands.output, {}, sessionId) as Promise<{
       lines: string[];
       supported: boolean;
       protocol: string;
+      dropped: number;
     }>;
   }
 
@@ -282,5 +287,14 @@ export class DaemonClient {
         new DaemonError(res.error?.code ?? "unknown", res.error?.message ?? "Unknown daemon error"),
       );
     }
+  }
+}
+
+function readToken(socketPath: string): string | undefined {
+  try {
+    const value = fs.readFileSync(resolveTokenPath(socketPath), "utf8").trim();
+    return value.length > 0 ? value : undefined;
+  } catch {
+    return undefined;
   }
 }

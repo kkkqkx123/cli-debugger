@@ -9,7 +9,7 @@
 // ─── Message Envelope ────────────────────────────────────────────────────────
 
 /** IPC protocol version. Bump when request/response semantics change. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** Request sent by a client to the daemon */
 export interface IpcRequest {

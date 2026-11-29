@@ -31,6 +31,8 @@ export interface BreakpointInfo {
   enabled: boolean;
   hitCount: number;
   condition?: string;
+  /** DAP-style hit condition expression, when configured */
+  hitCondition?: string;
 }
 
 /** Variable information */

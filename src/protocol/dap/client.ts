@@ -49,7 +49,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   protected adapterID: string | null = null;
   protected threadMap = new Map<number, string>();
   protected nextThreadID = 1;
-  protected breakpointMap = new Map<string, { id: string; dapId: number; location: string; enabled: boolean; hitCount: number; condition?: string }>();
+  protected breakpointMap = new Map<string, { id: string; dapId: number; location: string; enabled: boolean; hitCount: number; condition?: string; hitCondition?: string }>();
   /** Maps source path to set of breakpoint IDs for that source (for proper DAP setBreakpoints per-source replacement) */
   protected breakpointSourceMap = new Map<string, Set<string>>();
   protected nextBreakpointId = 1;
@@ -336,12 +336,21 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     location: string,
     condition?: string,
     type?: "line" | "method-entry" | "method-exit" | "exception" | "field-access" | "field-modify" | "class-load" | "class-unload" | "thread-start" | "thread-death",
+    hitCount?: number,
   ): Promise<string> {
+    const hitCondition =
+      hitCount && hitCount > 0 ? String(Math.floor(hitCount)) : undefined;
     // Handle method-entry breakpoints via DAP setFunctionBreakpoints
     if (type === "method-entry") {
       const bpId = `function_bp_${this.nextBreakpointId++}`;
       const response = await this.sendDAPRequest("setFunctionBreakpoints", {
-        breakpoints: [{ name: location, condition }],
+        breakpoints: [
+          {
+            name: location,
+            condition,
+            ...(hitCondition ? { hitCondition } : {}),
+          },
+        ],
       });
       const body = response.body as { breakpoints?: Array<{ id?: number }> } | undefined;
       const dapId = body?.breakpoints?.[0]?.id ?? 0;
@@ -352,6 +361,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
         enabled: true,
         hitCount: 0,
         condition,
+        hitCondition,
       });
       return bpId;
     }
@@ -402,6 +412,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
       enabled: true,
       hitCount: 0,
       condition,
+      hitCondition,
     });
 
     // Register in source tracking map
@@ -546,6 +557,8 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
       location: bp.location,
       enabled: bp.enabled,
       hitCount: bp.hitCount,
+      ...(bp.condition ? { condition: bp.condition } : {}),
+      ...(bp.hitCondition ? { hitCondition: bp.hitCondition } : {}),
     }));
   }
 
@@ -1176,6 +1189,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     if (this.eventQueue.length > 0) {
       return this.eventQueue.shift() ?? null;
     }
+    if (!this.connected) return null;
 
     // Wait for events to appear in the queue
     while (Date.now() - startTime < effectiveTimeout) {
@@ -1238,7 +1252,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   protected async resolveDAPBreakpoints(sourcePath: string): Promise<Array<{ id: number; verified: boolean }>> {
     // Get all enabled breakpoints for this source
     const sourceBpIds = this.breakpointSourceMap.get(sourcePath);
-    const enabledBps: Array<{ line: number; condition?: string }> = [];
+    const enabledBps: Array<{ line: number; condition?: string; hitCondition?: string }> = [];
 
     if (sourceBpIds) {
       for (const bpId of sourceBpIds) {
@@ -1249,11 +1263,11 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
           const lineStr = colonIndex === -1 ? "1" : bp.location.substring(colonIndex + 1);
           const line = parseInt(lineStr, 10);
           if (!isNaN(line)) {
-            if (bp.condition) {
-              enabledBps.push({ line, condition: bp.condition });
-            } else {
-              enabledBps.push({ line });
-            }
+            enabledBps.push({
+              line,
+              ...(bp.condition ? { condition: bp.condition } : {}),
+              ...(bp.hitCondition ? { hitCondition: bp.hitCondition } : {}),
+            });
           }
         }
       }
@@ -1337,12 +1351,25 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     }
 
     this.enqueueEvent({
-      type: "breakpoint",
+      type: this.mapStopReason(reason),
       threadId,
       location: reason,
       timestamp: new Date(),
       data: event.body,
     });
+  }
+
+  private mapStopReason(reason: string): DebugEvent["type"] {
+    const normalized = reason.toLowerCase();
+    if (normalized === "exception") return "exception";
+    if (normalized === "pause") return "pause";
+    if (normalized === "step" || normalized === "next" || normalized.startsWith("step")) {
+      return "step";
+    }
+    if (normalized.includes("breakpoint") || normalized === "entry") {
+      return "breakpoint";
+    }
+    return "stopped";
   }
 
   private handleContinuedEvent(event: DAPEvent): void {
@@ -1371,10 +1398,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
       threadId,
       location: "output",
       timestamp: new Date(),
-      data: {
-        data: [body?.output || ""],
-        stream: body?.category === "stderr" ? "stderr" : "stdout",
-      },
+      data: [body?.output || ""],
     });
   }
 
@@ -1386,6 +1410,13 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   // ==================== Extended Features ====================
 
   private handleTerminatedEvent(): void {
+    this.enqueueEvent({
+      type: "terminated",
+      threadId: "",
+      location: "terminated",
+      timestamp: new Date(),
+      data: {},
+    });
     this.connected = false;
   }
 

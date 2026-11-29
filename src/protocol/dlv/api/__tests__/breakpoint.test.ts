@@ -94,6 +94,17 @@ describe("breakpoint API", () => {
       expect(result).toEqual(bp);
     });
 
+    it("should create breakpoint with a hit condition", async () => {
+      const bp = createMockBreakpoint();
+      mockRpc.call.mockResolvedValue(bp);
+
+      await breakpointApi.createBreakpointAtLocation(mockRpc.rpc, "main.go", 10, undefined, 3);
+
+      expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.CreateBreakpoint", [
+        { file: "main.go", line: 10, Cond: "", HitCond: "== 3" },
+      ]);
+    });
+
     it("should create breakpoint with condition", async () => {
       const bp = createMockBreakpoint();
       mockRpc.call.mockResolvedValue(bp);

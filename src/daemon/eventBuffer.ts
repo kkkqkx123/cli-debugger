@@ -18,6 +18,8 @@ export const STOP_EVENT_TYPES: readonly string[] = [
   "stopped",
   "thread-stopped",
   "thread-suspended",
+  "terminated",
+  "vm_death",
 ] as const;
 
 /** A buffered event with its monotonic sequence number */
@@ -41,6 +43,7 @@ export class EventBuffer {
   private events: BufferedEvent[] = [];
   private nextSeq = 1;
   private capacity: number;
+  private droppedCount = 0;
   private stopWaiters: Array<{
     afterSeq: number;
     resolve: (e: BufferedEvent | null) => void;
@@ -65,6 +68,7 @@ export class EventBuffer {
     this.events.push(buffered);
     while (this.events.length > this.capacity) {
       this.events.shift();
+      this.droppedCount++;
     }
     this.notifyWaiters(buffered);
     return buffered;
@@ -90,6 +94,13 @@ export class EventBuffer {
    */
   size(): number {
     return this.events.length;
+  }
+
+  /**
+   * Number of events evicted because the buffer was full.
+   */
+  get dropped(): number {
+    return this.droppedCount;
   }
 
   /**

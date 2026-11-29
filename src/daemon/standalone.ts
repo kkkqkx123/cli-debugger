@@ -9,9 +9,12 @@
  */
 
 import process from "node:process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import "../protocol/index.js";
 import { DaemonServer } from "./server.js";
-import { resolveSocketPath } from "../ipc/index.js";
+import { resolveSocketPath, resolveTokenPath } from "../ipc/index.js";
 
 // ─── Argument Parsing ────────────────────────────────────────────────────────
 
@@ -35,13 +38,37 @@ function parseNumberArg(args: string[], flag: string): number | undefined {
 const args = process.argv.slice(2);
 const socketPath = resolveSocketPath(parseSocketArg(args));
 const idleTimeoutMs = parseNumberArg(args, "--idle-timeout");
+const noAuth = args.includes("--no-auth");
+
+// ─── Token ───────────────────────────────────────────────────────────────────
+
+let tokenPath: string | null = null;
+let token: string | undefined;
+if (!noAuth) {
+  tokenPath = resolveTokenPath(socketPath);
+  token = crypto.randomBytes(32).toString("hex");
+  fs.mkdirSync(path.dirname(tokenPath), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(tokenPath, token, { mode: 0o600 });
+  fs.chmodSync(tokenPath, 0o600);
+}
+
+function cleanupToken(): void {
+  if (!tokenPath) return;
+  try {
+    fs.rmSync(tokenPath, { force: true });
+  } catch {
+    // Best-effort cleanup
+  }
+}
 
 // ─── Startup ─────────────────────────────────────────────────────────────────
 
 const server = new DaemonServer({
   socketPath,
   idleTimeoutMs,
+  token,
   onStopped: () => {
+    cleanupToken();
     process.exit(0);
   },
 });
@@ -71,6 +98,7 @@ server
     process.on("SIGINT", graceful);
   })
   .catch((err: unknown) => {
+    cleanupToken();
     process.stderr.write(
       `Failed to start cli-debugger daemon: ${err instanceof Error ? err.message : String(err)}\n`,
     );

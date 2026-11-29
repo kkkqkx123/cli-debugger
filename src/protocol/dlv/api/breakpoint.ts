@@ -35,11 +35,13 @@ export async function createBreakpointAtLocation(
   file: string,
   line: number,
   condition?: string,
+  hitCount?: number,
 ): Promise<DlvBreakpoint> {
   const params: DlvCreateBreakpointParams = {
     file,
     line,
     Cond: condition ?? "",
+    ...(hitCount && hitCount > 0 ? { HitCond: `== ${Math.floor(hitCount)}` } : {}),
   };
   return createBreakpoint(rpc, params);
 }
@@ -51,10 +53,12 @@ export async function createBreakpointAtFunction(
   rpc: DlvRpcClient,
   functionName: string,
   condition?: string,
+  hitCount?: number,
 ): Promise<DlvBreakpoint> {
   const params: DlvCreateBreakpointParams = {
     functionName,
     Cond: condition ?? "",
+    ...(hitCount && hitCount > 0 ? { HitCond: `== ${Math.floor(hitCount)}` } : {}),
   };
   return createBreakpoint(rpc, params);
 }

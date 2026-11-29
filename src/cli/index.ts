@@ -8,8 +8,7 @@
  */
 
 import process from "node:process";
-import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import fs from "node:fs";
 import "../protocol/index.js";
 import { Command } from "commander";
 import { SessionManager } from "../session/manager.js";
@@ -20,12 +19,21 @@ import type { DebugConfig } from "../types/config.js";
 import type { BreakpointInfo } from "../types/debug.js";
 import { detectProtocol } from "../sdk/config/index.js";
 import { readSourceContext } from "../sdk/query/index.js";
-import { DaemonClient, remoteClientFactory } from "../daemon/index.js";
+import {
+  DaemonClient,
+  DaemonError,
+  remoteClientFactory,
+  spawnDaemon,
+} from "../daemon/index.js";
 import { DaemonProtocolClient } from "../daemon/index.js";
 import type { RemoteSessionMeta } from "../daemon/index.js";
 import { DaemonCommands } from "../daemon/index.js";
 import { STOP_EVENT_TYPES } from "../daemon/index.js";
-import { resolveSocketPath } from "../ipc/index.js";
+import {
+  resolveProjectSocketPath,
+  resolveSocketPath,
+  resolveTokenPath,
+} from "../ipc/index.js";
 import {
   writeContext,
   writeMessage,
@@ -45,6 +53,34 @@ let daemonClient: DaemonClient | null = null;
 let daemonSocketPath = resolveSocketPath();
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+async function waitForFileRemoval(filePath: string, timeoutMs = 2000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!fs.existsSync(filePath)) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+function resolveDaemonSocket(options: {
+  socket?: string;
+  project?: string;
+}): string {
+  if (options.socket) return resolveSocketPath(options.socket);
+  if (options.project) return resolveProjectSocketPath(options.project);
+  return resolveSocketPath(daemonSocketPath);
+}
+
+function formatOutputData(data: unknown): string[] {
+  if (typeof data === "string") return [data];
+  if (Array.isArray(data)) return data.map((item) => String(item));
+  if (typeof data === "object" && data !== null) {
+    const nested = (data as { data?: unknown }).data;
+    if (typeof nested === "string") return [nested];
+    if (Array.isArray(nested)) return nested.map((item) => String(item));
+  }
+  return [String(data)];
+}
 
 /**
  * Get the current client or exit with error
@@ -226,6 +262,8 @@ program
   .option("--session <id>", "Session ID to use")
   .option("--daemon", "Route all commands through the persistent debug daemon")
   .option("--socket <path>", "Daemon socket path (implies --daemon for session commands)")
+  .option("--project <name>", "Use a project-scoped daemon socket")
+  .option("--auto-start", "Start the daemon automatically when --daemon cannot connect")
   .hook("preAction", async (thisCommand, actionCommand) => {
     const opts = thisCommand.optsWithGlobals() as Record<string, unknown>;
     outputMode = opts["json"] ? "json" : "text";
@@ -233,23 +271,57 @@ program
     const sessionId = opts["session"] as string | undefined;
 
     const socket = opts["socket"] as string | undefined;
+    const project = opts["project"] as string | undefined;
     if (socket) {
       daemonSocketPath = resolveSocketPath(socket);
+    } else if (project) {
+      try {
+        daemonSocketPath = resolveProjectSocketPath(project);
+      } catch (err) {
+        writeError(
+          `Invalid project name: ${err instanceof Error ? err.message : String(err)}`,
+          outputMode,
+        );
+        process.exit(1);
+      }
     }
 
-    daemonMode = Boolean(opts["daemon"]) || Boolean(socket);
+    daemonMode = Boolean(opts["daemon"]) || Boolean(socket) || Boolean(project);
     const actionName = actionCommand?.name() ?? "";
     const parentName = actionCommand?.parent?.name() ?? "";
     if (!daemonMode || actionName === "daemon" || parentName === "daemon") return;
 
     try {
       daemonClient = await DaemonClient.connect(daemonSocketPath);
-    } catch {
-      writeError(
-        `Cannot connect to debug daemon at ${daemonSocketPath}. Start it with: dap daemon start`,
-        outputMode,
-      );
-      process.exit(2);
+    } catch (err) {
+      const autoStart =
+        Boolean(opts["autoStart"]) ||
+        process.env["CLI_DEBUGGER_AUTO_START"] === "1";
+      const retryable =
+        !(err instanceof DaemonError) ||
+        (err.code !== "protocol_mismatch" && err.code !== "timeout");
+      if (autoStart && retryable) {
+        try {
+          await spawnDaemon(daemonSocketPath);
+          daemonClient = await DaemonClient.connect(daemonSocketPath);
+        } catch (startErr) {
+          writeError(
+            `Cannot auto-start the debug daemon at ${daemonSocketPath}: ${
+              startErr instanceof Error ? startErr.message : String(startErr)
+            }`,
+            outputMode,
+          );
+          process.exit(2);
+        }
+      } else {
+        const detail =
+          err instanceof Error ? ` (${err.message})` : "";
+        writeError(
+          `Cannot connect to debug daemon at ${daemonSocketPath}${detail}. Start it with: dap daemon start`,
+          outputMode,
+        );
+        process.exit(2);
+      }
     }
     sessionManager.setClientFactory(remoteClientFactory(daemonClient));
 
@@ -297,11 +369,13 @@ program
   .option("-p, --port <port>", "Debug adapter port", "5005")
   .option("-t, --timeout <ms>", "Connection timeout", "30000")
   .option("-e, --break-on-exception", "Set breakpoint on exception")
-  .option("--program <path>", "Program/binary path to debug")
+  .option("--program <path>", "Program/binary path to debug (launched by the daemon)")
+  .option("--launch-command <cmd>", "Custom target/adapter launch command")
+  .option("--no-launch", "Attach without launching a target")
   .option("--attach <host:port>", "Remote attach to existing debug adapter")
   .option("--pid <pid>", "Attach to running process by PID (requires lldb/dlv)")
   .argument("[args...]", "Program arguments (passed after --)")
-  .action(async (protocol: string | undefined, args: string[], options: { host: string; port: string; timeout: string; breakOnException?: boolean; program?: string; attach?: string; pid?: string }) => {
+  .action(async (protocol: string | undefined, args: string[], options: { host: string; port: string; timeout: string; breakOnException?: boolean; program?: string; launchCommand?: string; launch?: boolean; attach?: string; pid?: string }, command: Command) => {
     try {
       const programArgs = args ?? [];
 
@@ -329,10 +403,25 @@ program
         }
       }
 
+      const protocolDefaultPorts: Record<string, number> = {
+        jdwp: 5005,
+        dlv: 2345,
+        lldb: 12345,
+        "py-debug": 5678,
+        debugpy: 5678,
+        "js-debug": 9229,
+      };
+      const protocolDefaultPort = protocolDefaultPorts[resolvedProtocol] ?? 5005;
+      const portSource = command.getOptionValueSource("port");
+      const resolvedPort =
+        options.attach || portSource === "cli"
+          ? parseInt(options.port, 10) || protocolDefaultPort
+          : protocolDefaultPort;
+
       const config: Record<string, unknown> = {
         protocol: resolvedProtocol,
         host: options.host,
-        port: parseInt(options.port, 10) || 5005,
+        port: resolvedPort,
         timeout: parseInt(options.timeout, 10) || 30000,
       };
 
@@ -350,10 +439,15 @@ program
         writeMessage(`Attach to PID mode: ${pid}`, outputMode);
       }
 
-      // For LLDB, pass program as target
+      // For LLDB, pass program as target (the bridge owns launch)
       if (resolvedProtocol === "lldb" && options.program && !options.pid) {
         config["target"] = options.program;
       }
+
+      if (options.program) config["program"] = options.program;
+      if (programArgs.length > 0) config["launchArgs"] = programArgs;
+      if (options.launchCommand) config["launchCommand"] = options.launchCommand;
+      config["launch"] = options.launch !== false && !options.attach && !options.pid;
 
       const sessionId = await sessionManager.createSession(config as DebugConfig);
       const targetInfo = options.program ?? `${config["host"]}:${config["port"]}`;
@@ -403,6 +497,11 @@ program
       const sid = sessionId ?? sessionManager.getCurrentSessionId();
       if (!sid) {
         writeError("No active session to stop", outputMode);
+        return;
+      }
+      if (daemonMode && daemonClient) {
+        await daemonClient.request(DaemonCommands.stop, {}, sid);
+        writeSuccess(`Session ${sid} stopped`, outputMode);
         return;
       }
       await sessionManager.closeSession(sid);
@@ -686,7 +785,7 @@ breakCmd
   .argument("<location>", "Breakpoint location (file:line or file:line:condition; use 'exception' for exception breakpoints)")
   .option("--type <type>", "Breakpoint type: line, exception, method-entry, method-exit (default: line)", "line")
   .option("--condition <expr>", "Breakpoint condition (overrides the inline file:line:condition form)")
-  .option("--hit-count <n>", "Hit count (reported as unsupported and ignored if no backend implements it)")
+  .option("--hit-count <n>", "Stop on the Nth hit (supported by jdwp, dlv, lldb and DAP)")
   .action(async (location: string, options: { type?: string; condition?: string; hitCount?: string }) => {
     try {
       const client = requireClient();
@@ -709,15 +808,22 @@ breakCmd
         condition = options.condition;
       }
 
+      let hitCount: number | undefined;
       if (options.hitCount !== undefined) {
-        writeMessage(
-          "--hit-count is not supported by any protocol backend; the value was ignored.",
-          outputMode,
-        );
+        hitCount = parseInt(options.hitCount, 10);
+        if (!Number.isFinite(hitCount) || hitCount <= 0) {
+          writeError("--hit-count must be a positive integer", outputMode);
+          return;
+        }
       }
 
-      const bpId = await client.setBreakpoint(fileLine, condition, bpType);
-      writeSuccess(`Breakpoint ${bpId} set at ${fileLine} (type: ${bpType})`, outputMode);
+      const bpId = await client.setBreakpoint(fileLine, condition, bpType, hitCount);
+      writeSuccess(
+        `Breakpoint ${bpId} set at ${fileLine} (type: ${bpType}${
+          hitCount ? `, hit count ${hitCount}` : ""
+        })`,
+        outputMode,
+      );
       await emitAutoContext();
     } catch (err) {
       writeError(`Add breakpoint failed: ${err instanceof Error ? err.message : String(err)}`, outputMode);
@@ -794,8 +900,14 @@ program
   .argument("<target>", "Frame index, or 'up'/'down' to move relative")
   .action(async (target: string) => {
     try {
-      requireClient();
-      const current = (await loadSessionState()).activeFrameIndex;
+      const client = requireClient();
+      const state = await loadSessionState();
+      const current = state.activeFrameIndex;
+      if (!state.activeThreadId) {
+        writeError("No active thread. Select a thread first.", outputMode);
+        return;
+      }
+      const frames = await client.stack(state.activeThreadId);
       let index: number;
       if (target === "up") {
         index = current + 1;
@@ -807,6 +919,13 @@ program
           writeError("Invalid frame target. Use an index >= 0, 'up' or 'down'.", outputMode);
           return;
         }
+      }
+      if (frames.length === 0 || index >= frames.length) {
+        writeError(
+          `Frame index ${index} is out of range (0-${Math.max(0, frames.length - 1)}).`,
+          outputMode,
+        );
+        return;
       }
       await saveSessionState({ activeFrameIndex: index });
       writeSuccess(`Active frame: ${index}`, outputMode);
@@ -1020,10 +1139,11 @@ daemonCmd
   .command("start")
   .description("Start the debug daemon (persists sessions across commands)")
   .option("--socket <path>", "Daemon socket path")
+  .option("--project <name>", "Use a project-scoped daemon socket")
   .option("--idle-timeout <ms>", "Stop the daemon after this many idle milliseconds")
-  .action(async (options: { socket?: string; idleTimeout?: string }) => {
+  .action(async (options: { socket?: string; project?: string; idleTimeout?: string }) => {
     try {
-      const socketPath = resolveSocketPath(options.socket ?? daemonSocketPath);
+      const socketPath = resolveDaemonSocket(options);
 
       // Probe for an already-running daemon
       try {
@@ -1035,41 +1155,43 @@ daemonCmd
           outputMode,
         );
         return;
-      } catch {
-        // Not running — proceed to spawn
-      }
-
-      const standalonePath = fileURLToPath(
-        new URL("../daemon/standalone.js", import.meta.url),
-      );
-      const daemonArgs = [standalonePath, "--socket", socketPath];
-      const idleTimeout = parseInt(options.idleTimeout ?? "", 10);
-      if (Number.isFinite(idleTimeout) && idleTimeout > 0) {
-        daemonArgs.push("--idle-timeout", String(idleTimeout));
-      }
-      const child = spawn(process.execPath, daemonArgs, {
-        detached: true,
-        stdio: "ignore",
-      });
-      child.unref();
-
-      for (let i = 0; i < 25; i++) {
-        await new Promise((r) => setTimeout(r, 200));
-        try {
-          const probe = await DaemonClient.connect(socketPath, 1000);
-          const pong = await probe.ping();
-          probe.close();
-          writeSuccess(
-            `Daemon started (pid ${pong.pid}) on ${socketPath}. Use --daemon on session commands to persist sessions.`,
+      } catch (err) {
+        if (err instanceof DaemonError && err.code === "protocol_mismatch") {
+          writeError(
+            `${err.message} Run 'dap daemon stop --socket ${socketPath}' and start it again.`,
             outputMode,
           );
           return;
-        } catch {
-          // Retry until ready
         }
+        if (err instanceof DaemonError && err.code === "timeout") {
+          writeError(
+            `Daemon at ${socketPath} exists but is not responding. Stop it manually before starting a new one.`,
+            outputMode,
+          );
+          return;
+        }
+        if (err instanceof DaemonError && err.code === "unauthorized") {
+          writeError(
+            `Daemon at ${socketPath} rejected authentication (token mismatch). Stop it and start again.`,
+            outputMode,
+          );
+          return;
+        }
+        // Not running — proceed to spawn
       }
-      writeError("Daemon failed to become ready within 5s", outputMode);
-      process.exit(1);
+
+      const idleTimeout = parseInt(options.idleTimeout ?? "", 10);
+      const result = await spawnDaemon(socketPath, {
+        idleTimeoutMs:
+          Number.isFinite(idleTimeout) && idleTimeout > 0
+            ? idleTimeout
+            : undefined,
+      });
+      writeSuccess(
+        `Daemon started (pid ${result.pid}) on ${socketPath}. Use --daemon on session commands to persist sessions.`,
+        outputMode,
+      );
+      writeMessage(`Daemon log: ${result.logPath}`, outputMode);
     } catch (err) {
       writeError(`Daemon start failed: ${err instanceof Error ? err.message : String(err)}`, outputMode);
     }
@@ -1079,15 +1201,22 @@ daemonCmd
   .command("status")
   .description("Show daemon status (sessions, uptime, socket path)")
   .option("--socket <path>", "Daemon socket path")
-  .action(async (options: { socket?: string }) => {
+  .option("--project <name>", "Use a project-scoped daemon socket")
+  .action(async (options: { socket?: string; project?: string }) => {
+    const socketPath = resolveDaemonSocket(options);
     try {
-      const socketPath = resolveSocketPath(options.socket ?? daemonSocketPath);
       const client = await DaemonClient.connect(socketPath, 2000);
       const status = (await client.status()) as {
         pid: number;
         uptimeMs: number;
         socketPath: string;
         sessions: Array<{ id: string; protocol: string; target: string }>;
+        protocols?: string[];
+        currentSessionId?: string;
+        bufferedEvents?: Record<string, number>;
+        droppedEvents?: number;
+        pollErrors?: Record<string, number>;
+        lastPollErrors?: Record<string, string>;
       };
       client.close();
 
@@ -1096,8 +1225,42 @@ daemonCmd
       writeResult("Uptime", `${Math.round(status.uptimeMs / 1000)}s`, outputMode);
       writeResult("Socket", status.socketPath, outputMode);
       writeResult("Sessions", String(status.sessions.length), outputMode);
-    } catch {
-      writeMessage("Daemon not running. Start it with: dap daemon start", outputMode);
+      if (status.currentSessionId) {
+        writeResult("Current", status.currentSessionId, outputMode);
+      }
+      if (status.protocols) {
+        writeResult("Protocols", status.protocols.join(", "), outputMode);
+      }
+      if (status.droppedEvents !== undefined) {
+        writeResult("Dropped events", String(status.droppedEvents), outputMode);
+      }
+      const pollErrors = status.pollErrors ?? {};
+      const failing = Object.entries(pollErrors).filter(([, count]) => count > 0);
+      if (failing.length > 0) {
+        writeResult(
+          "Poll errors",
+          failing.map(([id, count]) => `${id}: ${count}`).join(", "),
+          outputMode,
+        );
+      }
+      const lastErrors = status.lastPollErrors ?? {};
+      const lastMessages = Object.entries(lastErrors);
+      if (lastMessages.length > 0) {
+        writeResult(
+          "Poll failures",
+          lastMessages.map(([id, message]) => `${id}: ${message}`).join("; "),
+          outputMode,
+        );
+      }
+    } catch (err) {
+      if (err instanceof DaemonError && err.code === "unauthorized") {
+        writeError(
+          `Daemon authentication failed at ${socketPath}. Stop the old daemon and start it again.`,
+          outputMode,
+        );
+      } else {
+        writeMessage("Daemon not running. Start it with: dap daemon start", outputMode);
+      }
     }
   });
 
@@ -1105,14 +1268,23 @@ daemonCmd
   .command("stop")
   .description("Stop the debug daemon and all its sessions")
   .option("--socket <path>", "Daemon socket path")
-  .action(async (options: { socket?: string }) => {
+  .option("--project <name>", "Use a project-scoped daemon socket")
+  .action(async (options: { socket?: string; project?: string }) => {
+    const socketPath = resolveDaemonSocket(options);
     try {
-      const socketPath = resolveSocketPath(options.socket ?? daemonSocketPath);
       const client = await DaemonClient.connect(socketPath, 2000);
       await client.shutdown();
+      await waitForFileRemoval(resolveTokenPath(socketPath));
       writeSuccess("Daemon stopped", outputMode);
-    } catch {
-      writeMessage("Daemon not running", outputMode);
+    } catch (err) {
+      if (err instanceof DaemonError && err.code === "unauthorized") {
+        writeError(
+          `Daemon authentication failed at ${socketPath}. Stop the old daemon and start it again.`,
+          outputMode,
+        );
+      } else {
+        writeMessage("Daemon not running", outputMode);
+      }
     }
   });
 
@@ -1144,6 +1316,9 @@ program
           return;
         }
         writeResult("Stop event", hit.event.type, outputMode);
+        if (hit.event.type === "terminated" || hit.event.type === "vm_death") {
+          return;
+        }
         await emitAutoContext(hit.event.threadId);
         return;
       }
@@ -1156,6 +1331,9 @@ program
         const event = await client.waitForEvent(remaining);
         if (event && STOP_EVENT_TYPES.includes(event.type)) {
           writeResult("Stop event", event.type, outputMode);
+          if (event.type === "terminated" || event.type === "vm_death") {
+            return;
+          }
           await emitAutoContext(event.threadId);
           return;
         }
@@ -1179,6 +1357,7 @@ program
     try {
       const client = requireClient();
       const timeoutMs = parseInt(options?.timeout ?? "500", 10) || 500;
+      const followIntervalMs = Math.max(200, Math.min(timeoutMs, 2000));
 
       // Daemon mode: drain output with server-side cursor semantics
       if (daemonMode && daemonClient) {
@@ -1191,24 +1370,46 @@ program
           );
           return;
         }
-        const { lines } = output;
-        if (lines.length > 0) {
-          writeResult("Output", `${lines.length} line(s)`, outputMode);
-          for (const line of lines) {
+        let dropped = output.dropped;
+        if (output.lines.length > 0) {
+          writeResult("Output", `${output.lines.length} line(s)`, outputMode);
+          for (const line of output.lines) {
             writeMessage(`  ${line}`, outputMode);
           }
         } else {
           writeMessage("No buffered output", outputMode);
         }
+        if (dropped > 0) {
+          writeMessage(
+            `Warning: ${dropped} buffered event(s) were dropped because the daemon buffer is full.`,
+            outputMode,
+          );
+        }
 
         if (options?.follow) {
           writeMessage("Following output... (Ctrl+C to stop)", outputMode);
-          for (let i = 0; i < 60; i++) {
-            const output = await daemonClient.output(sessionId);
-            for (const line of output.lines) {
-              writeMessage(`  ${line}`, outputMode);
+          let stopped = false;
+          const onSigint = (): void => {
+            stopped = true;
+          };
+          process.once("SIGINT", onSigint);
+          try {
+            while (!stopped) {
+              await new Promise((r) => setTimeout(r, followIntervalMs));
+              const next = await daemonClient.output(sessionId);
+              for (const line of next.lines) {
+                writeMessage(`  ${line}`, outputMode);
+              }
+              if (next.dropped > dropped) {
+                writeMessage(
+                  `Warning: ${next.dropped - dropped} buffered event(s) were dropped.`,
+                  outputMode,
+                );
+                dropped = next.dropped;
+              }
             }
-            await new Promise((r) => setTimeout(r, 1000));
+          } finally {
+            process.removeListener("SIGINT", onSigint);
           }
         }
         return;
@@ -1221,16 +1422,12 @@ program
       for (let i = 0; i < MAX_DRAIN; i++) {
         try {
           const event = await client.waitForEvent(timeoutMs);
-          if (event && event.data) {
-            if (Array.isArray(event.data)) {
-              for (const d of event.data) {
-                events.push(String(d));
-              }
-            } else {
-              events.push(String(event.data));
+          if (event && event.type === "output" && event.data != null) {
+            for (const line of formatOutputData(event.data)) {
+              events.push(line);
             }
-          } else {
-            break; // No more events
+          } else if (!event) {
+            break; // Timeout or no more events
           }
         } catch {
           break; // Timeout or no more events
@@ -1248,17 +1445,22 @@ program
 
       if (options?.follow) {
         writeMessage("Following output... (Ctrl+C to stop)", outputMode);
-        // Continuous poll for output (simplified follow mode)
-        for (let i = 0; i < 60; i++) {
-          try {
-            const ev = await client.waitForEvent(1000);
-            if (ev && ev.data) {
-              const line = Array.isArray(ev.data) ? ev.data.map(String).join(" ") : String(ev.data);
-              writeMessage(`  ${line}`, outputMode);
+        let stopped = false;
+        const onSigint = (): void => {
+          stopped = true;
+        };
+        process.once("SIGINT", onSigint);
+        try {
+          while (!stopped) {
+            const ev = await client.waitForEvent(followIntervalMs);
+            if (ev && ev.type === "output" && ev.data != null) {
+              for (const line of formatOutputData(ev.data)) {
+                writeMessage(`  ${line}`, outputMode);
+              }
             }
-          } catch {
-            break;
           }
+        } finally {
+          process.removeListener("SIGINT", onSigint);
         }
       }
     } catch (err) {

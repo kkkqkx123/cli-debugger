@@ -6,6 +6,8 @@ export {
   frameEncode,
   frameDecoder,
   resolveSocketPath,
+  resolveProjectSocketPath,
+  resolveTokenPath,
   createIpcServer,
   createIpcConnection,
 } from "./transport.js";

@@ -17,6 +17,7 @@ import type {
   ExpandedVariable,
 } from "../protocol/extended.js";
 import type { DebugConfig } from "../types/config.js";
+import type { SessionCapabilities } from "./backend.js";
 import type { VersionInfo, Capabilities } from "../types/metadata.js";
 import type {
   ThreadInfo,
@@ -46,6 +47,8 @@ export interface RemoteSessionMeta {
   activeThreadId?: string;
   /** Active stack frame persisted by the daemon */
   activeFrameIndex?: number;
+  /** Capabilities reported by the daemon backend */
+  capabilities?: SessionCapabilities;
 }
 
 // ─── DaemonProtocolClient ────────────────────────────────────────────────────
@@ -140,8 +143,14 @@ export class DaemonProtocolClient implements DebugProtocol {
     location: string,
     condition?: string,
     type?: Parameters<DebugProtocol["setBreakpoint"]>[2],
+    hitCount?: number,
   ): Promise<string> {
-    return this.invoke("setBreakpoint", [location, condition, type]) as Promise<string>;
+    return this.invoke("setBreakpoint", [
+      location,
+      condition,
+      type,
+      hitCount,
+    ]) as Promise<string>;
   }
 
   removeBreakpoint(id: string): Promise<void> {

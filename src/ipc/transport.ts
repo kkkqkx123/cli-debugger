@@ -70,6 +70,7 @@ export function frameDecoder(): (chunk: Buffer) => object[] {
 const WINDOWS_PIPE_PREFIX = "\\\\.\\pipe\\";
 const DEFAULT_SOCKET_NAME = "cli-debugger-daemon.sock";
 const ENV_SOCKET_PATH = "CLI_DEBUGGER_SOCK";
+const ENV_PROJECT = "CLI_DEBUGGER_PROJECT";
 
 /**
  * Default directory for daemon sockets.
@@ -122,8 +123,50 @@ export function resolveSocketPath(raw?: string): string {
   const envPath = process.env[ENV_SOCKET_PATH];
   if (envPath && envPath.length > 0) return envPath;
 
+  const envProject = process.env[ENV_PROJECT];
+  if (envProject && envProject.length > 0) {
+    try {
+      return resolveProjectSocketPath(envProject);
+    } catch {
+      // Invalid project names fall back to the default endpoint.
+    }
+  }
+
   if (isWindows) return `${WINDOWS_PIPE_PREFIX}cli-debugger-daemon`;
   return path.join(defaultSocketDir(), DEFAULT_SOCKET_NAME);
+}
+
+/**
+ * Derive a project-scoped daemon endpoint.
+ * @param project - Project name used to isolate daemons
+ * @returns Resolved socket path
+ */
+export function resolveProjectSocketPath(project: string): string {
+  const slug = project
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (!slug) {
+    throw new Error("Project name must contain at least one letter or digit");
+  }
+  if (os.platform() === "win32") {
+    return `${WINDOWS_PIPE_PREFIX}cli-debugger-${slug}`;
+  }
+  return path.join(defaultSocketDir(), `cli-debugger-${slug}.sock`);
+}
+
+/**
+ * Resolve the authentication token file next to the daemon endpoint.
+ * Named pipes have no filesystem path, so the default socket directory is used.
+ * @param socketPath - Resolved or user-provided socket path
+ */
+export function resolveTokenPath(socketPath: string): string {
+  const resolved = resolveSocketPath(socketPath);
+  if (os.platform() === "win32" && resolved.startsWith(WINDOWS_PIPE_PREFIX)) {
+    return path.join(defaultSocketDir(), "cli-debugger-daemon.token");
+  }
+  return `${resolved}.token`;
 }
 
 // ─── Connection Abstraction ──────────────────────────────────────────────────

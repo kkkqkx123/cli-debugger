@@ -371,6 +371,7 @@ export class DlvClient implements ExtendedDebugProtocol {
       | "class-unload"
       | "thread-start"
       | "thread-death",
+    hitCount?: number,
   ): Promise<string> {
     this.ensureConnected();
 
@@ -381,6 +382,7 @@ export class DlvClient implements ExtendedDebugProtocol {
           this.rpc,
           "runtime.gopanic",
           condition,
+          hitCount,
         );
         const id = `dlv_bp_${bp.id}`;
         this.breakpointMap.set(id, bp);
@@ -416,6 +418,7 @@ export class DlvClient implements ExtendedDebugProtocol {
         file,
         line,
         condition,
+        hitCount,
       );
     } else {
       // Function name format
@@ -423,6 +426,7 @@ export class DlvClient implements ExtendedDebugProtocol {
         this.rpc,
         location,
         condition,
+        hitCount,
       );
     }
 

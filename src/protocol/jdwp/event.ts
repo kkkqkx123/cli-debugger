@@ -39,14 +39,18 @@ export async function setBreakpointRequest(
   methodID: string,
   codeIndex: bigint,
   suspendPolicy: number = SuspendPolicy.EventThread,
+  hitCount?: number,
 ): Promise<number> {
+  const count = Number.isFinite(hitCount) && hitCount && hitCount > 0
+    ? Math.floor(hitCount)
+    : 0;
   const parts: Buffer[] = [
     // Event type
     Buffer.from([EventType.Breakpoint]),
     // Suspend policy
     Buffer.from([suspendPolicy]),
-    // Number of filters (1 filter: LocationOnly)
-    encodeUint32(1),
+    // Modifier count (LocationOnly + optional CountFilter)
+    encodeUint32(count > 0 ? 2 : 1),
     // Filter type: LocationOnly (7)
     Buffer.from([7]),
     // Class ID
@@ -56,6 +60,11 @@ export async function setBreakpointRequest(
     // Code index
     encodeUint64(codeIndex),
   ];
+  if (count > 0) {
+    // Filter type: Count (2)
+    parts.push(Buffer.from([2]));
+    parts.push(encodeUint32(count));
+  }
 
   const data = Buffer.concat(parts);
   const packet = createCommandPacketWithData(

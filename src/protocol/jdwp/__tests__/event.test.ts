@@ -29,6 +29,28 @@ describe('event', () => {
   };
 
   describe('setBreakpointRequest', () => {
+    it('should encode a count filter for hit-count breakpoints', async () => {
+      const executor = {
+        sendPacket: vi.fn().mockResolvedValue(undefined),
+        readReply: vi.fn().mockResolvedValue({
+          errorCode: 0,
+          message: '',
+          data: Buffer.from([0, 0, 0, 1]),
+        }),
+        idSizes: {
+          fieldIDSize: 8,
+          methodIDSize: 8,
+          objectIDSize: 8,
+          referenceTypeIDSize: 8,
+          frameIDSize: 8,
+        },
+      };
+      await setBreakpointRequest(executor, '1', '1', 0n, 1, 3);
+      const packet = executor.sendPacket.mock.calls[0]?.[0] as Buffer;
+      expect(packet.readUInt32BE(13)).toBe(2);
+      expect(packet.subarray(packet.length - 5)).toEqual(Buffer.from([2, 0, 0, 0, 3]));
+    });
+
     it('should set breakpoint request success', async () => {
       mockExecutor.readReply.mockResolvedValueOnce({
         errorCode: 0,

@@ -291,15 +291,19 @@ export class LLDBClient implements ExtendedDebugProtocol {
       | "class-unload"
       | "thread-start"
       | "thread-death",
+    hitCount?: number,
   ): Promise<string> {
     this.ensureConnected();
 
     if (type && type !== "line") {
       // Add exception breakpoint support via LLDB's BreakpointCreateForException
       if (type === "exception") {
+        const ignoreCount =
+          hitCount && hitCount > 0 ? Math.max(0, Math.floor(hitCount) - 1) : 0;
         const result = await this.bridge.call<LLDBBreakpoint>("setBreakpoint", {
           exceptionType: location, // e.g., "objc" for ObjC exceptions, "cpp" for C++ exceptions
           condition,
+          ...(ignoreCount > 0 ? { ignoreCount } : {}),
         });
         this.breakpointMap.set(result.id, result);
         return result.id;
@@ -312,9 +316,12 @@ export class LLDBClient implements ExtendedDebugProtocol {
       );
     }
 
+    const ignoreCount =
+      hitCount && hitCount > 0 ? Math.max(0, Math.floor(hitCount) - 1) : 0;
     const result = await this.bridge.call<LLDBBreakpoint>("setBreakpoint", {
       location,
       condition,
+      ...(ignoreCount > 0 ? { ignoreCount } : {}),
     });
 
     this.breakpointMap.set(result.id, result);

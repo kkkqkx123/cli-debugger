@@ -141,6 +141,20 @@ export class SessionManager {
   }
 
   /**
+   * Drop local bookkeeping for a session without closing its client.
+   * Used after a SessionBackend has already closed the client and target.
+   * @param id - Session ID
+   * @returns true if the session existed
+   */
+  removeSession(id: string): boolean {
+    const existed = this.sessions.delete(id);
+    if (this.currentSessionId === id) {
+      this.currentSessionId = this.sessions.keys().next().value ?? undefined;
+    }
+    return existed;
+  }
+
+  /**
    * Close all sessions
    */
   async closeAllSessions(): Promise<void> {
