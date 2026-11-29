@@ -18,11 +18,11 @@ const jsBase = (overrides: Record<string, unknown> = {}): DebugConfig =>
   }) as DebugConfig;
 
 describe("js-debug launch specs", () => {
-  it("builds the target spec with node --inspect on the derived CDP port", () => {
+  it("builds the target spec with node --inspect on the inspector port", () => {
     const spec = buildLaunchSpec(jsBase());
     expect(spec).not.toBeNull();
     expect(spec!.command).toBe(process.execPath);
-    expect(spec!.args[0]).toBe("--inspect=127.0.0.1:10229");
+    expect(spec!.args[0]).toBe("--inspect=127.0.0.1:9229");
     expect(spec!.args[1]).toBe("/work/app.js");
   });
 
@@ -54,7 +54,7 @@ describe("js-debug launch specs", () => {
     expect(spec!.command).toBe("/custom/node");
   });
 
-  it("resolveCdpPort derives port + 1000 without explicit config", () => {
-    expect(resolveCdpPort(jsBase())).toBe(10229);
+  it("resolveCdpPort uses config.port as the inspector port without explicit config", () => {
+    expect(resolveCdpPort(jsBase())).toBe(9229);
   });
 });

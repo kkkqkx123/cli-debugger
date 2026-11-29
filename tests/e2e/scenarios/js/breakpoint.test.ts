@@ -4,7 +4,7 @@
  * Scenario: user sets a line breakpoint, continues execution, and the
  * debugger stops on the breakpoint.
  *
- * Prerequisites: js-debug standalone adapter via CLI_DEBUGGER_JS_DEBUG_ADAPTER.
+ * Prerequisites: Node.js available.
  */
 
 import { describe, it, expect, beforeAll, afterEach } from "vitest";

@@ -3,8 +3,10 @@
  *
  * Talks directly to the Node.js inspector's CDP (Chrome DevTools Protocol)
  * endpoint over WebSocket — no external debug adapter is required. The
- * daemon spawns the target with --inspect-brk=<host>:<cdpPort> and this
- * client attaches to that inspector endpoint.
+ * daemon spawns the target with --inspect=<host>:<inspectorPort> and this
+ * client attaches to that endpoint. Launch sessions are paused on attach
+ * ("entry pause") so breakpoints can be configured before the program
+ * reaches interesting code; attach sessions connect without pausing.
  *
  * Usage:
  *   const client = new JsDebugClient({ protocol: "js-debug", host: "127.0.0.1", port: 9229 });

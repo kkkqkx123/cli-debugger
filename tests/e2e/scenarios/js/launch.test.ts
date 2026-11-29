@@ -2,12 +2,13 @@
  * JavaScript/js-debug Managed Launch E2E Tests
  *
  * Scenario: the full daemon-managed launch path for js-debug —
- * launchTarget() spawns the standalone adapter (dapDebugServer.js) plus the
- * Node.js target (node --inspect), waits for the debug endpoint, and the
- * client attaches to the adapter. Target output is captured by the managed
- * target controller.
+ * launchTarget() spawns the Node.js target (node --inspect), waits for the
+ * inspector endpoint, and the client attaches directly to CDP, pausing the
+ * target on attach ("entry pause") so breakpoints can be configured before
+ * the program runs. Target output is captured by the managed target
+ * controller.
  *
- * Prerequisites: js-debug standalone adapter via CLI_DEBUGGER_JS_DEBUG_ADAPTER.
+ * Prerequisites: Node.js available.
  */
 
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
@@ -42,9 +43,10 @@ afterEach(async () => {
 const FIXTURE_DIR = path.join(__dirname, "..", "..", "fixtures", "js");
 
 describe("JavaScript Managed Launch E2E", () => {
-  it("should launch adapter + target, attach, observe output, and stop", async () => {
+  it("launches the target, pauses on attach, resumes, and captures output", async () => {
     if (!nodeAvail) return;
-    // config.port is the base port; the CDP inspector listens on port+1000
+    // config.port is the inspector port: the target listens on it and the
+    // client connects to the same port.
     const port = 9310 + Math.floor(Math.random() * 500);
     const config: DebugConfig = {
       protocol: "js-debug",
@@ -63,11 +65,15 @@ describe("JavaScript Managed Launch E2E", () => {
     connected = true;
     expect(client.isConnected()).toBe(true);
 
-    const threads = await client.threads();
-    expect(threads.length).toBeGreaterThan(0);
+    // Launch sessions freeze the target on attach (entry pause): the stop
+    // event arrives at the next statement boundary. The fixture's entry
+    // sleep window delays it, but correctness no longer depends on it.
+    const stop = await client.waitForStopEvent(8000);
+    expect(stop?.type).toBe("pause");
+    expect(await client.threadState("1")).toBe("suspended");
 
-    // Resume from the attach window; console output goes to the
-    // real stdout and is captured by the managed target.
+    // Resume from the entry pause; console output goes to the real stdout
+    // and is captured by the managed target.
     await client.resume();
     await new Promise((r) => setTimeout(r, 1500));
     const output = target!.drainOutput?.() ?? [];

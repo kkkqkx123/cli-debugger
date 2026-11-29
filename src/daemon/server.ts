@@ -19,7 +19,7 @@ import type { DebugProtocol } from "../protocol/base.js";
 import { createIpcServer, resolveSocketPath } from "../ipc/index.js";
 import type { IpcServerHandle, IpcConnection } from "../ipc/index.js";
 import { EventBuffer } from "./eventBuffer.js";
-import { createSessionBackend } from "./backend.js";
+import { createSessionBackend, OUTPUT_PROTOCOLS } from "./backend.js";
 import type { EventSource, SessionBackend, SessionCapabilities, TargetController } from "./backend.js";
 import { LaunchError, launchTarget } from "./launch.js";
 import {
@@ -349,7 +349,7 @@ export class DaemonServer {
   ): SessionCapabilities {
     return (
       this.backends.get(sessionId)?.capabilities ?? {
-        output: ["py-debug", "debugpy", "js-debug", "dap"].includes(protocol),
+        output: OUTPUT_PROTOCOLS.has(protocol),
         launch: false,
         hitCount: false,
         drainEvents: false,
@@ -694,7 +694,7 @@ export class DaemonServer {
         const protocol = client.protocolName();
         const supported =
           this.backends.get(sid)?.capabilities.output ??
-          ["py-debug", "debugpy", "js-debug", "dap"].includes(protocol);
+          OUTPUT_PROTOCOLS.has(protocol);
         const buffer = this.getBuffer(sid);
         const cursor = this.outputCursors.get(sid) ?? 0;
         const lines: string[] = [];

@@ -2,22 +2,25 @@
  * js-debug helpers
  *
  * The js-debug protocol talks directly to the Node.js inspector's CDP
- * endpoint, so no external debug adapter is required. This module only
- * resolves the CDP port used by the managed target process.
+ * endpoint, so no external debug adapter is required. This module resolves
+ * the inspector port shared by the managed target process and the client.
  */
 
 import type { DebugConfig } from "../../types/config.js";
 
 /**
- * Resolve the CDP port used by the managed Node.js target process.
- * The js-debug client attaches to this port via the node inspector.
+ * Resolve the inspector (CDP) port for a js-debug session.
+ *
+ * `config.port` is the inspector port itself, for both launch and attach:
+ * launch starts the target with `--inspect=<host>:<resolvedPort>` and the
+ * client connects to that same port. An explicit `cdpPort` overrides it.
  * @param config - Session configuration
- * @returns Explicit cdpPort when configured, otherwise port + 1000
+ * @returns Explicit cdpPort when configured, otherwise config.port
  */
 export function resolveCdpPort(config: DebugConfig): number {
   const explicit = (config as Record<string, unknown>)["cdpPort"];
   if (typeof explicit === "number" && Number.isInteger(explicit) && explicit > 0) {
     return explicit;
   }
-  return config.port + 1000;
+  return config.port;
 }

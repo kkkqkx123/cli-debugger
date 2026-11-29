@@ -51,7 +51,12 @@ export interface SessionBackend {
   close(): Promise<void>;
 }
 
-const DAP_PROTOCOLS = new Set(["py-debug", "debugpy", "js-debug", "dap"]);
+/**
+ * Protocols whose clients surface target output events (console/log
+ * streams). Named by capability rather than protocol family: js-debug is a
+ * CDP client, not DAP, but it reports output just the same.
+ */
+export const OUTPUT_PROTOCOLS = new Set(["py-debug", "debugpy", "js-debug", "dap"]);
 const EXTERNAL_LAUNCH_PROTOCOLS = new Set([
   "jdwp",
   "dlv",
@@ -94,7 +99,7 @@ export function capabilitiesFor(
   const drain = (client as { drainEvents?: () => DebugEvent[] }).drainEvents;
   const hasDrain = typeof drain === "function";
   return {
-    output: matches(DAP_PROTOCOLS),
+    output: matches(OUTPUT_PROTOCOLS),
     launch: matches(EXTERNAL_LAUNCH_PROTOCOLS) || protocol === "lldb" || reported === "lldb",
     hitCount: matches(HIT_COUNT_PROTOCOLS),
     drainEvents: hasDrain,

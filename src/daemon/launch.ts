@@ -243,6 +243,9 @@ function buildDebugpySpec(config: DebugConfig, program: string): LaunchSpec {
 }
 
 function buildJsDebugSpec(config: DebugConfig, program: string): LaunchSpec {
+  // config.port is the inspector port itself (or an explicit cdpPort);
+  // the js-debug client connects to the same port after spawn and pauses
+  // the target on attach (entry pause) for launch sessions.
   const cdpPort = resolveCdpPort(config);
   const nodePath = stringOption(config, "nodePath") ?? process.execPath;
   return {
@@ -305,8 +308,9 @@ export function buildLaunchSpec(config: DebugConfig): LaunchSpec | null {
     case "debugpy":
       return program ? buildDebugpySpec(config, program) : null;
     case "js-debug":
-      // The js-debug target (node --inspect-brk) is spawned by the daemon;
-      // the client attaches directly to its CDP inspector endpoint.
+      // The js-debug target (node --inspect) is spawned by the daemon;
+      // the client attaches directly to its CDP inspector endpoint and
+      // pauses it on attach (entry pause) for launch sessions.
       return program ? buildJsDebugSpec(config, program) : null;
     default:
       return null;
@@ -698,6 +702,20 @@ export async function launchTarget(
   }
   if (!spec) return null;
 
+  // The inspector port must be free before spawning: node --inspect
+  // silently falls back to an incremented port when the requested one is
+  // taken, which would make the endpoint wait below probe the wrong port
+  // (possibly another process's inspector).
+  if (config.protocol === "js-debug") {
+    const inspectorPort = resolveCdpPort(config);
+    if (await canConnect(config.host, inspectorPort, 200)) {
+      throw new LaunchError(
+        "port_in_use",
+        `Inspector port ${config.host}:${inspectorPort} is already in use; choose another port or set an explicit cdpPort`,
+      );
+    }
+  }
+
   const target = managedTargetFromSpec(spec);
   try {
     if (config.protocol === "py-debug" || config.protocol === "debugpy") {
@@ -707,7 +725,8 @@ export async function launchTarget(
       await delay(2000);
     } else {
       // js-debug clients attach to the target's CDP inspector endpoint,
-      // which listens on the derived cdpPort rather than config.port.
+      // which is the resolved inspector port (config.port or an explicit
+      // cdpPort).
       const waitPort =
         config.protocol === "js-debug" ? resolveCdpPort(config) : config.port;
       await waitForPort(

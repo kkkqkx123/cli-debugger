@@ -2,7 +2,7 @@
  * Tests for the js-debug CDP client configuration and event mapping
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { JsDebugClient } from "../client.js";
 import type { DebugConfig } from "../../../types/config.js";
 
@@ -121,5 +121,77 @@ describe("JsDebugClient (CDP)", () => {
     expect(event).not.toBeNull();
     const bps = await client.breakpoints();
     expect(bps[0]!.hitCount).toBe(3);
+  });
+
+  describe("entry pause (launch sessions)", () => {
+    const shouldPause = (client: JsDebugClient): boolean =>
+      (
+        client as unknown as {
+          shouldPauseOnAttach: () => boolean;
+        }
+      ).shouldPauseOnAttach();
+
+    it("pauses on attach for launch sessions by default", () => {
+      const explicitLaunch = new JsDebugClient(base({ program: "app.js", launch: true }));
+      expect(shouldPause(explicitLaunch)).toBe(true);
+      const implicitLaunch = new JsDebugClient(base({ program: "app.js" }));
+      expect(shouldPause(implicitLaunch)).toBe(true);
+    });
+
+    it("does not pause attach sessions by default", () => {
+      const attach = new JsDebugClient(base({ program: "app.js", launch: false }));
+      expect(shouldPause(attach)).toBe(false);
+      const noProgram = new JsDebugClient(base());
+      expect(shouldPause(noProgram)).toBe(false);
+    });
+
+    it("honors the explicit entryPause override", () => {
+      const off = new JsDebugClient(base({ program: "app.js", entryPause: false }));
+      expect(shouldPause(off)).toBe(false);
+      const on = new JsDebugClient(base({ entryPause: true }));
+      expect(shouldPause(on)).toBe(true);
+    });
+  });
+
+  describe("step guards", () => {
+    it("rejects step commands when not connected with an APIError", async () => {
+      const client = new JsDebugClient(base());
+      await expect(client.stepInto("1")).rejects.toThrow("Not connected");
+    });
+
+    it("rejects step commands while the target is running", async () => {
+      const client = new JsDebugClient(base());
+      const send = vi.fn(async () => ({}));
+      (
+        client as unknown as { transport: unknown; connected: boolean }
+      ).transport = { isConnected: () => true, send };
+      (client as unknown as { connected: boolean }).connected = true;
+      await expect(client.stepOver("1")).rejects.toThrow(
+        "Cannot step while the target is running",
+      );
+      expect(send).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("jsEval", () => {
+    it("does not forward UI context strings to Runtime.evaluate", async () => {
+      const client = new JsDebugClient(base());
+      const send = vi.fn(async () => ({ result: { type: "string", value: "42" } }));
+      (
+        client as unknown as { transport: unknown; connected: boolean }
+      ).transport = { isConnected: () => true, send };
+      (client as unknown as { connected: boolean }).connected = true;
+      const out = await client.jsEval("1+1", "hover");
+      expect(out.result).toBe("42");
+      expect(send).toHaveBeenCalledWith("Runtime.evaluate", {
+        expression: "1+1",
+        returnByValue: false,
+      });
+    });
+
+    it("throws a connection error instead of a TypeError when not connected", async () => {
+      const client = new JsDebugClient(base());
+      await expect(client.jsEval("1+1")).rejects.toThrow("Not connected");
+    });
   });
 });

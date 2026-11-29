@@ -2,14 +2,11 @@
  * JavaScript/js-debug Basic Debug E2E Tests
  *
  * Real-world business scenarios:
- * - A: User connects to a running debug target via js-debug DAP adapter
+ * - A: User connects to a running Node.js target via the CDP inspector
  * - G: User disconnects cleanly
  * - I: User creates client through protocol factory
  *
- * Prerequisites:
- * - Node.js available
- * - A js-debug standalone adapter configured via CLI_DEBUGGER_JS_DEBUG_ADAPTER
- *   (pointing at the js-debug root containing src/dapDebugServer.js)
+ * Prerequisites: Node.js available.
  */
 
 import { describe, it, expect, beforeAll, afterEach } from "vitest";

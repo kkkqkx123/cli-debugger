@@ -361,3 +361,12 @@ fixtures：`simple_app.js` 保留，新增 `exceptions_app.js`（throw + try/cat
 - e2e：python 12/12、js 12/12 全部通过（场景覆盖 basic/breakpoint/conditional/hitCount/step/variable/fields/eval/exception/managed-launch/output-capture）；
 - 单测：982/982 全部通过（新增 adapter、launch-js、connect-failure、js client 事件映射等测试）；
 - `npm run typecheck`、`npm run lint`（0 errors）通过。
+
+### 10.5 复验注记（2026-11-29，方案 B 放弃决策审计）
+
+以裸 CDP WebSocket 客户端（node v22.11.0）复验 §10.1 三条实证，结论：
+
+- **实证 3 成立，表述修正**：`--inspect-brk` 目标被直连 attach 后确实不可用——但 `scriptParsed` 事件正常到达（原文"无 `paused`/`scriptParsed`"有误）。准确症状：`paused` 事件永不到达、`Debugger.resume` 被拒（"Can only perform operation while paused"）、`Debugger.pause` 与 `Runtime.runIfWaitingForDebugger` 均无效、目标永久冻结（stdout 无输出、进程不退出）。对照组 `--inspect` 目标的 pause→paused→resume 闭环完全正常。
+- **实证 1 为实证 3 的下游效应**：适配器 attach 的实验目标同样是 `--inspect-brk` 启动的，目标冻结导致 CDP 会话异常，并非适配器独立失败的证据。
+- **实证 2 未能复验**（需 vscode-js-debug standalone 环境），且实验时项目 DAP 客户端存在 §6 P3/P4 缺陷（launch fire-and-forget、initialized 无超时），存在被客户端缺陷污染的可能；如需复活方案 B，须先在干净环境复验此条。
+- **新发现（已用于修复）**：`--inspect` 目标上 `Debugger.enable → Debugger.pause → paused(reason=other) → Debugger.resume` 闭环可用——据此在 js-debug 客户端实现入口暂停（entry pause），见 `docs/plan/2026-11-29-js-debug-fix-plan.md` §3.1。

@@ -2,8 +2,15 @@
  * Node.js CDP (Chrome DevTools Protocol) debug client
  *
  * Implements the unified DebugProtocol interface on top of the Node.js
- * inspector's CDP endpoint (--inspect / --inspect-brk) over WebSocket.
- * Only the Debugger, Runtime and Log domains are used.
+ * inspector's CDP endpoint (--inspect) over WebSocket. Only the Debugger,
+ * Runtime and Log domains are used.
+ *
+ * Launch sessions pause the target right after attach ("entry pause"):
+ * node --inspect-brk cannot be used for third-party CDP attach (the target
+ * freezes without a reachable paused state on current Node.js), so the
+ * client schedules Debugger.pause immediately after Debugger.enable to get
+ * an equivalent start-paused behavior without requiring a sleep window in
+ * the target program.
  *
  * Usage:
  *   const client = new CdpDebugClient({ protocol: "js-debug", host: "127.0.0.1", port: 9229 });
@@ -30,6 +37,7 @@ import {
 } from "../extended.js";
 import { APIError, ErrorType, ErrorCodes } from "../errors.js";
 import { CdpTransport, escapeRegexSpecialChars } from "./cdp-transport.js";
+import { resolveCdpPort } from "./adapter.js";
 
 /** A CDP RemoteObject as returned in evaluation/property results */
 interface RemoteObject {
@@ -86,6 +94,8 @@ export class CdpDebugClient {
   protected lastException: PausedParams["data"] | null = null;
   protected expectedPause = false;
   protected eventQueue: DebugEvent[] = [];
+  /** Node version probed after connect (best effort); null until known */
+  protected runtimeVersion: string | null = null;
 
   constructor(config: DebugConfig) {
     this.config = config;
@@ -95,7 +105,7 @@ export class CdpDebugClient {
 
   async connect(): Promise<void> {
     if (this.connected) return;
-    const cdpPort = this.resolveCdpPort();
+    const cdpPort = resolveCdpPort(this.config);
     const transport = new CdpTransport(this.config.host, cdpPort, this.config.timeout);
     transport.onEvent("Debugger.paused", (p) => this.handlePaused(p));
     transport.onEvent("Debugger.resumed", () => this.handleResumed());
@@ -115,9 +125,24 @@ export class CdpDebugClient {
       transport.sendIgnoreErrors("Log.enable");
       await transport.send("Debugger.enable", { maxScriptsCacheSize: 1e7 });
       await this.applyExceptionBreakpoints();
-      // A plain --inspect target starts running immediately; breakpoint
-      // pauses arrive asynchronously through the Debugger.paused handler.
       this.connected = true;
+      // Launch sessions: schedule the entry pause immediately so the target
+      // freezes at the next statement boundary while breakpoints are being
+      // configured. Without this a plain --inspect target may run to
+      // completion before any breakpoint can be set.
+      if (this.shouldPauseOnAttach()) {
+        this.expectedPause = true;
+        transport.sendIgnoreErrors("Debugger.pause");
+      }
+      // Best-effort runtime version probe for version(); never blocks or
+      // fails connect.
+      transport
+        .send("Runtime.evaluate", { expression: "process.version", returnByValue: true })
+        .then((resp) => {
+          const result = resp["result"] as RemoteObject | undefined;
+          if (result?.value != null) this.runtimeVersion = String(result.value);
+        })
+        .catch(() => {});
     } catch (err) {
       await transport.close().catch(() => {});
       this.transport = null;
@@ -158,7 +183,7 @@ export class CdpDebugClient {
     return {
       protocolVersion: "CDP 1.3",
       runtimeName: "node",
-      runtimeVersion: "N/A",
+      runtimeVersion: this.runtimeVersion ?? "N/A",
       description: "Node.js inspector (Chrome DevTools Protocol)",
     };
   }
@@ -268,15 +293,37 @@ export class CdpDebugClient {
   }
 
   async stepInto(_threadId: string): Promise<void> {
-    await this.transport!.send("Debugger.stepInto");
+    await this.stepCommand("Debugger.stepInto");
   }
 
   async stepOver(_threadId: string): Promise<void> {
-    await this.transport!.send("Debugger.stepOver");
+    await this.stepCommand("Debugger.stepOver");
   }
 
   async stepOut(_threadId: string): Promise<void> {
-    await this.transport!.send("Debugger.stepOut");
+    await this.stepCommand("Debugger.stepOut");
+  }
+
+  /**
+   * Shared guard for step commands: connection and paused-state checks
+   * produce typed errors instead of raw CDP failures.
+   */
+  private async stepCommand(method: string): Promise<void> {
+    if (!this.isConnected()) {
+      throw new APIError(
+        ErrorType.ConnectionError,
+        ErrorCodes.ConnectionClosed,
+        "Not connected",
+      );
+    }
+    if (!this.paused) {
+      throw new APIError(
+        ErrorType.CommandError,
+        ErrorCodes.ProtocolError,
+        "Cannot step while the target is running; pause or hit a breakpoint first",
+      );
+    }
+    await this.transport!.send(method);
   }
 
   // ==================== Breakpoint Management ====================
@@ -515,9 +562,19 @@ export class CdpDebugClient {
   }
 
   async jsEval(expression: string, context: "repl" | "hover" | "watch" = "repl"): Promise<{ result: string; type: string }> {
+    if (!this.isConnected()) {
+      throw new APIError(
+        ErrorType.ConnectionError,
+        ErrorCodes.ConnectionClosed,
+        "Not connected",
+      );
+    }
+    // "repl"/"hover"/"watch" are UI-level evaluation contexts; CDP expects a
+    // numeric executionContextId here, which we do not track, so the context
+    // selection is not forwarded to Runtime.evaluate.
+    void context;
     const response = await this.transport!.send("Runtime.evaluate", {
       expression,
-      context: context === "repl" ? undefined : context,
       returnByValue: false,
     });
     const result = response["result"] as RemoteObject | undefined;
@@ -837,12 +894,18 @@ export class CdpDebugClient {
     }
   }
 
-  private resolveCdpPort(): number {
-    const explicit = (this.config as Record<string, unknown>)["cdpPort"];
-    if (typeof explicit === "number" && Number.isInteger(explicit) && explicit > 0) {
-      return explicit;
-    }
-    return this.config.port + 1000;
+  /**
+   * Whether to pause the target right after attach ("entry pause").
+   * Launch sessions (program configured and launch not disabled) pause by
+   * default so breakpoints can be configured before the program runs;
+   * attach sessions connect without pausing. The `entryPause` config
+   * overrides the default either way.
+   */
+  private shouldPauseOnAttach(): boolean {
+    const cfg = this.config as Record<string, unknown>;
+    if (cfg["entryPause"] === false) return false;
+    if (cfg["entryPause"] === true) return true;
+    return typeof cfg["program"] === "string" && cfg["launch"] !== false;
   }
 
   private async getPropertiesAsVariables(objectId: string): Promise<Variable[]> {
