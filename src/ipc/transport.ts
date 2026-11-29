@@ -157,6 +157,22 @@ export function resolveProjectSocketPath(project: string): string {
 }
 
 /**
+ * Token file name for a Windows named pipe endpoint. The pipe name is
+ * slugified into the file name, so distinct pipes get distinct token files
+ * and multiple daemons do not overwrite each other's token. The default
+ * daemon pipe keeps its historical file name.
+ * @param pipeName - Pipe name without the `\\.\pipe\` prefix
+ */
+export function pipeTokenFileName(pipeName: string): string {
+  const trimmed = pipeName.replace(/[\\/]+$/, "");
+  const slug = trimmed
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${slug || "cli-debugger-daemon"}.token`;
+}
+
+/**
  * Resolve the authentication token file next to the daemon endpoint.
  * Named pipes have no filesystem path, so the default socket directory is used.
  * @param socketPath - Resolved or user-provided socket path
@@ -164,7 +180,8 @@ export function resolveProjectSocketPath(project: string): string {
 export function resolveTokenPath(socketPath: string): string {
   const resolved = resolveSocketPath(socketPath);
   if (os.platform() === "win32" && resolved.startsWith(WINDOWS_PIPE_PREFIX)) {
-    return path.join(defaultSocketDir(), "cli-debugger-daemon.token");
+    const pipeName = resolved.slice(WINDOWS_PIPE_PREFIX.length);
+    return path.join(defaultSocketDir(), pipeTokenFileName(pipeName));
   }
   return `${resolved}.token`;
 }

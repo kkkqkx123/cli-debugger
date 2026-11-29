@@ -26,10 +26,18 @@ export interface EventSource {
   drainEvents?(): DebugEvent[];
 }
 
+/** A single captured target process output line */
+export interface TargetOutputLine {
+  text: string;
+  stream: "stdout" | "stderr";
+}
+
 /** Managed target lifecycle (external process or no-op) */
 export interface TargetController {
   readonly managed: boolean;
   stop(): Promise<void>;
+  /** Drain captured target process output lines since the previous call */
+  drainOutput?(): TargetOutputLine[];
 }
 
 /** Complete daemon-side view of one session */
@@ -107,11 +115,15 @@ export function createSessionBackend(
   client: DebugProtocol,
   target: TargetController = NOOP_TARGET,
 ): SessionBackend {
+  const capabilities: SessionCapabilities = capabilitiesFor(config, client);
+  if (typeof target.drainOutput === "function") {
+    capabilities.output = true;
+  }
   return {
     id,
     config,
     client,
-    capabilities: capabilitiesFor(config, client),
+    capabilities,
     eventSource: client,
     target,
     async close(): Promise<void> {

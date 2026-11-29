@@ -135,4 +135,31 @@ describe("daemon CLI e2e", () => {
     const stop = await run(["daemon", "stop", "--socket", socket]);
     expect(stop.code).toBe(0);
   });
+
+  it("starts without a token file when --no-auth is passed", async () => {
+    const socket = socketPath("noauth");
+    const start = await run(["daemon", "start", "--socket", socket, "--no-auth"]);
+    expect(start.code).toBe(0);
+    expect(start.stdout).toContain("--no-auth");
+    expect(fs.existsSync(`${socket}.token`)).toBe(false);
+
+    const status = await run(["daemon", "status", "--socket", socket]);
+    expect(status.code).toBe(0);
+    expect(status.stdout).toContain("running");
+
+    const stop = await run(["daemon", "stop", "--socket", socket]);
+    expect(stop.code).toBe(0);
+  });
+
+  it("fails the output command when no session exists", async () => {
+    const socket = socketPath("output");
+    expect((await run(["daemon", "start", "--socket", socket])).code).toBe(0);
+
+    const missing = await run(["output", "--socket", socket]);
+    expect(missing.code).not.toBe(0);
+    expect(missing.stdout).toContain("No active debug session");
+
+    const stop = await run(["daemon", "stop", "--socket", socket]);
+    expect(stop.code).toBe(0);
+  });
 });

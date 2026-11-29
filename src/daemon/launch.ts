@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { Readable } from "node:stream";
 import type { DebugConfig } from "../types/config.js";
-import type { TargetController } from "./backend.js";
+import type { TargetController, TargetOutputLine } from "./backend.js";
 
 /** Launch configuration error */
 export class LaunchError extends Error {
@@ -41,6 +41,9 @@ const JAVASCRIPT_ADAPTER_HINT =
  * tests and exotic environments; production daemons should keep it enabled.
  */
 const WATCHDOG_DISABLE_ENV = "CLI_DEBUGGER_NO_TARGET_WATCHDOG";
+
+/** Maximum buffered target output lines before the oldest are evicted */
+const MAX_TARGET_OUTPUT_LINES = 2000;
 
 /**
  * POSIX watchdog shim. It owns the target process group and survives the
@@ -315,6 +318,8 @@ export class ManagedTarget implements TargetController {
   private targetPidValue: number | undefined;
   private stopping = false;
   private stderrLines: string[] = [];
+  private outputLines: TargetOutputLine[] = [];
+  private lineTails: { stdout: string; stderr: string } = { stdout: "", stderr: "" };
   private exitInfo: { code: number | null; signal: NodeJS.Signals | null } | null = null;
   private spawnError: Error | null = null;
   private readonly exitPromise: Promise<void>;
@@ -345,9 +350,10 @@ export class ManagedTarget implements TargetController {
     this.listenTargetPidReport();
     this.child.stderr?.on("data", (chunk: Buffer | string) => {
       this.appendStderr(String(chunk));
+      this.appendOutput(String(chunk), "stderr");
     });
-    this.child.stdout?.on("data", () => {
-      // Stdout is not part of the debug protocol; drain it to avoid backpressure.
+    this.child.stdout?.on("data", (chunk: Buffer | string) => {
+      this.appendOutput(String(chunk), "stdout");
     });
     this.child.once("error", (err) => {
       this.spawnError = err;
@@ -386,6 +392,17 @@ export class ManagedTarget implements TargetController {
   /** Last captured stderr lines, for diagnostics */
   get stderrTail(): string {
     return this.stderrLines.slice(-50).join("\n");
+  }
+
+  /**
+   * Drain captured target process output (stdout and stderr) line by line.
+   * The daemon calls this from its poll loop and forwards the lines into
+   * the session event buffer as `output` events.
+   */
+  drainOutput(): TargetOutputLine[] {
+    const drained = this.outputLines;
+    this.outputLines = [];
+    return drained;
   }
 
   /** Error reported by spawn, if any */
@@ -504,6 +521,22 @@ export class ManagedTarget implements TargetController {
     }
     if (this.stderrLines.length > 200) {
       this.stderrLines.splice(0, this.stderrLines.length - 200);
+    }
+  }
+
+  /**
+   * Buffer a raw output chunk by splitting it into complete lines. Trailing
+   * partial lines stay in the per-stream tail until the next chunk arrives.
+   */
+  private appendOutput(chunk: string, stream: "stdout" | "stderr"): void {
+    const combined = this.lineTails[stream] + chunk;
+    const lines = combined.split(/\r?\n/);
+    this.lineTails[stream] = lines.pop() ?? "";
+    for (const line of lines) {
+      if (line.trim().length > 0) this.outputLines.push({ text: line, stream });
+    }
+    if (this.outputLines.length > MAX_TARGET_OUTPUT_LINES) {
+      this.outputLines.splice(0, this.outputLines.length - MAX_TARGET_OUTPUT_LINES);
     }
   }
 

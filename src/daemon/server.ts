@@ -184,12 +184,38 @@ export class DaemonServer {
 
   // ─── Event Polling ───
 
+  /**
+   * Forward captured target process output into the session event buffer as
+   * `output` events. Runs before the connection check so output produced
+   * around a disconnect is still buffered.
+   */
+  private drainTargetOutput(id: string, backend: SessionBackend | undefined): void {
+    const target = backend?.target;
+    if (!target || typeof target.drainOutput !== "function") return;
+    const lines = target.drainOutput();
+    if (lines.length === 0) return;
+    const buffer = this.getBuffer(id);
+    for (const { text } of lines) {
+      buffer.push({
+        type: "output",
+        threadId: "",
+        location: "",
+        timestamp: new Date(),
+        data: [text],
+      });
+    }
+  }
+
   private resetIdleTimer(): void {
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
     }
     if (this.idleTimeoutMs > 0) {
+      // Active sessions must survive idle periods: the timer only fires when
+      // there are neither sessions nor requests. Closing the last session or
+      // finishing a request re-evaluates the timer via resetIdleTimer.
+      if (this.manager.getActiveSessions().length > 0) return;
       this.idleTimer = setTimeout(() => {
         void this.stop();
       }, this.idleTimeoutMs);
@@ -209,7 +235,9 @@ export class DaemonServer {
     while (this.running) {
       const sessions = this.manager.getActiveSessions();
       if (sessions.length === 0) {
-        await sleep(50);
+        // Idle backoff: no shorter than the poll interval so a freshly
+        // created session is noticed within one polling period.
+        await sleep(Math.min(EMPTY_POLL_INTERVAL_MS, this.pollIntervalMs));
         continue;
       }
       await Promise.all(sessions.map(({ id, client }) => this.pollSession(id, client)));
@@ -219,6 +247,7 @@ export class DaemonServer {
   private async pollSession(id: string, client: DebugProtocol): Promise<void> {
     if (!this.running) return;
     const backend = this.backends.get(id);
+    this.drainTargetOutput(id, backend);
     const source: EventSource = backend?.eventSource ?? (client as EventSource);
     if (!source.isConnected()) {
       // A disconnected session must not spin the poll loop. Yield to the
@@ -291,9 +320,10 @@ export class DaemonServer {
   private async handleRequest(req: IpcRequest, conn?: IpcConnection): Promise<IpcResponse> {
     this.resetIdleTimer();
     const sid = this.resolveSessionId(req, conn);
+    let response: IpcResponse;
     try {
       const result = await this.dispatch(req, conn);
-      return {
+      response = {
         id: req.id,
         ok: true,
         result,
@@ -302,8 +332,10 @@ export class DaemonServer {
     } catch (err) {
       const code = err instanceof CommandError ? err.code : "internal_error";
       const message = err instanceof Error ? err.message : String(err);
-      return { id: req.id, ok: false, error: { code, message }, seq: this.latestSeq(sid) };
+      response = { id: req.id, ok: false, error: { code, message }, seq: this.latestSeq(sid) };
     }
+    this.resetIdleTimer();
+    return response;
   }
 
   private latestSeq(sessionId?: string): number {
@@ -702,6 +734,9 @@ function extractOutputLines(data: unknown): string[] {
   }
   return [String(data)];
 }
+
+/** Poll interval while the daemon has no sessions (keeps the loop cheap) */
+const EMPTY_POLL_INTERVAL_MS = 250;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));

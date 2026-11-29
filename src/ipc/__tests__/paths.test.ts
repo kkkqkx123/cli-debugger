@@ -5,6 +5,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import path from "node:path";
 import {
+  pipeTokenFileName,
   resolveProjectSocketPath,
   resolveSocketPath,
   resolveTokenPath,
@@ -50,5 +51,23 @@ describe("token paths", () => {
     const token = resolveTokenPath("my-daemon.sock");
     expect(token.startsWith(path.dirname(resolveSocketPath("my-daemon.sock")))).toBe(true);
     expect(token.endsWith("my-daemon.sock.token")).toBe(true);
+  });
+});
+
+describe("pipe token file names", () => {
+  it("keeps the historical file name for the default daemon pipe", () => {
+    expect(pipeTokenFileName("cli-debugger-daemon")).toBe("cli-debugger-daemon.token");
+  });
+
+  it("slugifies custom pipe names into distinct token files", () => {
+    const alpha = pipeTokenFileName("cli-debugger-alpha");
+    const beta = pipeTokenFileName("cli-debugger-beta");
+    expect(alpha).toBe("cli-debugger-alpha.token");
+    expect(beta).toBe("cli-debugger-beta.token");
+    expect(alpha).not.toBe(beta);
+  });
+
+  it("falls back to the daemon name when the slug is empty", () => {
+    expect(pipeTokenFileName("!!!")).toBe("cli-debugger-daemon.token");
   });
 });

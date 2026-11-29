@@ -73,4 +73,13 @@ describe("createSessionBackend", () => {
     expect(backend.target.managed).toBe(false);
     await backend.close();
   });
+
+  it("promotes output capability for targets that capture stdout", () => {
+    const backend = createSessionBackend("s1", config("jdwp"), client("jdwp"), {
+      managed: true,
+      stop: vi.fn().mockResolvedValue(undefined),
+      drainOutput: () => [],
+    });
+    expect(backend.capabilities.output).toBe(true);
+  });
 });

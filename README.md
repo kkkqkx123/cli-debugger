@@ -129,8 +129,9 @@ await client.close();
 # 无 XDG_RUNTIME_DIR 时使用 $TMPDIR/cli-debugger-<uid>/cli-debugger-daemon.sock）
 dap daemon start
 dap daemon start --socket /tmp/my-debug.sock
-dap daemon start --idle-timeout 600000   # 空闲 10 分钟后自动退出
-dap daemon status
+dap daemon start --idle-timeout 600000   # 空闲（无请求且无活跃会话）10 分钟后自动退出
+dap daemon start --no-auth               # 关闭 token 认证（仅测试用）
+dap daemon status                        # 含每会话能力表（output/launch/hitCount/eventMode）
 dap daemon stop
 
 # --daemon 开启持久会话模式（会话在 daemon 进程中存活）
@@ -187,7 +188,9 @@ await dbg3.disconnect({ keepSession: true }); // 仅断开客户端，保留 dae
 
 默认 socket 位于 `$XDG_RUNTIME_DIR`（用户私有运行时目录，POSIX；Windows 为命名管道）。没有该变量时使用 `$TMPDIR/cli-debugger-<uid>/` 私有目录（权限 0700），socket 文件权限为 0600。daemon 启动时会校验目标路径必须是 socket 文件，不会删除普通文件。daemon 的远程调用采用方法白名单，未列入白名单的方法会被拒绝。
 
-`output` 仅对具备程序输出能力的会话可用（DAP 适配器，以及未来由 daemon 托管并捕获 stdout 的 launch 会话）；对 JDWP/DLV attach 会话会明确返回不支持，而不是静默为空。
+daemon 启动时生成随机 token 并写入 socket 旁的 0600 token 文件，客户端握手时自动校验；`dap daemon start --no-auth` 可关闭认证（仅供测试环境使用，任何本地进程都能访问该 daemon）。
+
+`output` 对以下会话可用：DAP 适配器会话（协议 output 事件），以及 daemon 托管的 launch 会话（目标进程 stdout/stderr 按行捕获进事件缓冲）；对 JDWP/DLV attach 会话会明确返回不支持，而不是静默为空。
 
 ## 开发
 

@@ -357,4 +357,43 @@ describe("ManagedTarget / waitForPort", () => {
   it("returns null for attach-only protocols", async () => {
     expect(await launchTarget(base({ protocol: "unknown", program: "/bin/app" }))).toBeNull();
   });
+
+  it("captures target stdout and stderr as drained lines", async () => {
+    const target = new ManagedTarget({
+      command: process.execPath,
+      args: [
+        "-e",
+        `console.log("out-a");\nconsole.error("err-a");\nconsole.log("out-b");`,
+      ],
+    });
+    targets.push(target);
+    let drained: Array<{ text: string; stream: string }> = [];
+    for (let i = 0; i < 40 && drained.length < 3; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      drained = drained.concat(target.drainOutput());
+    }
+    expect(drained.map((l) => `${l.stream}:${l.text}`)).toContain("stdout:out-a");
+    expect(drained.map((l) => `${l.stream}:${l.text}`)).toContain("stderr:err-a");
+    expect(drained.map((l) => `${l.stream}:${l.text}`)).toContain("stdout:out-b");
+    expect(target.drainOutput()).toEqual([]);
+    await target.stop();
+  });
+
+  it("keeps partial lines buffered until the newline arrives", async () => {
+    const target = new ManagedTarget({
+      command: process.execPath,
+      args: [
+        "-e",
+        `process.stdout.write("par");\nsetTimeout(() => console.log("tial"), 150);`,
+      ],
+    });
+    targets.push(target);
+    let drained: Array<{ text: string }> = [];
+    for (let i = 0; i < 40 && drained.length < 1; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      drained = drained.concat(target.drainOutput());
+    }
+    expect(drained.map((l) => l.text)).toEqual(["partial"]);
+    await target.stop();
+  });
 });

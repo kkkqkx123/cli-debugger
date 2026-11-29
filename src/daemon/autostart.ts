@@ -21,6 +21,8 @@ export interface SpawnDaemonOptions {
   logPath?: string;
   /** Maximum time to wait for the endpoint to become ready */
   waitTimeoutMs?: number;
+  /** Start the daemon without token authentication (intended for tests) */
+  noAuth?: boolean;
 }
 
 /** Result of a daemon spawn */
@@ -58,6 +60,9 @@ export async function spawnDaemon(
   const daemonArgs = [standalonePath, "--socket", resolvedSocket];
   if (options.idleTimeoutMs && options.idleTimeoutMs > 0) {
     daemonArgs.push("--idle-timeout", String(options.idleTimeoutMs));
+  }
+  if (options.noAuth) {
+    daemonArgs.push("--no-auth");
   }
 
   const logPath = options.logPath ?? resolveDaemonLogPath();

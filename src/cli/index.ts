@@ -1141,7 +1141,9 @@ daemonCmd
   .option("--socket <path>", "Daemon socket path")
   .option("--project <name>", "Use a project-scoped daemon socket")
   .option("--idle-timeout <ms>", "Stop the daemon after this many idle milliseconds")
-  .action(async (options: { socket?: string; project?: string; idleTimeout?: string }) => {
+  .option("--no-auth", "Disable token authentication (testing only)")
+  .action(async (options: { socket?: string; project?: string; idleTimeout?: string; auth?: boolean }) => {
+    const noAuth = options.auth === false;
     try {
       const socketPath = resolveDaemonSocket(options);
 
@@ -1186,12 +1188,19 @@ daemonCmd
           Number.isFinite(idleTimeout) && idleTimeout > 0
             ? idleTimeout
             : undefined,
+        noAuth,
       });
       writeSuccess(
         `Daemon started (pid ${result.pid}) on ${socketPath}. Use --daemon on session commands to persist sessions.`,
         outputMode,
       );
       writeMessage(`Daemon log: ${result.logPath}`, outputMode);
+      if (noAuth) {
+        writeMessage(
+          "Warning: token authentication is disabled (--no-auth). Any local process can talk to this daemon.",
+          outputMode,
+        );
+      }
     } catch (err) {
       writeError(`Daemon start failed: ${err instanceof Error ? err.message : String(err)}`, outputMode);
     }
@@ -1217,6 +1226,15 @@ daemonCmd
         droppedEvents?: number;
         pollErrors?: Record<string, number>;
         lastPollErrors?: Record<string, string>;
+        sessionCapabilities?: Record<
+          string,
+          {
+            output: boolean;
+            launch: boolean;
+            hitCount: boolean;
+            eventMode: "push" | "poll";
+          }
+        >;
       };
       client.close();
 
@@ -1249,6 +1267,20 @@ daemonCmd
         writeResult(
           "Poll failures",
           lastMessages.map(([id, message]) => `${id}: ${message}`).join("; "),
+          outputMode,
+        );
+      }
+      const capsEntries = Object.entries(status.sessionCapabilities ?? {});
+      if (capsEntries.length > 0) {
+        writeTable(
+          ["Session", "Output", "Launch", "HitCount", "Events"],
+          capsEntries.map(([id, caps]) => [
+            id,
+            caps.output ? "Yes" : "No",
+            caps.launch ? "Yes" : "No",
+            caps.hitCount ? "Yes" : "No",
+            caps.eventMode,
+          ]),
           outputMode,
         );
       }

@@ -30,6 +30,7 @@ export type {
   SessionBackend,
   SessionCapabilities,
   TargetController,
+  TargetOutputLine,
 } from "./backend.js";
 
 export {
