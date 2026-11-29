@@ -42,6 +42,8 @@ export interface Variable {
   value: unknown;
   isPrimitive: boolean;
   isNull: boolean;
+  /** Opaque object handle for nested inspection (fields/expandVariable) */
+  objectId?: string;
 }
 
 /** Debug event */

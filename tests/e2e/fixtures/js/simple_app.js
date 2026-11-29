@@ -2,7 +2,10 @@
  * Simple JavaScript program for E2E debugging tests.
  *
  * Usage:
- *   node --inspect-brk=9229 simple_app.js
+ *   node --inspect=9229 simple_app.js
+ *
+ * The entry sleep gives the debugger a window to attach and configure
+ * breakpoints before the interesting code runs.
  */
 
 function add(a, b) {
@@ -22,8 +25,15 @@ function processData(data) {
   return { total, count, average: avg };
 }
 
-function main() {
+async function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function main() {
   console.log("JS simple_app started");
+
+  // Attach window: let the debugger connect and set breakpoints
+  await sleep(3000);
 
   // Basic operations
   const x = 10;
@@ -39,11 +49,9 @@ function main() {
   const p = multiply(x, y);
   console.log(`multiply(${x}, ${y}) = ${p}`);
 
-  // Keep running
-  console.log("Waiting...");
-  setTimeout(() => {
-    console.log("JS simple_app finished");
-  }, 5000);
+  // Keep running for a while so the debugger can inspect
+  await sleep(5000);
+  console.log("JS simple_app finished");
 }
 
 main();

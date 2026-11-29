@@ -32,8 +32,8 @@ AI Agent 在处理 cli-debugger 项目相关任务时，应首先加载本 skill
 - DLV 协议：✅ 完整实现
 - JDWP 协议：✅ 完整实现
 - LLDB 协议：✅ 完整实现
-- DebugPy 协议：🚧 桩实现（未完成）
-- js-debug 协议：🚧 桩实现（未完成）
+- DebugPy 协议（DAP）：✅ 完整实现（attach + daemon 托管 launch，e2e 场景齐全；前置 `pip install debugpy`）
+- js-debug 协议（CDP）：✅ 完整实现（直连 Node.js inspector CDP 端点，无需外部调试适配器；launch 走 `node --inspect`）
 
 ## 快速命令
 

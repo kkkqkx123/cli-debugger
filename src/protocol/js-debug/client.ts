@@ -1,11 +1,10 @@
 /**
- * js-debug (JavaScript/TypeScript Debug Adapter) Client Implementation
+ * js-debug (JavaScript/TypeScript) debug client
  *
- * js-debug is the JavaScript/TypeScript debug adapter for VSCode's DAP.
- * This implementation connects to a js-debug DAP adapter over TCP.
- *
- * For Node.js --inspect debugging, the adapter bridges DAP to the
- * Chrome DevTools Protocol (CDP) used by Node.js/V8.
+ * Talks directly to the Node.js inspector's CDP (Chrome DevTools Protocol)
+ * endpoint over WebSocket — no external debug adapter is required. The
+ * daemon spawns the target with --inspect-brk=<host>:<cdpPort> and this
+ * client attaches to that inspector endpoint.
  *
  * Usage:
  *   const client = new JsDebugClient({ protocol: "js-debug", host: "127.0.0.1", port: 9229 });
@@ -13,77 +12,28 @@
  */
 
 import type { DebugConfig } from "../../types/config.js";
-import { BaseDAPClient, type DAPAdapterConfig } from "../dap/client.js";
-
-/** Default js-debug adapter configuration */
-const DEFAULT_LAUNCH_CONFIG: Record<string, unknown> = {
-  type: "node",
-  request: "attach",
-  restart: false,
-  localRoot: "${workspaceFolder}",
-  remoteRoot: null,
-  skipFiles: ["<node_internals>/**"],
-  smartStep: true,
-  showAsyncCalls: true,
-};
+import { CdpDebugClient } from "./cdp-client.js";
 
 /**
- * JsDebug Client implementation using DAP
+ * JsDebug client implementation over the Node.js CDP inspector
  */
-export class JsDebugClient extends BaseDAPClient {
+export class JsDebugClient extends CdpDebugClient {
   constructor(config: DebugConfig) {
-    const launchConfig = { ...DEFAULT_LAUNCH_CONFIG };
-    const configExt = config as Record<string, unknown>;
-    if (configExt["launchConfig"] && typeof configExt["launchConfig"] === "object") {
-      Object.assign(launchConfig, configExt["launchConfig"]);
-    }
-    const adapterConfig: DAPAdapterConfig = {
-      name: "js-debug",
-      languages: ["javascript", "typescript"],
-      runtimeName: "node",
-      protocolVersion: "1.0.0",
-      launchConfig,
-    };
-    super(config, adapterConfig);
+    super(config);
   }
 
   /**
-   * JavaScript-specific: Evaluate console expression
+   * JavaScript-specific: Evaluate a console expression
+   * (inherits eval for frame-bound evaluation; this variant is global)
    */
-  async jsEval(expression: string, context: "repl" | "hover" | "watch" = "repl"): Promise<{ result: string; type: string }> {
-    const response = await this.sendDAPRequest("evaluate", {
-      expression,
-      context,
-    });
-    const body = response.body as { result?: string; type?: string } | undefined;
-    return {
-      result: body?.result ?? "",
-      type: body?.type ?? "unknown",
-    };
+  override async jsEval(expression: string, context: "repl" | "hover" | "watch" = "repl"): Promise<{ result: string; type: string }> {
+    return super.jsEval(expression, context);
   }
 
   /**
    * JavaScript-specific: Get runtime info (e.g., Node.js version)
    */
-  async getRuntimeInfo(): Promise<{ runtime: string; version: string; description: string }> {
-    try {
-      const response = await this.sendDAPRequest("evaluate", {
-        expression: "process.version",
-        context: "repl",
-      });
-      const body = response.body as { result?: string } | undefined;
-      const version = body?.result ?? "unknown";
-      return {
-        runtime: "node",
-        version,
-        description: `Node.js ${version}`,
-      };
-    } catch {
-      return {
-        runtime: "unknown",
-        version: "unknown",
-        description: "Could not determine runtime info",
-      };
-    }
+  override async getRuntimeInfo(): Promise<{ runtime: string; version: string; description: string }> {
+    return super.getRuntimeInfo();
   }
 }

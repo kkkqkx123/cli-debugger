@@ -166,10 +166,12 @@ describe("buildLaunchSpec", () => {
     ]);
   });
 
-  it("requires a launchCommand for js-debug", () => {
-    expect(() =>
-      buildLaunchSpec(base({ protocol: "js-debug", program: "app.js" })),
-    ).toThrow(LaunchError);
+  it("builds a managed node target spec for js-debug without requiring launchCommand", () => {
+    const spec = buildLaunchSpec(base({ protocol: "js-debug", program: "app.js" }));
+    expect(spec).not.toBeNull();
+    expect(spec!.command).toBe(process.execPath);
+    expect(spec!.args[0]).toContain("--inspect=");
+    expect(spec!.args[1]).toBe("app.js");
   });
 
   it("uses a custom launchCommand with placeholders", () => {

@@ -4,6 +4,7 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
+import * as net from "node:net";
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
 
@@ -54,9 +55,9 @@ export async function launchNode(options: LaunchOptions): Promise<LaunchedNode> 
   const debugPort = options.debugPort ?? 9229 + Math.floor(Math.random() * 1000);
   await checkSourceExists(options.programName);
 
-  // node --inspect-brk=port program.js
+  // node --inspect=port program.js (target runs; breakpoints drive pauses)
   const args: string[] = [
-    `--inspect-brk=127.0.0.1:${debugPort}`,
+    `--inspect=127.0.0.1:${debugPort}`,
     `${options.programName}.js`,
   ];
 
@@ -178,4 +179,43 @@ export async function launchSimpleProgram(
     ...options,
     debugPort,
   });
+}
+
+// ─── js-debug (CDP inspector) orchestration ──────────────────────────────────
+
+/** A managed Node.js target running with the CDP inspector enabled */
+export interface LaunchedJsStack {
+  nodeProc: LaunchedNode;
+  /** CDP inspector port exposed by node --inspect */
+  cdpPort: number;
+}
+
+/**
+ * Launch a Node.js target with the CDP inspector enabled. The fixtures
+ * include an entry sleep window so the debugger can attach and configure
+ * breakpoints before the interesting code runs.
+ */
+export async function launchJsDebugStack(
+  options: {
+    programName?: string;
+    cdpPort?: number;
+  } = {},
+): Promise<LaunchedJsStack> {
+  const cdpPort = options.cdpPort ?? 9300 + Math.floor(Math.random() * 600);
+  const programName = options.programName ?? "simple_app";
+  await checkSourceExists(programName);
+
+  const nodeProc = await launchNode({
+    programName,
+    debugPort: cdpPort,
+  });
+
+  return { nodeProc, cdpPort };
+}
+
+/**
+ * Terminate a js-debug stack (the managed Node.js target).
+ */
+export async function terminateJsStack(stack: LaunchedJsStack): Promise<void> {
+  await terminateNode(stack.nodeProc);
 }

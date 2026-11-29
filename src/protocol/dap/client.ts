@@ -53,7 +53,9 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   /** Maps source path to set of breakpoint IDs for that source (for proper DAP setBreakpoints per-source replacement) */
   protected breakpointSourceMap = new Map<string, Set<string>>();
   protected nextBreakpointId = 1;
-  protected exceptionBreakpointMap = new Map<string, string>(); // exceptionFilter -> localBpId
+  protected exceptionBreakpointMap = new Map<string, { bpId: string; dapFilter: string }>(); // requested filter -> bpId + adapter filter
+  /** Exception breakpoint filters advertised by the adapter (initialize response) */
+  protected exceptionBreakpointFilters: Array<{ filter: string; label?: string; default?: boolean }> = [];
   protected eventQueue: DebugEvent[] = [];
   protected eventQueueLocked = false;
   protected static readonly MAX_EVENT_QUEUE = 1000;
@@ -113,27 +115,63 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
         this.parseCapabilities(body);
       }
 
-      // Step 2: Listen for the "initialized" event from the adapter.
-      // Some adapters (e.g. debugpy) defer the launch/attach response
-      // until after configurationDone, so we need to track the event.
-      const initializedPromise = new Promise<void>((resolve) => {
-        transport.onEvent("initialized", () => { resolve(); });
-      });
-
-      // Step 3: Launch/Attach
-      // Use the "request" field from launchConfig to determine the command
+      // Step 2: Launch/Attach + wait for the "initialized" event.
+      // Use the "request" field from launchConfig to determine the command.
+      // Some adapters (e.g. debugpy) defer the launch/attach response until
+      // after configurationDone, so success of the launch request alone does
+      // not resolve; instead we race the initialized event against a launch
+      // failure and the configured timeout, so a broken launch surfaces as a
+      // clear error instead of an opaque timeout on the next command.
       const launchRequest = (this.adapterConfig.launchConfig["request"] as string) || "launch";
-      // Fire the request but don't block — some adapters defer the response
-      transport.sendRequest(launchRequest, {
-        ...this.adapterConfig.launchConfig,
-        noDebug: false,
-      }).catch(() => {
-        // Response may be deferred by some adapters (e.g. debugpy),
-        // so ignore timeouts and other errors here.
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const finish = (fn: () => void): void => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          fn();
+        };
+        const timer = setTimeout(
+          () =>
+            finish(() =>
+              reject(
+                new APIError(
+                  ErrorType.ConnectionError,
+                  ErrorCodes.ConnectionTimeout,
+                  `DAP adapter did not emit the 'initialized' event within ${this.config.timeout}ms`,
+                  { adapter: this.adapterConfig.name, timeout: this.config.timeout },
+                ),
+              ),
+            ),
+          this.config.timeout,
+        );
+        transport.onEvent("initialized", () => finish(resolve));
+        transport
+          .sendRequest(launchRequest, {
+            ...this.adapterConfig.launchConfig,
+            noDebug: false,
+          })
+          .then(
+            () => {
+              // Response may be deferred by some adapters; keep waiting for
+              // the initialized event.
+            },
+            (err) =>
+              finish(() =>
+                reject(
+                  err instanceof APIError
+                    ? err
+                    : new APIError(
+                        ErrorType.ConnectionError,
+                        ErrorCodes.ConnectionFailed,
+                        `Failed to ${launchRequest} debug target: ${err instanceof Error ? err.message : String(err)}`,
+                        { adapter: this.adapterConfig.name, request: launchRequest },
+                        err,
+                      ),
+                ),
+              ),
+          );
       });
-
-      // Step 4: Wait for the initialized event before proceeding
-      await initializedPromise;
 
       // Step 5: ConfigurationDone
       await transport.sendRequest("configurationDone");
@@ -302,32 +340,50 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   }
 
   async resume(threadId?: string): Promise<void> {
-    if (threadId) {
+    // Some adapters (e.g. debugpy) defer the continue response until the
+    // next stop or termination; sending it fire-and-forget avoids a spurious
+    // timeout while the stopped event drives the actual flow.
+    const sendContinue = (threadId: string): Promise<void> => {
       const dapThreadId = this.toDAPThreadId(threadId);
-      await this.sendDAPRequest("continue", { threadId: dapThreadId });
+      return this.sendDAPRequest("continue", { threadId: dapThreadId }).then(
+        () => undefined,
+        () => undefined,
+      );
+    };
+    if (threadId) {
+      await sendContinue(threadId);
     } else {
-      // Continue all threads
       const threads = await this.threads();
       for (const t of threads) {
-        const dapThreadId = this.toDAPThreadId(t.id);
-        await this.sendDAPRequest("continue", { threadId: dapThreadId });
+        await sendContinue(t.id);
       }
     }
   }
 
   async stepInto(threadId: string): Promise<void> {
     const dapThreadId = this.toDAPThreadId(threadId);
-    await this.sendDAPRequest("stepIn", { threadId: dapThreadId });
+    // Step responses may also be deferred by some adapters; the subsequent
+    // stopped event is what the caller actually waits for.
+    await this.sendDAPRequest("stepIn", { threadId: dapThreadId }).then(
+      () => undefined,
+      () => undefined,
+    );
   }
 
   async stepOver(threadId: string): Promise<void> {
     const dapThreadId = this.toDAPThreadId(threadId);
-    await this.sendDAPRequest("next", { threadId: dapThreadId });
+    await this.sendDAPRequest("next", { threadId: dapThreadId }).then(
+      () => undefined,
+      () => undefined,
+    );
   }
 
   async stepOut(threadId: string): Promise<void> {
     const dapThreadId = this.toDAPThreadId(threadId);
-    await this.sendDAPRequest("stepOut", { threadId: dapThreadId });
+    await this.sendDAPRequest("stepOut", { threadId: dapThreadId }).then(
+      () => undefined,
+      () => undefined,
+    );
   }
 
   // ==================== Breakpoint Management ====================
@@ -368,14 +424,13 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
 
     // Handle exception breakpoints separately via DAP setExceptionBreakpoints
     if (type === "exception") {
-      const filter = location; // location is the exception filter name
-      await this.sendDAPRequest("setExceptionBreakpoints", {
-        filters: [filter],
-        exceptionOptions: [],
-      });
+      // location is the requested exception filter name/alias; resolve it
+      // against the filters advertised by the adapter.
+      const requested = location || "uncaught";
+      const dapFilter = this.resolveExceptionFilter(requested);
       // Track the exception breakpoint
       const bpId = `exception_bp_${this.nextBreakpointId++}`;
-      this.exceptionBreakpointMap.set(filter, bpId);
+      this.exceptionBreakpointMap.set(requested, { bpId, dapFilter });
       this.breakpointMap.set(bpId, {
         id: bpId,
         dapId: 0,
@@ -383,6 +438,9 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
         enabled: true,
         hitCount: 0,
       });
+      // DAP setExceptionBreakpoints replaces the whole filter set, so
+      // re-sync all currently tracked filters.
+      await this.syncExceptionBreakpoints();
       return bpId;
     }
 
@@ -431,10 +489,15 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
 
   async removeBreakpoint(id: string): Promise<void> {
     // Check exception breakpoints first
-    for (const [filter, bpId] of this.exceptionBreakpointMap.entries()) {
-      if (bpId === id) {
-        this.exceptionBreakpointMap.delete(filter);
+    for (const [requested, entry] of this.exceptionBreakpointMap.entries()) {
+      if (entry.bpId === id) {
+        this.exceptionBreakpointMap.delete(requested);
         this.breakpointMap.delete(id);
+        // DAP setExceptionBreakpoints replaces the whole filter set, so
+        // re-sync the remaining filters with the adapter.
+        if (this.isConnected()) {
+          await this.syncExceptionBreakpoints();
+        }
         return;
       }
     }
@@ -466,11 +529,18 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   }
 
   async clearBreakpoints(): Promise<void> {
+    const hadExceptionBps = this.exceptionBreakpointMap.size > 0;
     this.breakpointMap.clear();
     this.exceptionBreakpointMap.clear();
     this.breakpointSourceMap.clear();
-    // DAP doesn't have a clearBreakpoints command
-    // Breakpoints are cleared per-source file
+    // DAP doesn't have a clearBreakpoints command.
+    // Line breakpoints are cleared per-source file; exception filters stay
+    // active in the adapter until told otherwise, so re-sync them (empty).
+    if (hadExceptionBps && this.isConnected()) {
+      await this.syncExceptionBreakpoints().catch(() => {
+        // Best-effort sync on clear
+      });
+    }
   }
 
   /**
@@ -571,8 +641,8 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
       );
     }
     // Check exception breakpoints first
-    for (const [, bpId] of this.exceptionBreakpointMap.entries()) {
-      if (bpId === id) {
+    for (const [, entry] of this.exceptionBreakpointMap.entries()) {
+      if (entry.bpId === id) {
         const bp = this.breakpointMap.get(id);
         if (!bp) break;
         return {
@@ -734,6 +804,53 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   // ==================== Feature Detection ====================
 
   /**
+   * Resolve a requested exception filter name/alias against the filters
+   * advertised by the adapter in the initialize response.
+   * Common aliases: uncaught/unhandled -> uncaught, raised/caught -> raised,
+   * all/any -> raised. When no filter matches, fall back to the first
+   * uncaught-ish filter, then the first advertised filter. When the adapter
+   * advertised no filters, pass the request through unchanged.
+   * @param requested - Requested filter name or alias
+   * @returns Resolved adapter filter id
+   */
+  protected resolveExceptionFilter(requested: string): string {
+    const filters = this.exceptionBreakpointFilters;
+    if (filters.length === 0) return requested;
+    const aliasMap: Record<string, string> = {
+      uncaught: "uncaught",
+      unhandled: "uncaught",
+      caught: "caught",
+      raised: "raised",
+      all: "raised",
+      any: "raised",
+    };
+    const wanted = (aliasMap[requested.toLowerCase()] ?? requested).toLowerCase();
+    const exact = filters.find((f) => f.filter.toLowerCase() === wanted);
+    if (exact) return exact.filter;
+    const partial = filters.find((f) => f.filter.toLowerCase().includes(wanted));
+    if (partial) return partial.filter;
+    const fallback =
+      filters.find((f) => f.filter.toLowerCase().includes("uncaught")) ?? filters[0];
+    return fallback ? fallback.filter : requested;
+  }
+
+  /**
+   * Push the currently tracked exception filters to the adapter.
+   * DAP setExceptionBreakpoints replaces the whole filter set.
+   */
+  protected async syncExceptionBreakpoints(): Promise<void> {
+    const filters = Array.from(
+      new Set(
+        Array.from(this.exceptionBreakpointMap.values()).map((e) => e.dapFilter),
+      ),
+    );
+    await this.sendDAPRequest("setExceptionBreakpoints", {
+      filters,
+      exceptionOptions: [],
+    });
+  }
+
+  /**
    * Parse capabilities from the DAP initialize response body
    */
   protected parseCapabilities(body: Record<string, unknown>): void {
@@ -752,6 +869,26 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     };
     for (const [key, feature] of Object.entries(capMap)) {
       this.adapterCapabilities[feature] = body[key] === true;
+    }
+    // Cache the advertised exception breakpoint filters for later
+    // filter-name negotiation in setBreakpoint(type="exception").
+    if (Array.isArray(body["exceptionBreakpointFilters"])) {
+      this.exceptionBreakpointFilters = (
+        body["exceptionBreakpointFilters"] as Array<Record<string, unknown>>
+      )
+        .filter(
+          (f): f is Record<string, unknown> =>
+            typeof f === "object" &&
+            f !== null &&
+            typeof f["filter"] === "string",
+        )
+        .map((f) => ({
+          filter: f["filter"] as string,
+          ...(typeof f["label"] === "string" ? { label: f["label"] as string } : {}),
+          ...(f["default"] === true ? { default: true } : {}),
+        }));
+    } else {
+      this.exceptionBreakpointFilters = [];
     }
   }
 
@@ -1205,6 +1342,38 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   /** Drain all queued events without waiting. */
   drainEvents(): DebugEvent[] {
     return this.eventQueue.splice(0);
+  }
+
+  /**
+   * Wait for the next stop-type event (breakpoint/step/pause/exception/
+   * stopped/terminated), skipping output and state chatter. Skipped events
+   * are preserved in their original order for later waitForEvent consumers.
+   * @param timeout - Maximum wait in milliseconds (defaults to config.timeout)
+   * @returns The next stop event, or null on timeout
+   */
+  async waitForStopEvent(timeout?: number): Promise<DebugEvent | null> {
+    const effectiveTimeout = timeout ?? this.config.timeout;
+    const startTime = Date.now();
+    const stopTypes = new Set(["breakpoint", "step", "pause", "exception", "stopped", "terminated"]);
+    const skipped: DebugEvent[] = [];
+    while (Date.now() - startTime < effectiveTimeout) {
+      const event = this.eventQueue.shift() ?? null;
+      if (event === null) {
+        if (!this.connected) break;
+        await this.delay(50);
+        continue;
+      }
+      if (!stopTypes.has(event.type)) {
+        skipped.push(event);
+        continue;
+      }
+      // Preserve the skipped events in their original order for later consumers
+      this.eventQueue.unshift(...skipped);
+      return event;
+    }
+    // Timed out or disconnected: re-queue whatever was skipped
+    this.eventQueue.unshift(...skipped);
+    return null;
   }
 
   // ==================== Protected Helpers ====================

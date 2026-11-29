@@ -13,6 +13,7 @@ import type { ChildProcess } from "node:child_process";
 import { Readable } from "node:stream";
 import type { DebugConfig } from "../types/config.js";
 import type { TargetController, TargetOutputLine } from "./backend.js";
+import { resolveCdpPort } from "../protocol/js-debug/adapter.js";
 
 /** Launch configuration error */
 export class LaunchError extends Error {
@@ -33,14 +34,12 @@ export interface LaunchSpec {
   cwd?: string;
 }
 
-const JAVASCRIPT_ADAPTER_HINT =
-  "js-debug requires launchCommand (for example a vscode-js-debug adapter command)";
-
 /**
  * Environment switch that disables the target watchdog reaper. Intended for
  * tests and exotic environments; production daemons should keep it enabled.
  */
 const WATCHDOG_DISABLE_ENV = "CLI_DEBUGGER_NO_TARGET_WATCHDOG";
+
 
 /** Maximum buffered target output lines before the oldest are evicted */
 const MAX_TARGET_OUTPUT_LINES = 2000;
@@ -243,6 +242,17 @@ function buildDebugpySpec(config: DebugConfig, program: string): LaunchSpec {
   };
 }
 
+function buildJsDebugSpec(config: DebugConfig, program: string): LaunchSpec {
+  const cdpPort = resolveCdpPort(config);
+  const nodePath = stringOption(config, "nodePath") ?? process.execPath;
+  return {
+    command: nodePath,
+    args: [`--inspect=${config.host}:${cdpPort}`, program, ...argsOption(config)],
+    env: config["env"] as Record<string, string> | undefined,
+    cwd: stringOption(config, "cwd"),
+  };
+}
+
 function buildCustomSpec(
   config: DebugConfig,
   launchCommand: string,
@@ -295,8 +305,9 @@ export function buildLaunchSpec(config: DebugConfig): LaunchSpec | null {
     case "debugpy":
       return program ? buildDebugpySpec(config, program) : null;
     case "js-debug":
-      if (!program) return null;
-      throw new LaunchError("launch_command_required", JAVASCRIPT_ADAPTER_HINT);
+      // The js-debug target (node --inspect-brk) is spawned by the daemon;
+      // the client attaches directly to its CDP inspector endpoint.
+      return program ? buildJsDebugSpec(config, program) : null;
     default:
       return null;
   }
@@ -611,24 +622,101 @@ export async function waitForPort(
   );
 }
 
+/** Probe whether a command exits successfully (used for adapter prechecks) */
+function canRun(command: string[], timeoutMs = 15000): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    let child: ChildProcess;
+    try {
+      child = spawn(command[0]!, command.slice(1), { stdio: "ignore" });
+    } catch {
+      resolve(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // Ignore
+      }
+      finish(false);
+    }, timeoutMs);
+    child.on("error", () => finish(false));
+    child.on("close", (code) => finish(code === 0));
+  });
+}
+
+/**
+ * Verify that protocol-specific adapter prerequisites are installed before
+ * spawning anything. Gives users a clear error instead of a launch timeout.
+ * @param config - Session configuration
+ * @throws LaunchError when the required adapter is missing
+ */
+async function checkAdapterAvailability(config: DebugConfig): Promise<void> {
+  if (config.protocol === "py-debug" || config.protocol === "debugpy") {
+    const pythonPath = stringOption(config, "pythonPath") ?? "python3";
+    const ok = await canRun([pythonPath, "-m", "debugpy", "--version"]);
+    if (!ok) {
+      throw new LaunchError(
+        "adapter_missing",
+        "debugpy is not available. Install it with: pip install debugpy (or set pythonPath to an interpreter that has it)",
+      );
+    }
+  }
+}
+
 /**
  * Launch and wait for the debug endpoint when the session is launchable.
+ * js-debug attaches directly to the target's CDP inspector endpoint, so a
+ * single managed target process covers both protocols. For debugpy the
+ * endpoint wait uses a grace period instead of TCP probing, because debugpy
+ * treats probe connections as real debug sessions.
  * @param config - Session configuration
  * @returns Managed target, or null for attach-only sessions
  */
 export async function launchTarget(
   config: DebugConfig,
 ): Promise<TargetController | null> {
-  const spec = buildLaunchSpec(config);
+  if (config["launch"] !== false) {
+    await checkAdapterAvailability(config);
+  }
+  let spec: LaunchSpec | null;
+  try {
+    spec = buildLaunchSpec(config);
+  } catch (err) {
+    const code =
+      typeof (err as { code?: unknown })?.code === "string"
+        ? (err as { code: string }).code
+        : "launch_failed";
+    throw new LaunchError(code, err instanceof Error ? err.message : String(err));
+  }
   if (!spec) return null;
+
   const target = managedTargetFromSpec(spec);
   try {
-    await waitForPort(
-      config.host,
-      config.port,
-      Math.min(config.timeout, 20000),
-      target,
-    );
+    if (config.protocol === "py-debug" || config.protocol === "debugpy") {
+      // debugpy treats every probe connection as a real debug session, so
+      // TCP probing the endpoint would corrupt (or kill) the session.
+      // Wait a fixed grace period for the listener to come up instead.
+      await delay(2000);
+    } else {
+      // js-debug clients attach to the target's CDP inspector endpoint,
+      // which listens on the derived cdpPort rather than config.port.
+      const waitPort =
+        config.protocol === "js-debug" ? resolveCdpPort(config) : config.port;
+      await waitForPort(
+        config.host,
+        waitPort,
+        Math.min(config.timeout, 20000),
+        target,
+      );
+    }
     return target;
   } catch (err) {
     await target.stop();

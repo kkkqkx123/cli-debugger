@@ -188,3 +188,17 @@ export async function launchSimpleProgram(
     debugPort,
   });
 }
+
+/**
+ * Launch the uncaught-exception program (for exception breakpoint tests)
+ */
+export async function launchExceptionsProgram(
+  options: Partial<LaunchOptions> = {},
+): Promise<LaunchedPython> {
+  const debugPort = options.debugPort ?? 5678 + Math.floor(Math.random() * 1000);
+  return launchPython({
+    programName: "exceptions_program",
+    ...options,
+    debugPort,
+  });
+}
