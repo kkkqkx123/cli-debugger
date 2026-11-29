@@ -37,6 +37,39 @@ export const MonitorConfigSchema = z.object({
 /** Monitor configuration type */
 export type MonitorConfig = z.infer<typeof MonitorConfigSchema>;
 
+/** Performance analysis configuration schema */
+export const PerfConfigSchema = z.object({
+  /** Per-tool executable overrides */
+  toolPaths: z.record(z.string(), z.string()).default({}),
+  /** JDK root; auto-detected when omitted */
+  jdkHome: z.string().optional(),
+  /** Default Go pprof endpoint */
+  goPprofEndpoint: z.string().optional(),
+  /** Node inspector port used by CDP */
+  nodeInspectorPort: z.number().int().positive().default(9229),
+  /** Default command timeout in milliseconds */
+  timeout: z.number().int().positive().default(30000),
+  /** Sampling interval in milliseconds */
+  sampleInterval: z.number().int().positive().default(1000),
+  /** Output directory for dumps, profiles and reports */
+  outputDir: z.string().default("."),
+  /** Allow STW / dump-style commands (requires explicit --yes in CLI) */
+  allowDestructive: z.boolean().default(false),
+  /** Maximum captured bytes per command stream */
+  maxOutputBytes: z.number().int().positive().default(16 * 1024 * 1024),
+  /** Keep temporary artifacts instead of cleaning them up */
+  keepArtifacts: z.boolean().default(false),
+  /** Redact paths, users and credentials in reports */
+  redact: z.boolean().default(true),
+  /** JMX / JFR streaming endpoint for remote JVMs */
+  jmxEndpoint: z.string().optional(),
+  /** Allow executing tools through the daemon */
+  useDaemon: z.boolean().default(true),
+});
+
+/** Performance analysis configuration type */
+export type PerfConfig = z.infer<typeof PerfConfigSchema>;
+
 /** Full application configuration schema */
 export const AppConfigSchema = z.object({
   // Connection settings

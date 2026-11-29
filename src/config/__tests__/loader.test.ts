@@ -101,6 +101,31 @@ describe("loader", () => {
 
       expect(result.verbose).toBe(true);
     });
+
+    it("should load perf settings from DEBUGGER_PERF_* variables", async () => {
+      vi.mocked(fs.readFile).mockRejectedValue(new Error("File not found"));
+      process.env["DEBUGGER_PERF_TIMEOUT"] = "1234";
+      process.env["DEBUGGER_PERF_ALLOW_DESTRUCTIVE"] = "true";
+      process.env["DEBUGGER_PERF_JDK_HOME"] = "/opt/jdk";
+
+      const result = await loader.load();
+      const perf = result.plugins["perf"] as Record<string, unknown>;
+
+      expect(perf["timeout"]).toBe(1234);
+      expect(perf["allowDestructive"]).toBe(true);
+      expect(perf["jdkHome"]).toBe("/opt/jdk");
+    });
+
+    it("should validate plugins.perf through PerfConfigSchema", async () => {
+      vi.mocked(fs.readFile).mockRejectedValue(new Error("File not found"));
+      process.env["DEBUGGER_PERF_NODE_INSPECTOR_PORT"] = "9333";
+
+      const result = await loader.load();
+      const perf = result.plugins["perf"] as Record<string, unknown>;
+
+      expect(perf["nodeInspectorPort"]).toBe(9333);
+      expect(perf["useDaemon"]).toBe(true);
+    });
   });
 
   describe("loadGlobalConfig", () => {

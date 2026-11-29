@@ -24,3 +24,6 @@ export { runCli } from "./cli/index.js";
 
 // Export SDK facade (Debugger, events, config, query, assert, format)
 export * from "./sdk/index.js";
+
+// Export perf domain (registers built-in perf tools as a side effect)
+export * from "./perf/index.js";

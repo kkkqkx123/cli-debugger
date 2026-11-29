@@ -6,6 +6,12 @@ export interface ProcessInfo {
   name: string;
   command?: string;
   user?: string;
+  /** Process owner uid (POSIX) */
+  uid?: number;
+  /** Process start time in clock ticks (Linux /proc/<pid>/stat) */
+  startTime?: number;
+  /** Parent process id */
+  ppid?: number;
 }
 
 /**

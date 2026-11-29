@@ -6,6 +6,7 @@
 import * as net from "node:net";
 import type { DebugProtocol } from "../base.js";
 import type { DebugConfig } from "../../types/config.js";
+import type { PerfTargetHint } from "../../perf/types.js";
 import type { EvalOptions, EvalResult, ExtendedBreakpointInfo, TypeInfo, SymbolInfo, TargetMetadata, ThreadBatchInfo, ExpandedVariable, FieldInfo, FeatureName, ExtendedDebugProtocol } from "../extended.js";
 import { DebugConfigSchema } from "../../types/config.js";
 import type { VersionInfo, Capabilities } from "../../types/metadata.js";
@@ -2266,5 +2267,18 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
       default:
         return false;
     }
+  }
+
+  async resolvePerfTargetHint(): Promise<PerfTargetHint | null> {
+    return {
+      port: this.config.port,
+      host: this.config.host,
+      runtime: "jvm",
+      source: "port",
+    };
+  }
+
+  supportsPerf(): boolean {
+    return true;
   }
 }

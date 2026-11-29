@@ -8,7 +8,7 @@ const execAsync = promisify(exec);
 export class UnixProcessDiscoverer implements ProcessDiscoverer {
   async findProcesses(): Promise<ProcessInfo[]> {
     try {
-      const { stdout } = await execAsync("ps -e -o pid,comm");
+      const { stdout } = await execAsync("ps -e -o pid,comm,args");
       return this.parsePs(stdout);
     } catch {
       return [];
@@ -68,7 +68,7 @@ export class UnixProcessDiscoverer implements ProcessDiscoverer {
 
   private async findProcessByPid(pid: number): Promise<ProcessInfo | null> {
     try {
-      const { stdout } = await execAsync(`ps -p ${pid} -o pid,comm`);
+      const { stdout } = await execAsync(`ps -p ${pid} -o pid,comm,args`);
       const processes = this.parsePs(stdout);
       return processes[0] ?? null;
     } catch {
@@ -83,15 +83,19 @@ export class UnixProcessDiscoverer implements ProcessDiscoverer {
     for (const line of lines) {
       if (!line.trim()) continue;
 
-      const parts = line.trim().split(/\s+/);
-      if (parts.length >= 2 && parts[0]) {
-        const pid = parsePid(parts[0]);
-        if (pid !== null && parts[1]) {
-          processes.push({
-            pid,
-            name: parts[1],
-          });
-        }
+      const match = /^\s*(\d+)\s+(\S+)\s*(.*)$/.exec(line);
+      if (match === null) {
+        continue;
+      }
+      const pid = parsePid(match[1] ?? "");
+      const name = match[2];
+      if (pid !== null && name !== undefined) {
+        const command = (match[3] ?? "").trim();
+        processes.push({
+          pid,
+          name,
+          ...(command === "" ? {} : { command }),
+        });
       }
     }
 

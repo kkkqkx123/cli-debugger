@@ -8,7 +8,7 @@ import path from "node:path";
 import process from "node:process";
 import TOML from "@iarna/toml";
 import type { AppConfig } from "../types/config.js";
-import { createDefaultConfig } from "../types/config.js";
+import { createDefaultConfig, PerfConfigSchema } from "../types/config.js";
 import { validateAppConfig } from "./validator.js";
 import { getConfigPath } from "./paths.js";
 
@@ -45,6 +45,7 @@ export class ConfigLoader {
 
     // 4. Load from environment variables
     this.loadFromEnv();
+    this.loadPerfFromEnv();
 
     // 5. Load from CLI options
     if (options?.cliOptions) {
@@ -52,7 +53,9 @@ export class ConfigLoader {
     }
 
     // 6. Validate final config
-    return validateAppConfig(this.config);
+    const validated = validateAppConfig(this.config);
+    this.applyPerfConfig(validated);
+    return validated;
   }
 
   /**
@@ -108,6 +111,84 @@ export class ConfigLoader {
         this.setConfigValue(configPath, value);
       }
     }
+  }
+
+  /**
+   * Load perf settings from DEBUGGER_PERF_* environment variables.
+   *
+   * The generic env mapping is a fixed whitelist that cannot express the
+   * plugins.perf object, so perf has a dedicated parser.
+   */
+  private loadPerfFromEnv(): void {
+    const partial: Record<string, unknown> = {};
+
+    const stringKeys: Array<[string, string]> = [
+      ["DEBUGGER_PERF_JDK_HOME", "jdkHome"],
+      ["DEBUGGER_PERF_GO_PPROF_ENDPOINT", "goPprofEndpoint"],
+      ["DEBUGGER_PERF_JMX_ENDPOINT", "jmxEndpoint"],
+      ["DEBUGGER_PERF_OUTPUT_DIR", "outputDir"],
+    ];
+    for (const [envKey, field] of stringKeys) {
+      const value = process.env[envKey];
+      if (value !== undefined && value.trim() !== "") {
+        partial[field] = value;
+      }
+    }
+
+    const numberKeys: Array<[string, string]> = [
+      ["DEBUGGER_PERF_TIMEOUT", "timeout"],
+      ["DEBUGGER_PERF_SAMPLE_INTERVAL", "sampleInterval"],
+      ["DEBUGGER_PERF_NODE_INSPECTOR_PORT", "nodeInspectorPort"],
+      ["DEBUGGER_PERF_MAX_OUTPUT_BYTES", "maxOutputBytes"],
+    ];
+    for (const [envKey, field] of numberKeys) {
+      const value = process.env[envKey];
+      if (value !== undefined) {
+        const parsed = Number(value);
+        if (!Number.isNaN(parsed)) {
+          partial[field] = parsed;
+        }
+      }
+    }
+
+    const booleanKeys: Array<[string, string]> = [
+      ["DEBUGGER_PERF_ALLOW_DESTRUCTIVE", "allowDestructive"],
+      ["DEBUGGER_PERF_KEEP_ARTIFACTS", "keepArtifacts"],
+      ["DEBUGGER_PERF_REDACT", "redact"],
+      ["DEBUGGER_PERF_USE_DAEMON", "useDaemon"],
+    ];
+    for (const [envKey, field] of booleanKeys) {
+      const value = process.env[envKey];
+      if (value !== undefined) {
+        partial[field] = value.toLowerCase() === "true" || value === "1";
+      }
+    }
+
+    if (Object.keys(partial).length === 0) {
+      return;
+    }
+
+    const existing = this.config.plugins["perf"];
+    const base =
+      typeof existing === "object" && existing !== null && !Array.isArray(existing)
+        ? (existing as Record<string, unknown>)
+        : {};
+    this.config.plugins = {
+      ...this.config.plugins,
+      perf: { ...base, ...partial },
+    };
+  }
+
+  /** Validate plugins.perf with its dedicated schema */
+  private applyPerfConfig(config: AppConfig): void {
+    const raw = config.plugins["perf"];
+    if (raw === undefined) {
+      return;
+    }
+    config.plugins = {
+      ...config.plugins,
+      perf: PerfConfigSchema.parse(raw),
+    };
   }
 
   /**

@@ -5,6 +5,7 @@
 
 import type { ExtendedDebugProtocol, EvalOptions, EvalResult, ExtendedBreakpointInfo, TypeInfo, SymbolInfo, TargetMetadata, ThreadBatchInfo, ExpandedVariable, FeatureName } from "../extended.js";
 import type { DebugConfig } from "../../types/config.js";
+import type { PerfTargetHint } from "../../perf/types.js";
 import { DebugConfigSchema } from "../../types/config.js";
 import type { VersionInfo, Capabilities } from "../../types/metadata.js";
 import type {
@@ -1281,5 +1282,21 @@ export class DlvClient implements ExtendedDebugProtocol {
       default:
         return false;
     }
+  }
+
+  async resolvePerfTargetHint(): Promise<PerfTargetHint | null> {
+    try {
+      const pid = await this.rpc.call<number>("ProcessPid", []);
+      if (typeof pid === "number" && Number.isInteger(pid) && pid > 0) {
+        return { launchPid: pid, runtime: "go", source: "pid" };
+      }
+    } catch {
+      // Delve may be disconnected or this API may be unavailable
+    }
+    return null;
+  }
+
+  supportsPerf(): boolean {
+    return true;
   }
 }

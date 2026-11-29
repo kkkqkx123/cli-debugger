@@ -14,7 +14,9 @@
  */
 
 import type { DebugConfig } from "../../types/config.js";
+import type { PerfTargetHint } from "../../perf/types.js";
 import { CdpDebugClient } from "./cdp-client.js";
+import { resolveCdpPort } from "./adapter.js";
 
 /**
  * JsDebug client implementation over the Node.js CDP inspector
@@ -37,5 +39,18 @@ export class JsDebugClient extends CdpDebugClient {
    */
   override async getRuntimeInfo(): Promise<{ runtime: string; version: string; description: string }> {
     return super.getRuntimeInfo();
+  }
+
+  async resolvePerfTargetHint(): Promise<PerfTargetHint | null> {
+    return {
+      cdpPort: resolveCdpPort(this.config),
+      host: this.config.host,
+      runtime: "js",
+      source: "endpoint",
+    };
+  }
+
+  supportsPerf(): boolean {
+    return true;
   }
 }

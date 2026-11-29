@@ -28,6 +28,10 @@ import {
   PROTOCOL_VERSION,
   serializeValue,
 } from "./protocol.js";
+import { getPerfTool } from "../perf/index.js";
+import { TargetResolver } from "../perf/target.js";
+import type { ToolRequest } from "../perf/interface.js";
+import type { PerfTarget, PerfTargetHint } from "../perf/types.js";
 import type { AwaitMode, IpcRequest, IpcResponse } from "./protocol.js";
 
 // ─── Options ─────────────────────────────────────────────────────────────────
@@ -709,6 +713,90 @@ export class DaemonServer {
         }
         this.outputCursors.set(sid, newCursor);
         return { lines, supported, protocol, dropped: buffer.dropped };
+      }
+
+      case DaemonCommands.perfResolveTarget: {
+        const { id: sid, client } = this.requireSession(req, conn);
+        const fn = (client as unknown as Record<string, unknown>)[
+          "resolvePerfTargetHint"
+        ];
+        if (typeof fn !== "function") {
+          throw new CommandError(
+            "unsupported_operation",
+            "This session does not expose a perf target hint",
+          );
+        }
+        const hint =
+          (await (fn as () => Promise<PerfTargetHint | null>).call(client)) ??
+          null;
+        if (hint === null) {
+          return serializeValue(null);
+        }
+        const resolver = new TargetResolver();
+        return serializeValue(
+          await resolver.resolveFromHint(hint, { sessionId: sid }),
+        );
+      }
+
+      case DaemonCommands.perfRun: {
+        const toolName = String(params["tool"] ?? "");
+        const tool = getPerfTool(toolName);
+        if (tool === undefined) {
+          throw new CommandError(
+            "tool_not_found",
+            `Unknown perf tool '${toolName}'`,
+          );
+        }
+        const rawArgs = params["args"];
+        const args = Array.isArray(rawArgs)
+          ? rawArgs.map((arg) => String(arg))
+          : [];
+        const rawOptions = params["options"];
+        const toolOptions =
+          typeof rawOptions === "object" && rawOptions !== null
+            ? (rawOptions as Record<string, unknown>)
+            : {};
+
+        let target: PerfTarget | undefined;
+        if (req.sessionId !== undefined) {
+          try {
+            const { id: sid, client } = this.requireSession(req, conn);
+            const fn = (client as unknown as Record<string, unknown>)[
+              "resolvePerfTargetHint"
+            ];
+            if (typeof fn === "function") {
+              const hint =
+                (await (fn as () => Promise<PerfTargetHint | null>).call(
+                  client,
+                )) ?? null;
+              if (hint !== null) {
+                target = await new TargetResolver().resolveFromHint(hint, {
+                  sessionId: sid,
+                });
+              }
+            }
+          } catch {
+            target = undefined;
+          }
+        }
+
+        const request: ToolRequest = {
+          args,
+          ...(target === undefined ? {} : { target }),
+          ...(typeof toolOptions["timeout"] === "number"
+            ? { timeout: toolOptions["timeout"] }
+            : {}),
+          ...(typeof toolOptions["allowDestructive"] === "boolean"
+            ? { allowDestructive: toolOptions["allowDestructive"] }
+            : {}),
+          ...(typeof toolOptions["rawArgs"] === "boolean"
+            ? { rawArgs: toolOptions["rawArgs"] }
+            : {}),
+          ...(typeof toolOptions["maxOutputBytes"] === "number"
+            ? { maxOutputBytes: toolOptions["maxOutputBytes"] }
+            : {}),
+        };
+        return serializeValue(await tool.run(request));
       }
 
       case DaemonCommands.shutdown: {

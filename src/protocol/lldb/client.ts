@@ -5,6 +5,8 @@
 
 import type { ExtendedDebugProtocol, EvalOptions, EvalResult, ExtendedBreakpointInfo, TypeInfo, SymbolInfo, TargetMetadata, ThreadBatchInfo, ExpandedVariable, FeatureName } from "../extended.js";
 import type { DebugConfig } from "../../types/config.js";
+import type { PerfTargetHint } from "../../perf/types.js";
+import { basename } from "node:path";
 import { DebugConfigSchema } from "../../types/config.js";
 import type { VersionInfo, Capabilities } from "../../types/metadata.js";
 import type {
@@ -48,6 +50,8 @@ export class LLDBClient implements ExtendedDebugProtocol {
   private currentThreadId = "";
   /** Tracks the currently selected frame index for context-dependent operations */
   private currentFrameIndex = 0;
+  /** Target PID captured from LLDB launch (used for perf targeting) */
+  private perfPid: number | undefined;
 
   constructor(config: DebugConfig) {
     // Extract extra fields before validation
@@ -143,12 +147,15 @@ export class LLDBClient implements ExtendedDebugProtocol {
 
     // Launch if not attaching to existing process
     if (!this.config.coreFile && !this.config.attachPid && !this.config.waitFor) {
-      await this.bridge.call("launch", {
+      const launchResult = await this.bridge.call<{ pid?: number }>("launch", {
         args: this.config.launchArgs ?? [],
         env: this.config.env,
         stopAtEntry: this.config.stopAtEntry,
         workingDir: this.config.workingDir,
       });
+      if (typeof launchResult.pid === "number" && launchResult.pid > 0) {
+        this.perfPid = launchResult.pid;
+      }
     }
 
     this.connected = true;
@@ -955,5 +962,29 @@ export class LLDBClient implements ExtendedDebugProtocol {
       default:
         return false;
     }
+  }
+
+  /** Target PID when known (attach or launch) */
+  pid(): number | undefined {
+    return this.config.attachPid ?? this.perfPid;
+  }
+
+  async resolvePerfTargetHint(): Promise<PerfTargetHint | null> {
+    if (this.config.coreFile !== undefined) {
+      return null;
+    }
+    const pid = this.config.attachPid ?? this.perfPid;
+    if (pid !== undefined) {
+      return { launchPid: pid, runtime: "native", source: "pid" };
+    }
+    return {
+      name: basename(this.config.target),
+      runtime: "native",
+      source: "name",
+    };
+  }
+
+  supportsPerf(): boolean {
+    return true;
   }
 }

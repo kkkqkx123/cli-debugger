@@ -50,6 +50,8 @@ export const DaemonCommands = {
   await: "await",
   events: "events",
   output: "output",
+  perfRun: "perfRun",
+  perfResolveTarget: "perfResolveTarget",
 } as const;
 
 /** How the await command resolves its starting sequence watermark. */
@@ -86,6 +88,8 @@ export const INVOKE_WHITELIST: readonly string[] = [
   "getTypeInfo",
   "getSymbol",
   "getThreadBatchInfo",
+  "resolvePerfTargetHint",
+  "supportsPerf",
 ] as const;
 
 // ─── Value Serialization ─────────────────────────────────────────────────────

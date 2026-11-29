@@ -44,6 +44,10 @@
     "./daemon": {
       "import": "./dist/daemon/index.js",
       "types": "./dist/daemon/index.d.ts"
+    },
+    "./perf": {
+      "import": "./dist/perf/index.js",
+      "types": "./dist/perf/index.d.ts"
     }
   },
   "scripts": {

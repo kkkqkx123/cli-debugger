@@ -21,6 +21,7 @@ import type {
 import { APIError, ErrorType, ErrorCodes } from "../errors.js";
 import type { EvalOptions, EvalResult, ExtendedBreakpointInfo, TargetMetadata, ExpandedVariable, TypeInfo, ThreadBatchInfo, SymbolInfo } from "../extended.js";
 import { DAPTransport, type DAPEvent } from "./transport.js";
+import type { PerfTargetHint } from "../../perf/types.js";
 
 /**
  * DAP-specific configuration (beyond base DebugConfig)
@@ -58,6 +59,10 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   protected exceptionBreakpointFilters: Array<{ filter: string; label?: string; default?: boolean }> = [];
   protected eventQueue: DebugEvent[] = [];
   protected eventQueueLocked = false;
+  /** PID reported by the DAP process event */
+  protected targetProcessId: number | undefined;
+  /** Process name reported by the DAP process event */
+  protected targetProcessName: string | undefined;
   protected static readonly MAX_EVENT_QUEUE = 1000;
   protected adapterCapabilities: Record<string, boolean> = {};
 
@@ -87,6 +92,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     transport.onEvent("terminated", () => this.handleTerminatedEvent());
     transport.onEvent("exited", () => this.handleTerminatedEvent());
     transport.onEvent("thread", (event: DAPEvent) => this.handleThreadEvent(event));
+    transport.onEvent("process", (event: DAPEvent) => this.handleProcessEvent(event));
 
     await transport.connect();
     this.transport = transport;
@@ -1609,6 +1615,46 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
       this.eventQueue.shift(); // Drop oldest event to keep queue bounded
     }
     this.eventQueue.push(event);
+  }
+
+  private handleProcessEvent(event: DAPEvent): void {
+    const body = event.body as
+      | { systemProcessId?: number; name?: string }
+      | undefined;
+    if (
+      body?.systemProcessId !== undefined &&
+      Number.isInteger(body.systemProcessId) &&
+      body.systemProcessId > 0
+    ) {
+      this.targetProcessId = body.systemProcessId;
+    }
+    if (body?.name !== undefined) {
+      this.targetProcessName = body.name;
+    }
+  }
+
+  async resolvePerfTargetHint(): Promise<PerfTargetHint | null> {
+    if (this.targetProcessId === undefined) {
+      return null;
+    }
+    const runtime: PerfTargetHint["runtime"] =
+      this.adapterConfig.runtimeName === "python"
+        ? "python"
+        : this.adapterConfig.runtimeName === "js"
+          ? "js"
+          : "unknown";
+    return {
+      launchPid: this.targetProcessId,
+      runtime,
+      source: "pid",
+      ...(this.targetProcessName === undefined
+        ? {}
+        : { name: this.targetProcessName }),
+    };
+  }
+
+  supportsPerf(): boolean {
+    return true;
   }
 
   private delay(ms: number): Promise<void> {
