@@ -11,6 +11,7 @@ export const rubyRuntimeProvider: RuntimeProfilerProvider = {
   async cpu(target, options, context) {
     return new RubyProfiler({ config: context.config }).cpu(target, {
       ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
+      ...(options.command === undefined ? {} : { command: options.command }),
     });
   },
   async memory(_target, options, context) {

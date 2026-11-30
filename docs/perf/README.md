@@ -49,7 +49,11 @@ cli-debugger 目前是一个覆盖 JDWP / Dlv / LLDB / DebugPy / JsDebug 五种�
 | Go（Dlv） | `go tool pprof`（HTTP 端点，**支持远程**）、`go test -bench`、`runtime/metrics` | P1 |
 | Python（DebugPy） | `py-spy`（dump/top/record）、`cProfile`/`pstats`、`tracemalloc`、`memray`、`pympler`、`pyperf` | P1 |
 | JS/TS（JsDebug/CDP） | `node --cpu-prof`、`--heap-prof`、`--trace-gc`、`--prof-process`、**CDP Profiler/HeapProfiler**、`clinic.js`、`0x` | P1 |
-| 原生 C/C++/Rust（LLDB） | `perf`、`valgrind`（memcheck/callgrind/massif）、`gperftools`、`gprof`、`heaptrack`、`strace`/`ltrace`、`bpftrace`；Rust: `cargo flamegraph`、`pprof-rs`、`criterion`、`tokio-console` | P1/P2 |
+| 原生 C/C++（LLDB） | `perf`、`valgrind`（memcheck/callgrind/massif）、`gperftools`、`gprof`、`heaptrack`、`strace`/`ltrace`、`bpftrace` | P1/P2 |
+| Rust | `pprof-rs`（HTTP CPU/heap）、`cargo flamegraph`、`criterion`、DHAT、`perf`/gdb 栈 | P1 |
+| .NET | `dotnet-trace`（speedscope）、`dotnet-counters`、`dotnet-dump` + SOS、`dotnet-gcdump`、`dotnet-monitor`（HTTP） | P1 |
+| Ruby | `rbspy`（dump/record）、`stackprof`、`ruby-prof`（callgrind）、`memory_profiler` | P1 |
+| PHP | `phpspy`、Xdebug（cachegrind）、`php-spx`、XHProf/Tideways、PHP-FPM status | P1 |
 
 ### 3.2 关键工具速览
 

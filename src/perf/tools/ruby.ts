@@ -9,6 +9,7 @@
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runner.js";
+import type { ExternalCommandRunner } from "../runner.js";
 import type { PerfTarget } from "../types.js";
 import { checkPtraceAttach } from "./ptrace.js";
 
@@ -16,6 +17,8 @@ import { checkPtraceAttach } from "./ptrace.js";
 export interface RubyToolOptions {
   timeout?: number;
   toolPaths?: Record<string, string>;
+  /** Command runner override for daemon / SSH execution */
+  runner?: ExternalCommandRunner;
 }
 
 /** Fail when the target is not a Ruby process */
@@ -117,7 +120,7 @@ export async function runRbSpyDump(
   options: RubyToolOptions = {},
 ): Promise<{ stdout: string }> {
   const executable = requireExecutable("rbspy", options);
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(
     executable,
     ["dump", "--pid", String(pid)],
@@ -143,7 +146,7 @@ export async function runRbSpyRecord(
   const executable = requireExecutable("rbspy", options);
   const durationSecs = Math.max(1, Math.round((options.durationMs ?? 8000) / 1000));
   const file = options.outputFile ?? `/tmp/rbspy-${pid}-${Date.now()}.speedscope.json`;
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(
     executable,
     [
@@ -191,7 +194,7 @@ export async function runStackProf(
   const executable = requireExecutable("stackprof", options);
   const mode = options.mode ?? "cpu";
   const file = options.outputFile ?? `/tmp/stackprof-${Date.now()}.json`;
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(
     executable,
     [`--${mode}`, "--out", file, "--", ...command],
@@ -229,7 +232,7 @@ export async function runRubyProf(
   const executable = requireExecutable("ruby-prof", options);
   const file = options.outputFile ?? `/tmp/ruby-prof-${Date.now()}.callgrind`;
   const printer = options.printer ?? "callgrind";
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(
     executable,
     [`--printer=${printer}`, `--file=${file}`, ...command],
@@ -262,7 +265,7 @@ export async function runMemoryProfiler(
     );
   }
   const executable = requireExecutable("memory_profiler", options);
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(executable, command, {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     rawArgs: true,

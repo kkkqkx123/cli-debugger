@@ -11,6 +11,7 @@ import path from "node:path";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runner.js";
+import type { ExternalCommandRunner } from "../runner.js";
 import type { PerfTarget } from "../types.js";
 import { checkPtraceAttach } from "./ptrace.js";
 
@@ -18,6 +19,8 @@ import { checkPtraceAttach } from "./ptrace.js";
 export interface PhpToolOptions {
   timeout?: number;
   toolPaths?: Record<string, string>;
+  /** Command runner override for daemon / SSH execution */
+  runner?: ExternalCommandRunner;
 }
 
 function resolveExecutable(name: string, options: PhpToolOptions): string | undefined {
@@ -97,7 +100,10 @@ export async function checkPhpSpyAttach(
 }
 
 /** Expand a PHP-FPM master PID into worker PIDs */
-export async function expandFpmWorkers(pid: number): Promise<number[]> {
+export async function expandFpmWorkers(
+  pid: number,
+  options: PhpToolOptions = {},
+): Promise<number[]> {
   const workers = new Set<number>();
   const taskRoot = `/proc/${pid}/task`;
   try {
@@ -123,9 +129,11 @@ export async function expandFpmWorkers(pid: number): Promise<number[]> {
     const pgrep = findExecutable("pgrep");
     if (pgrep !== undefined) {
       try {
-        const result = await new LocalCommandRunner().run(pgrep, ["-P", String(pid)], {
-          timeout: 5000,
-        });
+        const result = await (options.runner ?? new LocalCommandRunner()).run(
+          pgrep,
+          ["-P", String(pid)],
+          { timeout: 5000 },
+        );
         for (const token of result.stdout.trim().split(/\s+/)) {
           const child = Number.parseInt(token, 10);
           if (!Number.isNaN(child) && child > 0) {
@@ -158,7 +166,7 @@ export async function runPhpSpy(
   options: PhpToolOptions & { durationMs?: number; rate?: number } = {},
 ): Promise<{ foldedStacks: string[] }> {
   const executable = requireExecutable("phpspy", options);
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(executable, phpSpyArgs(pid, options), {
     timeout:
       (options.timeout === undefined ? 30_000 : options.timeout) +
@@ -244,7 +252,7 @@ export async function runXdebug(
       ["Pass a php binary explicitly."],
     );
   }
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(executable, command.slice(1), {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     env: {
@@ -300,7 +308,7 @@ export async function runPhpSpx(
       ["Pass a php binary explicitly."],
     );
   }
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(executable, command.slice(1), {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     env: {
@@ -350,7 +358,7 @@ export async function runXhprof(
       ["Pass a php binary explicitly."],
     );
   }
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(executable, command.slice(1), {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     env: {

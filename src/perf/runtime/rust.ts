@@ -2,6 +2,7 @@
  * Rust runtime provider
  */
 
+import { NativeProfiler } from "../api/native.js";
 import { RustProfiler } from "../api/rust.js";
 import type { RuntimeProfilerProvider } from "./provider.js";
 
@@ -23,6 +24,12 @@ export const rustRuntimeProvider: RuntimeProfilerProvider = {
     }
     return new RustProfiler({ config: context.config }).heap(target, {
       ...(options.top === undefined ? {} : { top: options.top }),
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    });
+  },
+  async offCpu(target, options, context) {
+    return new NativeProfiler({ config: context.config }).offCpu(target, {
+      ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     });
   },

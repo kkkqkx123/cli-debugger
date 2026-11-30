@@ -6,6 +6,7 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
+import type { ExternalCommandRunner } from "../runner.js";
 import { mergePerfConfig, resolvePerfConfig } from "../presets.js";
 import { TargetResolver } from "../target.js";
 import type { PerfTargetHint } from "../types.js";
@@ -78,6 +79,8 @@ export interface PerfAnalyzerOptions {
   sessionId?: string;
   /** Inject a resolver (tests / daemon) */
   resolver?: TargetResolver;
+  /** Command runner override for daemon / SSH execution */
+  runner?: ExternalCommandRunner;
 }
 
 /** Performance analysis facade */
@@ -121,12 +124,14 @@ export class PerfAnalyzer {
     (() => Promise<PerfTargetHint | null>) | undefined;
   private readonly sessionId: string | undefined;
   private readonly resolverOverride: TargetResolver | undefined;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: PerfAnalyzerOptions = {}) {
     this.config = resolvePerfConfig(options.config);
     this.resolveTargetHint = options.resolveTargetHint;
     this.sessionId = options.sessionId;
     this.resolverOverride = options.resolver;
+    this.runner = options.runner;
     const resolver =
       options.resolver ??
       new TargetResolver(
@@ -156,10 +161,22 @@ export class PerfAnalyzer {
     this.go = new GoProfiler({ config: this.config });
     this.goTrace = new GoTraceProfiler({ config: this.config });
     this.python = new PythonProfiler({ config: this.config });
-    this.rust = new RustProfiler({ config: this.config });
-    this.dotnet = new DotnetProfiler({ config: this.config });
-    this.ruby = new RubyProfiler({ config: this.config });
-    this.php = new PhpProfiler({ config: this.config });
+    this.rust = new RustProfiler({
+      config: this.config,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
+    this.dotnet = new DotnetProfiler({
+      config: this.config,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
+    this.ruby = new RubyProfiler({
+      config: this.config,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
+    this.php = new PhpProfiler({
+      config: this.config,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
     this.node = new NodeProfiler({ config: this.config });
     this.nodeDiagnostics = new NodeDiagnostics({ config: this.config });
     this.memory = new MemoryAnalyzer({ config: this.config });

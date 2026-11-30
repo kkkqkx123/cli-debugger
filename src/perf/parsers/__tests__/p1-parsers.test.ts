@@ -8,6 +8,7 @@ import { parseCachegrindFile } from "../cachegrind.js";
 import { parseCriterionBenchmarks, parseCriterionEstimate } from "../criterion.js";
 import { parseDhat } from "../dhat.js";
 import { dotnetCountersToGc, parseDotnetCounters } from "../dotnet-counters.js";
+import { parseDotnetMonitorMetrics } from "../dotnet-monitor-metrics.js";
 import { parsePhpSpyFolded } from "../phpspy.js";
 import { parseRbSpyDump } from "../rbspy.js";
 import { parseSosHistogram } from "../sos-histo.js";
@@ -79,8 +80,25 @@ describe("P1 parsers", () => {
     expect(gc.findings.some((finding) => finding.code === "GC_FREQUENT")).toBe(true);
   });
 
-  it("parses SOS dumpheap -stat output", () => {
-    const histogram = parseSosHistogram(
+  it("parses dotnet-monitor Prometheus GC metrics", () => {
+    const text = [
+      "# HELP dotnet_gc_collections_total Number of GCs",
+      'dotnet_gc_collections_total{generation="0"} 5',
+      'dotnet_gc_collections_total{generation="2"} 1',
+      "dotnet_gc_time_in_gc_percentage 12.5",
+      "dotnet_gc_pause_time_seconds_total 0.25",
+    ].join("\n");
+    const summary = parseDotnetMonitorMetrics(text, 10_000);
+    expect(summary.totalGcCount).toBe(6);
+    expect(summary.pausePercent).toBe(12.5);
+    expect(summary.totalPauseMs).toBe(250);
+  });
+
+  it("rejects non-Prometheus dotnet-monitor output", () => {
+    expect(() => parseDotnetMonitorMetrics("not metrics", 1000)).toThrow(PerfError);
+  });
+
+  it("parses SOS dumpheap -stat output", () => {    const histogram = parseSosHistogram(
       [
         "              MT    Count    TotalSize Class Name",
         "00007f0000000001      10         1024 System.String",

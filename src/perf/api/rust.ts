@@ -8,9 +8,13 @@
 
 import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
+import { readArtifactText } from "../artifact.js";
+import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
+import type { ExternalCommandRunner } from "../runner.js";
 import { parseCriterionBenchmarks } from "../parsers/criterion.js";
 import { parseDhat } from "../parsers/dhat.js";
+import { CpuProfiler } from "./cpu.js";
 import { GoProfiler } from "./go.js";
 import { ensureRustTarget, probeRustPprof, runCargoFlamegraph, runCriterionBench, runDhat, scanCriterionFiles } from "../tools/rust.js";
 import { resolvePprofEndpoint } from "../tools/go-pprof.js";
@@ -19,6 +23,8 @@ import type { CallProfile, CpuProfile, MemoryProfile, PerfTarget } from "../type
 /** Options for RustProfiler */
 export interface RustProfilerOptions {
   config?: Partial<PerfConfig>;
+  /** Command runner override for daemon / SSH execution */
+  runner?: ExternalCommandRunner;
 }
 
 /** Size units emitted by go tool pprof */
@@ -49,9 +55,11 @@ function parseByteSize(raw: string): number {
 /** Rust performance analysis facade */
 export class RustProfiler {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: RustProfilerOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
   /** Probe whether the target exposes pprof-rs endpoints */
@@ -66,29 +74,47 @@ export class RustProfiler {
     return { endpoint, enabled };
   }
 
-  /** CPU profile via pprof-rs */
+  /** CPU profile via pprof-rs, falling back to perf when available */
   async cpu(
     target: PerfTarget,
     options: { durationMs?: number; endpoint?: string; top?: number; timeout?: number } = {},
   ): Promise<CpuProfile> {
     ensureRustTarget(target);
-    const go = new GoProfiler({ config: this.config });
-    const profile = await go.cpu(target, {
-      durationMs: options.durationMs ?? 5000,
-      ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
-      ...(options.top === undefined ? {} : { top: options.top }),
-      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
-    });
-    return {
-      tool: "pprof-rs",
-      durationMs: profile.durationMs,
-      sampleCount: profile.hotSpots.length,
-      foldedStacks: profile.foldedStacks,
-      hotSpots: profile.hotSpots.map((entry) => ({
-        symbol: entry.function,
-        percentage: entry.flatPercent,
-      })),
-    };
+    const durationMs = options.durationMs ?? 5000;
+    try {
+      const go = new GoProfiler({ config: this.config });
+      const profile = await go.cpu(target, {
+        durationMs,
+        ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
+        ...(options.top === undefined ? {} : { top: options.top }),
+        ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      });
+      return {
+        tool: "pprof-rs",
+        durationMs: profile.durationMs,
+        sampleCount: profile.hotSpots.length,
+        foldedStacks: profile.foldedStacks,
+        hotSpots: profile.hotSpots.map((entry) => ({
+          symbol: entry.function,
+          percentage: entry.flatPercent,
+        })),
+      };
+    } catch (error) {
+      const perf = findExecutable("perf", {
+        ...(this.config.toolPaths === undefined
+          ? {}
+          : { toolPaths: this.config.toolPaths }),
+      });
+      if (perf === undefined) {
+        throw error;
+      }
+      return new CpuProfiler({ config: this.config }).profile(target, {
+        durationMs,
+        ...(this.config.outputDir === undefined
+          ? {}
+          : { outputDir: this.config.outputDir }),
+      });
+    }
   }
 
   /** Heap profile via pprof-rs (jemalloc / system allocator) */
@@ -140,6 +166,7 @@ export class RustProfiler {
       ...(this.config.toolPaths === undefined
         ? {}
         : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     return { file: result.file, foldedStacks: [] };
   }
@@ -158,6 +185,7 @@ export class RustProfiler {
       ...(this.config.toolPaths === undefined
         ? {}
         : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     if (result.exitCode !== 0) {
       const detail = result.stderr.trim().split("\n").slice(0, 5).join("\n");
@@ -202,8 +230,9 @@ export class RustProfiler {
       ...(this.config.toolPaths === undefined
         ? {}
         : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
-    const content = await fs.readFile(result.file, "utf8");
+    const content = await readArtifactText(this.runner, result.file);
     return parseDhat(content);
   }
 }

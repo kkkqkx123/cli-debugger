@@ -142,11 +142,18 @@ export function parseDotnetCounters(
       "Failed to parse dotnet-counters output",
       [
         "Use dotnet-counters collect --format json or --format csv.",
-        "dotnet-monitor Prometheus text is not supported; use dotnet-counters.",
+        "For dotnet-monitor /metrics output, use parseDotnetMonitorMetrics.",
       ],
     );
   }
+  return aggregateDotnetCounters(samples, durationMs);
+}
 
+/** Aggregate raw counter samples into GC statistics */
+export function aggregateDotnetCounters(
+  samples: DotnetCounterSample[],
+  durationMs = 10_000,
+): DotnetCountersSummary {
   const gen0 = maxByName(samples, "gen-0-gc-count");
   const gen1 = maxByName(samples, "gen-1-gc-count");
   const gen2 = maxByName(samples, "gen-2-gc-count");

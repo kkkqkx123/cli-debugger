@@ -13,6 +13,7 @@ import path from "node:path";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runner.js";
+import type { ExternalCommandRunner } from "../runner.js";
 import type { CommandResult, PerfTarget } from "../types.js";
 import { probePprofEndpoint } from "./go-pprof.js";
 
@@ -20,6 +21,8 @@ import { probePprofEndpoint } from "./go-pprof.js";
 export interface RustToolOptions {
   timeout?: number;
   toolPaths?: Record<string, string>;
+  /** Command runner override for daemon / SSH execution */
+  runner?: ExternalCommandRunner;
 }
 
 /** A discovered criterion estimates file */
@@ -90,7 +93,7 @@ export async function runCargoFlamegraph(
   const executable = ensureExecutable("cargo", options);
   const file = options.outputFile ?? "flamegraph.svg";
   const args = ["flamegraph", "--pid", String(pid), "--output", file];
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(executable, args, {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     rawArgs: true,
@@ -121,7 +124,7 @@ export async function runCriterionBench(
   options: RustToolOptions = {},
 ): Promise<CommandResult> {
   const executable = ensureExecutable("cargo", options);
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   return runner.run(executable, ["bench", "--no-fail-fast"], {
     cwd,
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
@@ -144,7 +147,7 @@ export async function runDhat(
   const executable = ensureExecutable("valgrind", options);
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "dhat-"));
   const file = options.outputFile ?? path.join(dir, "dhat.out.json");
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(
     executable,
     ["--tool=dhat", `--dhat-out-file=${file}`, ...command],

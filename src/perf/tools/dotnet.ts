@@ -14,6 +14,7 @@ import path from "node:path";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runner.js";
+import type { ExternalCommandRunner } from "../runner.js";
 import type { PerfTarget } from "../types.js";
 
 /** API key environment variable for dotnet-monitor */
@@ -23,6 +24,8 @@ export const DOTNET_MONITOR_KEY_ENV = "DEBUGGER_PERF_DOTNET_MONITOR_KEY";
 export interface DotnetToolOptions {
   timeout?: number;
   toolPaths?: Record<string, string>;
+  /** Command runner override for daemon / SSH execution */
+  runner?: ExternalCommandRunner;
 }
 
 /** Options for dotnet-monitor HTTP calls */
@@ -202,7 +205,7 @@ export async function collectDotnetTrace(
     outputFile?: string;
     format?: "speedscope" | "nettrace";
   } = {},
-): Promise<{ file: string }> {
+): Promise<{ file: string; format: "speedscope" | "nettrace" }> {
   ensureDotnetTarget(target);
   const format = options.format ?? "speedscope";
   const file = options.outputFile ?? tempFile(`dotnet-trace.${format}`);
@@ -210,7 +213,7 @@ export async function collectDotnetTrace(
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
   });
   if (executable !== undefined) {
-    const runner = new LocalCommandRunner();
+    const runner = options.runner ?? new LocalCommandRunner();
     const result = await runner.run(
       executable,
       [
@@ -240,7 +243,7 @@ export async function collectDotnetTrace(
         ],
       );
     }
-    return { file };
+    return { file, format };
   }
   if (target.dotnetMonitorEndpoint === undefined) {
     throw new PerfError(
@@ -259,21 +262,21 @@ export async function collectDotnetTrace(
     options,
   );
   await fs.writeFile(file, body);
-  return { file };
+  return { file, format: "nettrace" };
 }
 
 /** Collect runtime counters as JSON or CSV text */
 export async function collectDotnetCounters(
   target: PerfTarget,
   options: DotnetToolOptions & { durationMs?: number; counters?: string[] } = {},
-): Promise<{ text: string; file?: string }> {
+): Promise<{ text: string; file?: string; prometheus?: boolean }> {
   ensureDotnetTarget(target);
   const executable = findExecutable("dotnet-counters", {
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
   });
   if (executable !== undefined) {
     const file = tempFile("dotnet-counters.json");
-    const runner = new LocalCommandRunner();
+    const runner = options.runner ?? new LocalCommandRunner();
     const args = [
       "collect",
       "--process-id",
@@ -318,7 +321,7 @@ export async function collectDotnetCounters(
     );
   }
   const body = await fetchMonitor(target.dotnetMonitorEndpoint, "/metrics", options);
-  return { text: body.toString("utf8") };
+  return { text: body.toString("utf8"), prometheus: true };
 }
 
 /** Collect a full process dump (pauses the target) */
@@ -329,7 +332,7 @@ export async function collectDotnetDump(
   ensureDotnetTarget(target);
   const executable = ensureExecutable("dotnet-dump", options);
   const file = options.outputFile ?? tempFile("dotnet-dump");
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(
     executable,
     ["collect", "--process-id", String(target.pid), "--output", file],
@@ -357,7 +360,7 @@ export async function collectDotnetGcDump(
   ensureDotnetTarget(target);
   const executable = ensureExecutable("dotnet-gcdump", options);
   const file = options.outputFile ?? tempFile("dotnet-gcdump");
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(
     executable,
     ["collect", "--process-id", String(target.pid), "--output", file],
@@ -389,7 +392,7 @@ export async function analyzeDotnetDump(
     args.push("-c", command);
   }
   args.push("-c", "exit");
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(executable, args, {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     rawArgs: true,

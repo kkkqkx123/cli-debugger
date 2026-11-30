@@ -5,9 +5,10 @@
  * and memory_profiler wrap the program launch and work without attach.
  */
 
-import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
+import { readArtifactText, removeArtifact } from "../artifact.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
+import type { ExternalCommandRunner } from "../runner.js";
 import { parseCachegrindFile } from "../parsers/cachegrind.js";
 import { parseRbSpyDump } from "../parsers/rbspy.js";
 import { parseSpeedscope } from "../parsers/speedscope.js";
@@ -32,6 +33,8 @@ import type {
 /** Options for RubyProfiler */
 export interface RubyProfilerOptions {
   config?: Partial<PerfConfig>;
+  /** Command runner override for daemon / SSH execution */
+  runner?: ExternalCommandRunner;
 }
 
 /** Result of a launch-wrapped instrumentation run */
@@ -99,15 +102,22 @@ export function parseMemoryProfilerReport(output: string): MemoryProfile {
 /** Ruby performance analysis facade */
 export class RubyProfiler {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: RubyProfilerOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
-  private toolOptions(): { timeout?: number; toolPaths?: Record<string, string> } {
+  private toolOptions(): {
+    timeout?: number;
+    toolPaths?: Record<string, string>;
+    runner?: ExternalCommandRunner;
+  } {
     return {
       ...(this.config.timeout === undefined ? {} : { timeout: this.config.timeout }),
       ...(this.config.toolPaths === undefined ? {} : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     };
   }
 
@@ -116,20 +126,30 @@ export class RubyProfiler {
     return checkRbSpyAttach(this.toolOptions());
   }
 
-  /** CPU profile through rbspy speedscope output */
+  /** CPU profile: rbspy attach, or stackprof when configured with a command */
   async cpu(
     target: PerfTarget,
-    options: { durationMs?: number; outputFile?: string } = {},
+    options: { durationMs?: number; outputFile?: string; command?: string[] } = {},
   ): Promise<CpuProfile> {
     ensureRubyTarget(target);
+    if (
+      this.config.rubySampler === "stackprof" &&
+      options.command !== undefined &&
+      options.command.length > 0
+    ) {
+      return this.stackprof(options.command, {
+        mode: "cpu",
+        ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
+      });
+    }
     const { file } = await runRbSpyRecord(target.pid, {
       ...this.toolOptions(),
       durationMs: options.durationMs ?? 8000,
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
     });
-    const content = await fs.readFile(file, "utf8");
+    const content = await readArtifactText(this.runner, file);
     if (options.outputFile === undefined && this.config.keepArtifacts !== true) {
-      await fs.rm(file, { force: true }).catch(() => undefined);
+      await removeArtifact(this.runner, file);
     }
     const parsed = parseSpeedscope(content);
     return {
@@ -158,6 +178,7 @@ export class RubyProfiler {
       ...(this.config.toolPaths === undefined
         ? {}
         : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     return parseMemoryProfilerReport(`${result.stdout}\n${result.stderr}`);
   }
@@ -173,7 +194,7 @@ export class RubyProfiler {
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     });
-    const content = await fs.readFile(file, "utf8");
+    const content = await readArtifactText(this.runner, file);
     return parseStackprof(content);
   }
 
@@ -187,7 +208,7 @@ export class RubyProfiler {
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     });
-    const content = await fs.readFile(file, "utf8");
+    const content = await readArtifactText(this.runner, file);
     return parseCachegrindFile(content, { timeUnit: "ms" });
   }
 
