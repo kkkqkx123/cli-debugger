@@ -6,7 +6,7 @@
 
 ✅ 核心协议层（JDWP/DLV/LLDB/py-debug/js-debug）与会话管理
 ✅ Daemon 持久会话（IPC + 事件缓冲 + await 语义）
-🚧 性能分析设计（docs/perf）
+✅ 性能分析能力域（`dap perf` + `cli-debugger/perf`，见 docs/perf）
 
 ## 项目结构
 
@@ -24,6 +24,7 @@ cli-debugger/
 │   ├── output/                    # 输出格式化
 │   ├── monitor/                   # 进程监控
 │   ├── platform/                  # 平台进程操作
+│   ├── perf/                      # 性能分析能力域（工具/解析/API/组合/报告）
 │   └── types/                     # 类型定义
 ├── docs/                          # 设计文档（plans/perf）
 ├── tests/                         # e2e 测试
@@ -183,6 +184,83 @@ const dbg3 = new Debugger({ protocol: "jdwp", port: 5005 });
 await dbg3.attachDaemonSession("session_xxx");
 await dbg3.disconnect({ keepSession: true }); // 仅断开客户端，保留 daemon 会话
 ```
+
+### 性能分析用法
+
+```bash
+# 目标解析：--pid / --port / --name / --endpoint / --jmx / --session
+# 通用能力（按 runtime 自动分发工具链）
+dap perf probe --jvm
+dap perf checkup --pid 3421 --json
+dap perf cpu --pid 3421 --duration 8000
+dap perf cpu-stat --pid 3421
+dap perf off-cpu --pid 3421
+dap perf trace --pid 7777
+dap perf memory --pid 3421
+dap perf gc --pid 3421 --interval 1000 --duration 10000
+dap perf diff --pid 3421 --interval 10000
+dap perf cpu-diff --baseline a.json --current b.json
+dap perf hang --pid 3421 --samples 3
+dap perf lock --pid 3421
+dap perf io --pid 3421
+dap perf system --pid 3421
+dap perf baseline --pid 3421 --capture full --output-file baseline.json
+# JVM 专属
+dap perf heap --pid 3421
+dap perf histo --pid 3421 --live --yes --allow-destructive
+dap perf dump --pid 3421 --file heap.hprof --yes --allow-destructive
+dap perf threads --pid 3421
+dap perf jfr --pid 3421 --duration 15000
+# 远端 JVM（仅开 JMX 端口，无 Attach / daemon / jstatd）：JFR 事件直读流
+ dap perf jfr --jmx service:jmx:rmi:///jndi/rmi://host:9999/jmxrmi --duration 15000
+# 远端 JVM（仅开 jstatd）：GC 计数器采样（JMX 不提供计数器语义，属有意为之）
+dap perf gc --jmx jstatd://host:1099/42 --interval 1000 --duration 10000
+dap perf async-cpu --pid 3421 --event wall
+dap perf jinfo --pid 3421
+dap perf nmt --pid 3421
+dap perf jattach --pid 3421 --cmd threaddump
+# Go / Python / Node / 原生专属
+dap perf go-cpu --pid 7777
+dap perf go-goroutine --pid 7777
+dap perf go-trace --pid 7777
+dap perf go-bench ./... --profiles cpu,mem
+dap perf py-dump --pid 8888
+dap perf py-record --pid 8888
+dap perf py-line -- python app.py
+# perf / valgrind / syscall 专属
+dap perf c2c --pid 1234
+dap perf gdb-stack --pid 1234
+dap perf node-cpu --pid 9999
+dap perf node-heap --pid 9999
+dap perf node-gc --log ./trace-gc.log
+dap perf node-report --pid 9999
+dap perf node-loop --pid 9999
+dap perf syscalls --pid 1234
+dap perf cachegrind -- ./app --bench
+dap perf helgrind -- ./app --test
+dap perf symbol-quality --pid 1234
+```
+
+```typescript
+import { createPerfAnalyzer } from "cli-debugger/perf";
+
+const analyzer = createPerfAnalyzer({ allowDestructive: false });
+const target = await analyzer.probe.pid(3421);
+const summary = await analyzer.heap.summary(target);
+const report = await analyzer.compose.checkup(target);
+```
+
+高风险命令（`dump`、`histo --live`）需同时滿足 `allowDestructive` 与显式 `--yes`，否则拒绝执行。退出码：0 成功、1 常规错误、2 目标不可达、3 工具不可用、4 权限不足。
+
+### 远端 JVM 可达性矩阵
+
+| 发起方 | JMX 端口可达 | 生效路径 |
+| ------ | ------------ | -------- |
+| CLI 本机 | 是 | `dap perf jfr --jmx service:jmx:...`（本方案：clone + readStream 直读流） |
+| CLI 本机 | 否，daemon 主机可达 | 不适用——daemon 同样需要 RMI 能力；在目标主机跑 `dap perf` 或用 daemon `perfRun` 走本地 jcmd |
+| 都不可达 | 否 | 开 `jstatd`（仅 GC 计数器）/ 在目标主机执行（全量），明确报错不静默 |
+
+说明：纯 RMI 明文传输口令与 JFR 数据，须经跳板机或专网，勿直连公网；生产目标建议固定 `-Dcom.sun.management.jmxremote.rmi.port=<port>` 并放行该端口；JFR 控制操作需要 JMX readwrite 角色（如 controlRole），readonly 角色会被拒绝；口令仅接受环境变量（`DEBUGGER_PERF_JMX_USER` / `DEBUGGER_PERF_JMX_PASSWORD`）与 `--jmx-user` / `--jmx-password`，永不写入配置文件、日志与报告。
 
 ### 安全说明
 

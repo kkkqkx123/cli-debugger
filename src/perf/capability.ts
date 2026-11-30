@@ -113,3 +113,75 @@ export function isPlatformSupported(
 ): boolean {
   return platforms.includes("any") || platforms.includes(platform);
 }
+
+/** Result of a perf capability probe */
+export interface PerfCapabilityCheck {
+  available: boolean;
+  reason?: string;
+  suggestions: string[];
+}
+
+/**
+ * Probe perf availability: platform, executable, paranoid level and a
+ * trial `perf stat` run. Returns guidance instead of throwing so checkup
+ * can record a degradation.
+ */
+export async function checkPerfCapability(
+  options: FindExecutableOptions = {},
+): Promise<PerfCapabilityCheck> {
+  if (process.platform !== "linux") {
+    return {
+      available: false,
+      reason: `perf is only supported on Linux (current: ${process.platform})`,
+      suggestions: [
+        "On macOS use sample; on Windows use wpr.",
+        "Run the analysis on a Linux host or through the daemon.",
+      ],
+    };
+  }
+  const executable = findExecutable("perf", options);
+  if (executable === undefined) {
+    return {
+      available: false,
+      reason: "Executable 'perf' was not found",
+      suggestions: [
+        "Install linux-tools matching the running kernel.",
+        'Set plugins.perf.toolPaths["perf"] explicitly.',
+      ],
+    };
+  }
+  const { readPerfEventParanoid } = await import("./tools/proc.js");
+  const paranoid = await readPerfEventParanoid();
+  if (paranoid !== undefined && paranoid > 1) {
+    return {
+      available: false,
+      reason: `kernel.perf_event_paranoid is ${paranoid}, unprivileged sampling is restricted`,
+      suggestions: [
+        "Run with CAP_PERFMON or as root.",
+        "Ask an administrator to set kernel.perf_event_paranoid to -1 or 1.",
+      ],
+    };
+  }
+  const { LocalCommandRunner } = await import("./runner.js");
+  try {
+    const result = await new LocalCommandRunner().run(
+      executable,
+      ["stat", "-e", "cycles", "sleep", "0.1"],
+      { timeout: 15000 },
+    );
+    if (result.exitCode !== 0) {
+      return {
+        available: false,
+        reason: "perf trial run failed",
+        suggestions: ["Check CAP_PERFMON and kernel.perf_event_paranoid."],
+      };
+    }
+  } catch {
+    return {
+      available: false,
+      reason: "perf trial run failed",
+      suggestions: ["Check CAP_PERFMON and kernel.perf_event_paranoid."],
+    };
+  }
+  return { available: true, suggestions: [] };
+}

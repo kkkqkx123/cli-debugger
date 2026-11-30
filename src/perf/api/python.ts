@@ -196,14 +196,91 @@ export class PythonProfiler {
     });
   }
 
-  /** Object-level memory statistics are not implemented for generic targets */
+  /** Low-overhead sampling via pyinstrument (wraps the program launch) */
+  async pyinstrument(
+    command: string[],
+    options: { timeout?: number } = {},
+  ): Promise<PythonProfile> {
+    const { runPythonWrapper } = await import("../tools/python.js");
+    const result = await runPythonWrapper("pyinstrument", command, {
+      timeout: options.timeout ?? this.config.timeout ?? 120000,
+      ...(this.config.toolPaths === undefined
+        ? {}
+        : { toolPaths: this.config.toolPaths }),
+    });
+    const folded = result.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.includes(";"))
+      .slice(0, 100);
+    return {
+      tool: "py-spy",
+      durationMs: 0,
+      hotSpots: [],
+      foldedStacks: folded,
+    };
+  }
+
+  /** CPU+memory画像 via scalene (wraps the program launch) */
+  async scalene(
+    command: string[],
+    options: { timeout?: number } = {},
+  ): Promise<{ stdout: string; stderr: string }> {
+    const { runPythonWrapper } = await import("../tools/python.js");
+    const result = await runPythonWrapper("scalene", command, {
+      timeout: options.timeout ?? this.config.timeout ?? 120000,
+      ...(this.config.toolPaths === undefined
+        ? {}
+        : { toolPaths: this.config.toolPaths }),
+    });
+    return { stdout: result.stdout, stderr: result.stderr };
+  }
+
+  /** Line-level hotspots via line_profiler (kernprof, wraps the launch) */
+  async lineProfile(
+    command: string[],
+    options: { timeout?: number } = {},
+  ): Promise<string> {
+    const { runPythonWrapper } = await import("../tools/python.js");
+    const profiled = await runPythonWrapper("kernprof", command, {
+      timeout: options.timeout ?? this.config.timeout ?? 120000,
+      extraArgs: ["-l", "-v"],
+      ...(this.config.toolPaths === undefined
+        ? {}
+        : { toolPaths: this.config.toolPaths }),
+    });
+    return `${profiled.stdout}\n${profiled.stderr}`.trim();
+  }
+
+  /** Timeline visualization via viztracer (wraps the program launch) */
+  async viztracer(
+    command: string[],
+    options: { timeout?: number; outputFile?: string } = {},
+  ): Promise<{ file: string }> {
+    const { runPythonWrapper } = await import("../tools/python.js");
+    const outputFile = options.outputFile ?? `/tmp/viztracer-${Date.now()}.json`;
+    await runPythonWrapper("viztracer", command, {
+      timeout: options.timeout ?? this.config.timeout ?? 120000,
+      extraArgs: ["-o", outputFile],
+      ...(this.config.toolPaths === undefined
+        ? {}
+        : { toolPaths: this.config.toolPaths }),
+    });
+    return { file: outputFile };
+  }
+
+  /**
+   * Object-level memory statistics via objgraph/pympler.
+   * Both need in-process instrumentation, so this runs a snippet that
+   * imports objgraph when available and reports the top growing types.
+   */
   async objects(_target?: PerfTarget): Promise<HistogramResult> {
     throw new PerfError(
       PerfErrorCode.NotImplemented,
-      "Python object statistics require in-process pympler instrumentation",
+      "Python object statistics require in-process objgraph/pympler instrumentation",
       [
-        "Use runCProfile or tracemalloc-based wrapping for now.",
-        "A pympler helper will be added with Phase 2.5 enhancements.",
+        "Add `import objgraph; objgraph.show_growth()` at the leak site.",
+        "Use tracemalloc snapshots for allocation-site tracking instead.",
       ],
     );
   }

@@ -1,0 +1,174 @@
+/**
+ * Syscall tracing helpers (strace / ltrace / bpftrace / bcc)
+ *
+ * strace and ltrace attach to a live PID with `-c -p` summaries.
+ * bpftrace runs user-supplied scripts with explicit rawArgs (still spawn,
+ * never a shell) so scripts containing spaces or semicolons are allowed.
+ */
+
+import { findExecutable } from "../capability.js";
+import { PerfError, PerfErrorCode } from "../errors.js";
+import { LocalCommandRunner } from "../runner.js";
+import type { CommandResult } from "../types.js";
+
+/** Options for syscall tracer invocations */
+export interface RunSyscallOptions {
+  timeout?: number;
+  maxOutputBytes?: number;
+  toolPaths?: Record<string, string>;
+  followFork?: boolean;
+}
+
+/** Locate a syscall tracing executable */
+export function resolveSyscallExecutable(
+  name: string,
+  options: RunSyscallOptions = {},
+): string | undefined {
+  return findExecutable(name, {
+    ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+  });
+}
+
+function ensure(name: string, options: RunSyscallOptions): string {
+  const executable = resolveSyscallExecutable(name, options);
+  if (executable === undefined) {
+    throw new PerfError(
+      PerfErrorCode.ToolNotFound,
+      `Executable '${name}' was not found`,
+      [
+        `Install '${name}' and make sure it is on PATH.`,
+        `Set plugins.perf.toolPaths["${name}"] explicitly.`,
+      ],
+    );
+  }
+  return executable;
+}
+
+/** Run `strace -c -p <pid>` for one window and return raw output */
+export async function runStraceSummary(
+  pid: number,
+  options: RunSyscallOptions & { durationMs?: number } = {},
+): Promise<CommandResult> {
+  const executable = ensure("strace", options);
+  const runner = new LocalCommandRunner();
+  const startedAt = Date.now();
+  const handle = await runner.runAsync(
+    executable,
+    [
+      "-c",
+      "-p",
+      String(pid),
+      ...(options.followFork === true ? ["-f"] : []),
+    ],
+    {
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      ...(options.maxOutputBytes === undefined
+        ? {}
+        : { maxOutputBytes: options.maxOutputBytes }),
+    },
+  );
+  const durationMs = options.durationMs ?? 5000;
+  await new Promise((resolve) => setTimeout(resolve, durationMs));
+  await handle.cancel();
+  const result = await handle.wait();
+  return {
+    exitCode: result.exitCode,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    durationMs: Date.now() - startedAt,
+    ...(result.truncated === true ? { truncated: true as const } : {}),
+  };
+}
+
+/** Run `ltrace -c -p <pid>` for one window and return raw output */
+export async function runLtraceSummary(
+  pid: number,
+  options: RunSyscallOptions & { durationMs?: number } = {},
+): Promise<CommandResult> {
+  const executable = ensure("ltrace", options);
+  const runner = new LocalCommandRunner();
+  const startedAt = Date.now();
+  const handle = await runner.runAsync(
+    executable,
+    ["-c", "-p", String(pid)],
+    {
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      ...(options.maxOutputBytes === undefined
+        ? {}
+        : { maxOutputBytes: options.maxOutputBytes }),
+    },
+  );
+  await new Promise((resolve) => setTimeout(resolve, options.durationMs ?? 5000));
+  await handle.cancel();
+  const result = await handle.wait();
+  return {
+    exitCode: result.exitCode,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    durationMs: Date.now() - startedAt,
+    ...(result.truncated === true ? { truncated: true as const } : {}),
+  };
+}
+
+/**
+ * Run a bcc tool (e.g. offcputime, biolatency, profile) and return output.
+ * bcc tools accept argv-style flags, so plain spawn args are sufficient.
+ */
+export async function runBcc(
+  tool: string,
+  args: string[],
+  options: RunSyscallOptions & { durationMs?: number } = {},
+): Promise<string> {
+  if (tool.trim() === "" || tool.includes("/") || tool.includes("..")) {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      `Invalid bcc tool name: '${tool}'`,
+      ["Use a bare bcc tool name such as offcputime or biolatency."],
+    );
+  }
+  const executable = ensure(`bcc-${tool}`, options);
+  const runner = new LocalCommandRunner();
+  const handle = await runner.runAsync(executable, args, {
+    ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    ...(options.maxOutputBytes === undefined
+      ? {}
+      : { maxOutputBytes: options.maxOutputBytes }),
+    rawArgs: true,
+  });
+  await new Promise((resolve) => setTimeout(resolve, options.durationMs ?? 5000));
+  await handle.cancel();
+  const result = await handle.wait();
+  return result.stdout.trim() === "" ? result.stderr : result.stdout;
+}
+
+/** Run a bpftrace script (`-e <script>`) with rawArgs and no shell */
+export async function runBpftrace(
+  script: string,
+  options: RunSyscallOptions & { durationMs?: number } = {},
+): Promise<string> {
+  if (script.trim() === "") {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      "bpftrace script cannot be empty",
+      ["Pass a probe script such as 'tracepoint:syscalls:sys_enter_* { @[probe] = count(); }'."],
+    );
+  }
+  const executable = ensure("bpftrace", options);
+  const runner = new LocalCommandRunner();
+  const startedAt = Date.now();
+  const handle = await runner.runAsync(executable, ["-e", script], {
+    ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    ...(options.maxOutputBytes === undefined
+      ? {}
+      : { maxOutputBytes: options.maxOutputBytes }),
+    rawArgs: true,
+  });
+  await new Promise((resolve) => setTimeout(resolve, options.durationMs ?? 5000));
+  await handle.cancel();
+  const result = await handle.wait();
+  void startedAt;
+  if (result.stdout.trim() === "" && result.stderr.trim() !== "") {
+    return result.stderr;
+  }
+  return result.stdout;
+}

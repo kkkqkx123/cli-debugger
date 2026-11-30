@@ -1,0 +1,246 @@
+/**
+ * perf toolchain helpers (Linux only)
+ *
+ * Wraps `perf stat / record / report / top` plus off-CPU, c2c and lock
+ * subcommands. Every entry point checks platform, paranoid level and
+ * tool presence before spawning so callers can degrade gracefully.
+ */
+
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { findExecutable } from "../capability.js";
+import { PerfError, PerfErrorCode } from "../errors.js";
+import { LocalCommandRunner } from "../runner.js";
+import { readPerfEventParanoid } from "./proc.js";
+import type { CommandResult } from "../types.js";
+
+/** Options for perf invocations */
+export interface RunPerfOptions {
+  timeout?: number;
+  maxOutputBytes?: number;
+  toolPaths?: Record<string, string>;
+  outputDir?: string;
+}
+
+/** Locate the perf executable */
+export function resolvePerfExecutable(options: RunPerfOptions = {}): string | undefined {
+  return findExecutable("perf", {
+    ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+  });
+}
+
+/** Check perf availability including kernel paranoid level */
+export async function checkPerfAvailable(
+  options: RunPerfOptions = {},
+): Promise<{ available: boolean; reason?: string; suggestions: string[] }> {
+  if (process.platform !== "linux") {
+    return {
+      available: false,
+      reason: `perf is only supported on Linux (current: ${process.platform})`,
+      suggestions: [
+        "On macOS use sample or spindown; on Windows use wpr.",
+        "Run the analysis on a Linux host or through the daemon.",
+      ],
+    };
+  }
+  if (resolvePerfExecutable(options) === undefined) {
+    return {
+      available: false,
+      reason: "Executable 'perf' was not found",
+      suggestions: [
+        "Install linux-tools / linux-perf matching the running kernel.",
+        'Set plugins.perf.toolPaths["perf"] explicitly.',
+      ],
+    };
+  }
+  const paranoid = await readPerfEventParanoid();
+  if (paranoid !== undefined && paranoid > 1) {
+    return {
+      available: false,
+      reason: `kernel.perf_event_paranoid is ${paranoid}, unprivileged sampling is restricted`,
+      suggestions: [
+        "Run with CAP_PERFMON or as root.",
+        "Ask an administrator to set kernel.perf_event_paranoid to -1 or 1.",
+        "Use async-profiler wall mode or language-level profilers instead.",
+      ],
+    };
+  }
+  return { available: true, suggestions: [] };
+}
+
+/** Ensure perf can run, otherwise throw a guided PerfError */
+export async function ensurePerfAvailable(options: RunPerfOptions = {}): Promise<string> {
+  const executable = resolvePerfExecutable(options);
+  if (process.platform !== "linux" || executable === undefined) {
+    const check = await checkPerfAvailable(options);
+    throw new PerfError(
+      PerfErrorCode.ToolNotFound,
+      check.reason ?? "perf is unavailable",
+      check.suggestions,
+    );
+  }
+  const paranoid = await readPerfEventParanoid();
+  if (paranoid !== undefined && paranoid > 1) {
+    throw new PerfError(
+      PerfErrorCode.PermissionDenied,
+      `perf is restricted by kernel.perf_event_paranoid=${paranoid}`,
+      [
+        "Run with CAP_PERFMON or as root.",
+        "Ask an administrator to lower kernel.perf_event_paranoid.",
+      ],
+    );
+  }
+  return executable;
+}
+
+async function runRaw(
+  executable: string,
+  args: string[],
+  options: RunPerfOptions,
+): Promise<CommandResult> {
+  const runner = new LocalCommandRunner();
+  try {
+    return await runner.run(executable, args, {
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      ...(options.maxOutputBytes === undefined
+        ? {}
+        : { maxOutputBytes: options.maxOutputBytes }),
+    });
+  } catch (error) {
+    if (error instanceof PerfError) {
+      throw error;
+    }
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `Failed to run perf: ${(error as Error).message}`,
+      ["Verify perf permissions and kernel support."],
+      { cause: error },
+    );
+  }
+}
+
+/** Run `perf stat -p <pid>` for one measurement window */
+export async function runPerfStat(
+  pid: number,
+  options: RunPerfOptions & { durationMs?: number; events?: string[] } = {},
+): Promise<CommandResult> {
+  const executable = await ensurePerfAvailable(options);
+  const durationSecs = Math.max(1, Math.round((options.durationMs ?? 5000) / 1000));
+  const args = ["stat", "-p", String(pid), "sleep", String(durationSecs)];
+  if (options.events !== undefined && options.events.length > 0) {
+    args.splice(1, 0, "-e", options.events.join(","));
+  }
+  const result = await runRaw(executable, args, options);
+  if (result.exitCode !== 0) {
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `perf stat failed for PID ${pid}: ${result.stderr.trim().split("\n").slice(0, 3).join(" ")}`,
+      ["Check CAP_PERFMON and kernel.perf_event_paranoid."],
+    );
+  }
+  return result;
+}
+
+/** Run `perf record -p <pid>` and return the perf.data path */
+export async function runPerfRecord(
+  pid: number,
+  options: RunPerfOptions & {
+    durationMs?: number;
+    frequency?: number;
+    callGraph?: boolean;
+    outputDir?: string;
+    extraArgs?: string[];
+  } = {},
+): Promise<{ dataFile: string; durationMs: number }> {
+  const executable = await ensurePerfAvailable(options);
+  const durationSecs = Math.max(1, Math.round((options.durationMs ?? 5000) / 1000));
+  const outputDir = options.outputDir ?? os.tmpdir();
+  await fs.mkdir(outputDir, { recursive: true });
+  const dataFile = path.join(outputDir, `perf-${pid}-${Date.now()}.data`);
+  const args = [
+    "record",
+    "-p",
+    String(pid),
+    "-F",
+    String(options.frequency ?? 99),
+    ...(options.callGraph === false ? [] : ["-g"]),
+    "-o",
+    dataFile,
+    "--",
+    "sleep",
+    String(durationSecs),
+  ];
+  if (options.extraArgs !== undefined) {
+    args.push(...options.extraArgs);
+  }
+  const result = await runRaw(executable, args, options);
+  if (result.exitCode !== 0) {
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `perf record failed for PID ${pid}: ${result.stderr.trim().split("\n").slice(0, 3).join(" ")}`,
+      ["Check CAP_PERFMON and that the target is still running."],
+    );
+  }
+  return { dataFile, durationMs: durationSecs * 1000 };
+}
+
+/** Run `perf report --stdio` (or --stdio --folded) on a perf.data file */
+export async function runPerfReport(
+  dataFile: string,
+  options: RunPerfOptions & { folded?: boolean } = {},
+): Promise<CommandResult> {
+  const executable = await ensurePerfAvailable(options);
+  const args =
+    options.folded === true
+      ? ["report", "-i", dataFile, "--stdio", "--folded"]
+      : ["report", "-i", dataFile, "--stdio"];
+  const result = await runRaw(executable, args, { ...options, rawArgs: true } as RunPerfOptions);
+  if (result.exitCode !== 0) {
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `perf report failed: ${result.stderr.trim().split("\n").slice(0, 3).join(" ")}`,
+      ["Verify the perf.data file is readable and complete."],
+    );
+  }
+  return result;
+}
+
+/** Run `perf lock record/record` style lock tracing (best effort) */
+export async function runPerfLock(
+  pid: number,
+  options: RunPerfOptions & { durationMs?: number } = {},
+): Promise<CommandResult> {
+  const executable = await ensurePerfAvailable(options);
+  const durationSecs = Math.max(1, Math.round((options.durationMs ?? 5000) / 1000));
+  return runRaw(
+    executable,
+    ["lock", "record", "-p", String(pid), "sleep", String(durationSecs)],
+    options,
+  );
+}
+
+/** Run `perf c2c record -p <pid>` for false-sharing analysis (best effort) */
+export async function runPerfC2c(
+  pid: number,
+  options: RunPerfOptions & { durationMs?: number } = {},
+): Promise<{ dataFile: string; durationMs: number }> {
+  const executable = await ensurePerfAvailable(options);
+  const durationSecs = Math.max(1, Math.round((options.durationMs ?? 5000) / 1000));
+  const outputDir = options.outputDir ?? os.tmpdir();
+  await fs.mkdir(outputDir, { recursive: true });
+  const dataFile = path.join(outputDir, `c2c-${pid}-${Date.now()}.data`);
+  const result = await runRaw(
+    executable,
+    ["c2c", "record", "-p", String(pid), "-o", dataFile, "--", "sleep", String(durationSecs)],
+    options,
+  );
+  if (result.exitCode !== 0) {
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `perf c2c failed for PID ${pid}: ${result.stderr.trim().split("\n").slice(0, 3).join(" ")}`,
+      ["c2c needs supported hardware counters; try perf lock or helgrind instead."],
+    );
+  }
+  return { dataFile, durationMs: durationSecs * 1000 };
+}

@@ -159,8 +159,124 @@ export async function runJdkTool(
   return result;
 }
 
+/** Options for remote jstatd queries (no local Attach needed) */
+export interface RunJstatRemoteOptions {
+  timeout?: number;
+  maxOutputBytes?: number;
+  jdkHome?: string;
+  toolPaths?: Record<string, string>;
+}
+
+/**
+ * Run `jstat -gc -t <vmid>@<host>[:<port>]` against a jstatd registry.
+ * The query travels over RMI, so the target JVM may live on another host
+ * or inside a container without shared /tmp or PID namespace access.
+ */
+export async function runJstatRemote(
+  vmid: number,
+  host: string,
+  options: RunJstatRemoteOptions & { port?: number; args?: string[] } = {},
+): Promise<CommandResult> {
+  if (!Number.isInteger(vmid) || vmid < 0) {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      `Invalid remote VM id: ${String(vmid)}`,
+      ["Use the numeric VM id reported by jps on the target host."],
+    );
+  }
+  if (host.trim() === "") {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      "jstatd host cannot be empty",
+      ["Pass the jstatd registry host explicitly."],
+    );
+  }
+  const executable = findExecutable("jstat", {
+    ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    ...(options.jdkHome === undefined ? {} : { jdkHome: options.jdkHome }),
+  });
+  if (executable === undefined) {
+    throw new PerfError(
+      PerfErrorCode.ToolNotFound,
+      "Executable 'jstat' was not found",
+      ["Install a JDK and make sure jstat is on PATH.", "Set plugins.perf.toolPaths[\"jstat\"] explicitly."],
+    );
+  }
+  const target = `${vmid}@${host}${options.port === undefined ? "" : `:${options.port}`}`;
+  const runner = new LocalCommandRunner();
+  try {
+    return await runner.run(executable, ["-gc", "-t", target, ...(options.args ?? [])], {
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      ...(options.maxOutputBytes === undefined
+        ? {}
+        : { maxOutputBytes: options.maxOutputBytes }),
+    });
+  } catch (error) {
+    if (error instanceof PerfError) {
+      throw error;
+    }
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `Failed to query jstatd at ${host}: ${(error as Error).message}`,
+      ["Verify jstatd runs on the target host and the RMI port is reachable."],
+      { cause: error },
+    );
+  }
+}
+
 /** Parse `java -version` stderr into a version string */
 export function parseJavaVersion(output: string): string | undefined {
   const match = /version "([^"]+)"/.exec(output);
   return match?.[1];
+}
+
+/** Options for jattach invocations (container-friendly Attach) */
+export interface RunJattachOptions {
+  timeout?: number;
+  maxOutputBytes?: number;
+  toolPaths?: Record<string, string>;
+}
+
+/**
+ * Run `jattach <pid> <cmd> [args...]` for container/PID-namespace targets
+ * where the JDK Attach listener is unreachable from this mount namespace.
+ */
+export async function runJattach(
+  pid: number,
+  command: string,
+  args: string[] = [],
+  options: RunJattachOptions = {},
+): Promise<CommandResult> {
+  const executable = findExecutable("jattach", {
+    ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+  });
+  if (executable === undefined) {
+    throw new PerfError(
+      PerfErrorCode.ToolNotFound,
+      "Executable 'jattach' was not found",
+      [
+        "Build jattach (apangin/jattach) and make sure it is on PATH.",
+        'Set plugins.perf.toolPaths["jattach"] explicitly.',
+        "Without jattach, share /tmp and the PID namespace with the target container.",
+      ],
+    );
+  }
+  const runner = new LocalCommandRunner();
+  const result = await runner.run(executable, [String(pid), command, ...args], {
+    ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    ...(options.maxOutputBytes === undefined
+      ? {}
+      : { maxOutputBytes: options.maxOutputBytes }),
+  });
+  if (result.exitCode !== 0) {
+    throw new PerfError(
+      PerfErrorCode.AttachFailed,
+      `jattach failed for PID ${pid}: ${result.stderr.trim().split("\n").slice(0, 3).join(" ")}`,
+      [
+        "Verify SYS_PTRACE capability and shared /tmp with the target container.",
+        "Check that the PID belongs to a JVM process.",
+      ],
+    );
+  }
+  return result;
 }

@@ -76,6 +76,60 @@ export function resolvePythonInterpreter(
   return "python3";
 }
 
+/**
+ * Run a Python sampling/visualization wrapper tool.
+ *
+ * pyinstrument / scalene / line_profiler (kernprof) / viztracer all work
+ * by wrapping the program launch, so they share one spawn path with
+ * per-tool output flags. Execution still avoids a shell via spawn.
+ */
+export async function runPythonWrapper(
+  tool: "pyinstrument" | "scalene" | "kernprof" | "viztracer",
+  command: string[],
+  options: { timeout?: number; maxOutputBytes?: number; toolPaths?: Record<string, string>; extraArgs?: string[] } = {},
+): Promise<{ exitCode: number; stdout: string; stderr: string; durationMs: number }> {
+  if (command.length === 0) {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      `${tool} requires a command to wrap`,
+      ["Pass the Python script and its arguments explicitly."],
+    );
+  }
+  const executable = findExecutable(tool, {
+    ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+  });
+  if (executable === undefined) {
+    throw new PerfError(
+      PerfErrorCode.ToolNotFound,
+      `Executable '${tool}' was not found`,
+      [
+        `Install '${tool}' (pip install ${tool === "kernprof" ? "line_profiler" : tool}) and make sure it is on PATH.`,
+        `Set plugins.perf.toolPaths["${tool}"] explicitly.`,
+      ],
+    );
+  }
+  const runner = new LocalCommandRunner();
+  try {
+    return await runner.run(executable, [...(options.extraArgs ?? []), ...command], {
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      ...(options.maxOutputBytes === undefined
+        ? {}
+        : { maxOutputBytes: options.maxOutputBytes }),
+      rawArgs: true,
+    });
+  } catch (error) {
+    if (error instanceof PerfError) {
+      throw error;
+    }
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `Failed to run ${tool}: ${(error as Error).message}`,
+      ["Verify the wrapped script runs standalone first."],
+      { cause: error },
+    );
+  }
+}
+
 /** Check ptrace permissions for py-spy attach */
 export async function checkPySpyAttach(): Promise<{
   available: boolean;

@@ -42,6 +42,7 @@ import {
   writeResult,
   writeTable,
 } from "./formatter.js";
+import { registerPerfCommands } from "./perf.js";
 
 // ─── Global State ────────────────────────────────────────────────────────────
 
@@ -1499,6 +1500,15 @@ program
       writeError(`Output flush failed: ${err instanceof Error ? err.message : String(err)}`, outputMode);
     }
   });
+
+// ─── perf - Performance analysis ────────────────────────────────────────────
+
+registerPerfCommands(program, {
+  sessionManager,
+  getOutputMode: () => outputMode,
+  isDaemonMode: () => daemonMode,
+  getDaemonClient: () => daemonClient,
+});
 
 // ─── Parse ──────────────────────────────────────────────────────────────────
 

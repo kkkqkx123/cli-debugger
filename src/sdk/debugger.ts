@@ -43,6 +43,7 @@ import { createAssert } from "./assert/index.js";
 import type { AssertModule } from "./assert/index.js";
 import { createFormat } from "./format/index.js";
 import type { FormatModule } from "./format/index.js";
+import { createPerfAnalyzer, supportsPerf } from "../perf/index.js";
 import { ConfigBuilder } from "./config/builder.js";
 import {
   DaemonClient,
@@ -119,6 +120,7 @@ export class Debugger {
   private _query: QueryModule | null = null;
   private _assert: AssertModule | null = null;
   private _format: FormatModule | null = null;
+  private _perf: import("../perf/index.js").PerfAnalyzer | null = null;
   private _config: DebugConfig;
   private _daemon: DaemonClient | null = null;
   private _capabilities: SessionCapabilities | undefined;
@@ -755,6 +757,32 @@ export class Debugger {
       this._format = createFormat();
     }
     return this._format;
+  }
+
+  /**
+   * Access the performance analysis module (same lazy pattern as query).
+   * The analyzer resolves its target from the current debug session hint.
+   *
+   * @example
+   * ```ts
+   * const summary = await dbg.perf.heap.summary(await dbg.perf.probe.currentTarget() as PerfTarget);
+   * ```
+   */
+  get perf(): import("../perf/index.js").PerfAnalyzer {
+    if (!this._perf) {
+      const sessionId = this.manager.getCurrentSessionId() ?? undefined;
+      this._perf = createPerfAnalyzer({
+        ...(sessionId === undefined ? {} : { sessionId }),
+        resolveTargetHint: async () => {
+          const client = this.manager.getCurrentClient();
+          if (!client || !supportsPerf(client)) {
+            return null;
+          }
+          return client.resolvePerfTargetHint?.() ?? null;
+        },
+      });
+    }
+    return this._perf;
   }
 
   // ─── Session Management ───

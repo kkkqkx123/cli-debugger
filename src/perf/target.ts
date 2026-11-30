@@ -339,8 +339,34 @@ export class TargetResolver {
     return targets;
   }
 
-  /** Resolve an HTTP / CDP endpoint (local or remote) */
+  /** Resolve an HTTP / CDP / SSH / jstatd endpoint (local or remote) */
   async byEndpoint(endpoint: string, extras: ResolveExtras = {}): Promise<PerfTarget> {
+    const trimmed = endpoint.trim();
+    // Non-URL remote schemes never resolve through local port lookup.
+    if (trimmed.startsWith("ssh://")) {
+      return this.remoteTarget({
+        endpoint: trimmed,
+        runtime: extras.runtime ?? "unknown",
+        sessionId: extras.sessionId,
+        kind: "ssh",
+      });
+    }
+    if (trimmed.startsWith("jstatd://") || /^\d+@[^:/]+(?::\d+)?$/.test(trimmed)) {
+      return this.remoteTarget({
+        endpoint: trimmed,
+        runtime: extras.runtime ?? "jvm",
+        sessionId: extras.sessionId,
+        kind: "jmx",
+      });
+    }
+    if (trimmed.startsWith("service:jmx:")) {
+      return this.remoteTarget({
+        endpoint: trimmed,
+        runtime: extras.runtime ?? "jvm",
+        sessionId: extras.sessionId,
+        kind: "jmx",
+      });
+    }
     let url: URL;
     try {
       url = new URL(endpoint);
@@ -412,7 +438,7 @@ export class TargetResolver {
     host?: string;
     runtime: PerfRuntime;
     sessionId?: string;
-    kind?: "cdp" | "jmx" | "pprof";
+    kind?: "cdp" | "jmx" | "pprof" | "ssh";
   }): Promise<PerfTarget> {
     const kind = options.kind ?? this.endpointKindSafe(options.endpoint);
     return {
@@ -425,7 +451,9 @@ export class TargetResolver {
         ? { cdpEndpoint: options.endpoint }
         : kind === "jmx"
           ? { jmxEndpoint: options.endpoint }
-          : { pprofEndpoint: options.endpoint }),
+          : kind === "ssh"
+            ? { sshEndpoint: options.endpoint }
+            : { pprofEndpoint: options.endpoint }),
     };
   }
 
@@ -436,11 +464,19 @@ export class TargetResolver {
     return url.pathname.includes("/pprof") ? "pprof" : "pprof";
   }
 
-  private endpointKindSafe(endpoint: string): "cdp" | "jmx" | "pprof" {
+  private endpointKindSafe(endpoint: string): "cdp" | "jmx" | "pprof" | "ssh" {
     if (endpoint.startsWith("ws://") || endpoint.startsWith("wss://")) {
       return "cdp";
     }
-    if (endpoint.startsWith("service:jmx:") || endpoint.includes("jmx")) {
+    if (endpoint.startsWith("ssh://")) {
+      return "ssh";
+    }
+    if (
+      endpoint.startsWith("service:jmx:") ||
+      endpoint.includes("jmx") ||
+      endpoint.startsWith("jstatd://") ||
+      /^\d+@[^:/]+(?::\d+)?$/.test(endpoint.trim())
+    ) {
       return "jmx";
     }
     return "pprof";

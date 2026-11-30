@@ -1,18 +1,70 @@
 /**
  * PerfAnalyzer facade
+ *
+ * Aggregates every atomic profiler plus the compose namespace. Language
+ * selection is by PerfTarget.runtime; compose.* dispatches automatically.
  */
 
 import type { PerfConfig } from "../../types/config.js";
 import { mergePerfConfig, resolvePerfConfig } from "../presets.js";
 import { TargetResolver } from "../target.js";
 import type { PerfTargetHint } from "../types.js";
+import { baselineCompare } from "../compose/baseline.js";
+import type { BaselineComposeOptions } from "../compose/baseline.js";
+import { performanceCheckup } from "../compose/checkup.js";
+import type { CheckupOptions } from "../compose/checkup.js";
+import { cpuDiff } from "../compose/cpu-diff.js";
+import type { CpuDiffOptions } from "../compose/cpu-diff.js";
+import { cpuProfile } from "../compose/cpu-profile.js";
+import type { CpuProfileComposeOptions } from "../compose/cpu-profile.js";
+import { gcAnalysis } from "../compose/gc-analysis.js";
+import type { GcAnalysisComposeOptions } from "../compose/gc-analysis.js";
+import { hangAnalysis } from "../compose/hang.js";
+import type { HangAnalysisComposeOptions } from "../compose/hang.js";
+import { heapDiffAnalysis } from "../compose/heap-diff.js";
+import type { HeapDiffOptions } from "../compose/heap-diff.js";
+import { ioProfile } from "../compose/io.js";
+import type { IoProfileComposeOptions } from "../compose/io.js";
+import { jfrAnalysis } from "../compose/jfr-analysis.js";
+import type { JfrAnalysisComposeOptions } from "../compose/jfr-analysis.js";
+import { lockAnalysis } from "../compose/lock.js";
+import type { LockAnalysisComposeOptions } from "../compose/lock.js";
+import { memoryProfile } from "../compose/memory-profile.js";
+import type { MemoryProfileComposeOptions } from "../compose/memory-profile.js";
+import { traceAnalysis } from "../compose/trace-analysis.js";
+import type { TraceAnalysisComposeOptions } from "../compose/trace-analysis.js";
+import type {
+  BaselineResult,
+  CheckupReport,
+  CpuDiffResult,
+  CpuProfile,
+  CpuProfileResult,
+  GcAnalysisResult,
+  HangAnalysisResult,
+  HeapDiffResult,
+  IoProfileResult,
+  JfrAnalysisResult,
+  LockAnalysisResult,
+  MemoryProfileResult,
+  PerfTarget,
+  TraceAnalysisResult,
+} from "../types.js";
+import { CpuProfiler } from "./cpu.js";
 import { GcMonitor } from "./gc.js";
 import { GoProfiler } from "./go.js";
+import { GoTraceProfiler } from "./go-trace.js";
 import { HeapAnalyzer } from "./heap.js";
+import { JvmProfiler } from "./jvm.js";
+import { MemoryAnalyzer } from "./memory.js";
+import { NativeProfiler } from "./native.js";
+import { NodeDiagnostics } from "./node-report.js";
 import { NodeProfiler } from "./node.js";
 import { PerfProber } from "./prober.js";
 import { PythonProfiler } from "./python.js";
+import { SyscallTracer } from "./syscall.js";
+import { SystemProbe } from "./system.js";
 import { ThreadDumper } from "./threads.js";
+import { PerfReporter } from "../report.js";
 
 /** Options for createPerfAnalyzer */
 export interface PerfAnalyzerOptions {
@@ -28,12 +80,35 @@ export interface PerfAnalyzerOptions {
 export class PerfAnalyzer {
   config: PerfConfig;
   probe: PerfProber;
-  heap: HeapAnalyzer;
-  threads: ThreadDumper;
-  gc: GcMonitor;
-  go: GoProfiler;
-  python: PythonProfiler;
-  node: NodeProfiler;
+  cpu!: CpuProfiler;
+  heap!: HeapAnalyzer;
+  threads!: ThreadDumper;
+  gc!: GcMonitor;
+  jvm!: JvmProfiler;
+  go!: GoProfiler;
+  goTrace!: GoTraceProfiler;
+  python!: PythonProfiler;
+  node!: NodeProfiler;
+  nodeDiagnostics!: NodeDiagnostics;
+  memory!: MemoryAnalyzer;
+  native!: NativeProfiler;
+  syscall!: SyscallTracer;
+  system!: SystemProbe;
+  report!: PerfReporter;
+  readonly compose: {
+    checkup: (target: PerfTarget, options?: CheckupOptions) => Promise<CheckupReport>;
+    cpuProfile: (target: PerfTarget, options?: CpuProfileComposeOptions) => Promise<CpuProfileResult>;
+    cpuDiff: (baseline: CpuProfile, current: CpuProfile, options?: CpuDiffOptions) => Promise<CpuDiffResult>;
+    heapDiff: (target: PerfTarget, options?: HeapDiffOptions) => Promise<HeapDiffResult>;
+    memoryProfile: (target: PerfTarget, options?: MemoryProfileComposeOptions) => Promise<MemoryProfileResult>;
+    gcAnalysis: (target: PerfTarget, options?: GcAnalysisComposeOptions) => Promise<GcAnalysisResult>;
+    jfrAnalysis: (target: PerfTarget, options?: JfrAnalysisComposeOptions) => Promise<JfrAnalysisResult>;
+    traceAnalysis: (target: PerfTarget, options?: TraceAnalysisComposeOptions) => Promise<TraceAnalysisResult>;
+    lock: (target: PerfTarget, options?: LockAnalysisComposeOptions) => Promise<LockAnalysisResult>;
+    ioProfile: (target: PerfTarget, options?: IoProfileComposeOptions) => Promise<IoProfileResult>;
+    hang: (target: PerfTarget, options?: HangAnalysisComposeOptions) => Promise<HangAnalysisResult>;
+    baseline: (target: PerfTarget, options?: BaselineComposeOptions) => Promise<BaselineResult>;
+  };
   private readonly resolveTargetHint:
     (() => Promise<PerfTargetHint | null>) | undefined;
   private readonly sessionId: string | undefined;
@@ -60,12 +135,55 @@ export class PerfAnalyzer {
         ? {}
         : { sessionId: options.sessionId }),
     });
+    this.rebuildAtomics();
+    this.compose = this.buildCompose();
+  }
+
+  private rebuildAtomics(): void {
+    this.cpu = new CpuProfiler({ config: this.config });
     this.heap = new HeapAnalyzer({ config: this.config });
     this.threads = new ThreadDumper({ config: this.config });
     this.gc = new GcMonitor({ config: this.config });
+    this.jvm = new JvmProfiler({ config: this.config });
     this.go = new GoProfiler({ config: this.config });
+    this.goTrace = new GoTraceProfiler({ config: this.config });
     this.python = new PythonProfiler({ config: this.config });
     this.node = new NodeProfiler({ config: this.config });
+    this.nodeDiagnostics = new NodeDiagnostics({ config: this.config });
+    this.memory = new MemoryAnalyzer({ config: this.config });
+    this.native = new NativeProfiler({ config: this.config });
+    this.syscall = new SyscallTracer({ config: this.config });
+    this.system = new SystemProbe({ config: this.config });
+    this.report = new PerfReporter({ config: this.config });
+  }
+
+  private buildCompose(): PerfAnalyzer["compose"] {
+    return {
+      checkup: (target, options) =>
+        performanceCheckup(target, options ?? {}, { config: this.config }),
+      cpuProfile: (target, options) =>
+        cpuProfile(target, options ?? {}, { config: this.config }),
+      cpuDiff: (baseline, current, options) =>
+        Promise.resolve(cpuDiff(baseline, current, options ?? {})),
+      heapDiff: (target, options) =>
+        heapDiffAnalysis(target, options ?? {}, { config: this.config }),
+      memoryProfile: (target, options) =>
+        memoryProfile(target, options ?? {}, { config: this.config }),
+      gcAnalysis: (target, options) =>
+        gcAnalysis(target, options ?? {}, { config: this.config }),
+      jfrAnalysis: (target, options) =>
+        jfrAnalysis(target, options ?? {}, { config: this.config }),
+      traceAnalysis: (target, options) =>
+        traceAnalysis(target, options ?? {}, { config: this.config }),
+      lock: (target, options) =>
+        lockAnalysis(target, options ?? {}, { config: this.config }),
+      ioProfile: (target, options) =>
+        ioProfile(target, options ?? {}, { config: this.config }),
+      hang: (target, options) =>
+        hangAnalysis(target, options ?? {}, { config: this.config }),
+      baseline: (target, options) =>
+        baselineCompare(target, options ?? {}, { config: this.config }),
+    };
   }
 
   /** Update configuration; rebuilds the internal resolver */
@@ -85,12 +203,8 @@ export class PerfAnalyzer {
         ...(this.sessionId === undefined ? {} : { sessionId: this.sessionId }),
       });
     }
-    this.heap = new HeapAnalyzer({ config: this.config });
-    this.threads = new ThreadDumper({ config: this.config });
-    this.gc = new GcMonitor({ config: this.config });
-    this.go = new GoProfiler({ config: this.config });
-    this.python = new PythonProfiler({ config: this.config });
-    this.node = new NodeProfiler({ config: this.config });
+    this.rebuildAtomics();
+    (this as { compose: PerfAnalyzer["compose"] }).compose = this.buildCompose();
     return this;
   }
 }

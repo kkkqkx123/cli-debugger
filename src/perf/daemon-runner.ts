@@ -5,7 +5,6 @@
  * process namespace or on another machine are analysed in place.
  */
 
-import { PerfError, PerfErrorCode } from "./errors.js";
 import type {
   AsyncCommandHandle,
   CommandRunOptions,
@@ -51,14 +50,48 @@ export class DaemonCommandRunner implements ExternalCommandRunner {
   }
 
   async runAsync(
-    _executable: string,
-    _args: string[],
-    _options: CommandRunOptions = {},
+    executable: string,
+    args: string[],
+    options: CommandRunOptions = {},
   ): Promise<AsyncCommandHandle> {
-    throw new PerfError(
-      PerfErrorCode.NotImplemented,
-      "DaemonCommandRunner does not support long-running commands yet",
-      ["Use a local target for continuous sampling, or wait for Phase 2."],
-    );
+    let cancelled = false;
+    const pending = this.run(executable, args, options);
+    return {
+      cancel: async (): Promise<void> => {
+        cancelled = true;
+      },
+      wait: async (): Promise<CommandResult> => {
+        const result = await pending;
+        if (cancelled) {
+          return { ...result, exitCode: 130 };
+        }
+        return result;
+      },
+    };
   }
+
+  /** Resolve a target on the daemon host */
+  async resolveTarget(
+    params: Record<string, unknown> = {},
+  ): Promise<unknown> {
+    return this.client.request("perfResolveTarget", params);
+  }
+
+  /** Pull a remote artifact (hprof / jfr / pprof / perf.data) by path */
+  async pullArtifact(remotePath: string, maxBytes = 32 * 1024 * 1024): Promise<{ path: string; bytes: number; base64: string }> {
+    const result = (await this.client.request("perfArtifact", {
+      path: remotePath,
+      maxBytes,
+    })) as { path: string; bytes: number; base64: string };
+    return result;
+  }
+}
+
+/** Check whether a value looks like a daemon IPC client */
+export function isPerfIpcClient(value: unknown): value is PerfIpcClient {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as PerfIpcClient).request === "function"
+  );
 }

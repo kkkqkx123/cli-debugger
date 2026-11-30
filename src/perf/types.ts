@@ -61,6 +61,8 @@ export interface PerfTarget {
   cdpEndpoint?: string;
   /** JMX / JFR streaming endpoint */
   jmxEndpoint?: string;
+  /** SSH endpoint (ssh://user@host[:port]) for remote tool execution */
+  sshEndpoint?: string;
   /** Python interpreter path */
   pythonPath?: string;
   source: PerfTargetSource;
@@ -357,4 +359,235 @@ export interface GcEvent {
   pauseMs: number;
   heapBeforeMb: number;
   heapAfterMb: number;
+}
+
+/** perf stat event counters for one measurement window */
+export interface PerfEventCounters {
+  durationMs: number;
+  events: Array<{ name: string; value: number; unit?: string }>;
+  taskClockMs?: number;
+  contextSwitches?: number;
+  cpuMigrations?: number;
+  pageFaults?: number;
+}
+
+/** Native heap profile shared by massif / heaptrack / gperftools */
+export interface MemoryProfile {
+  tool: "massif" | "heaptrack" | "gperftools" | "tracemalloc";
+  peakBytes: number;
+  topAllocs: Array<{ location: string; sizeBytes: number; count: number }>;
+  timeline: Array<{ t: number; heapBytes: number; heapExtraBytes?: number }>;
+}
+
+/** Function-level call profile shared by callgrind / gprof */
+export interface CallProfile {
+  tool: "callgrind" | "gprof" | "gperftools";
+  functions: Array<{ function: string; inclusiveMs: number; selfMs: number; calls: number }>;
+}
+
+/** strace / ltrace / bpftrace summary */
+export interface SyscallSummary {
+  tool: "strace" | "ltrace" | "bpftrace";
+  durationMs: number;
+  calls: Array<{ syscall: string; count: number; errors: number; totalMs: number }>;
+  totalCalls: number;
+}
+
+/** Off-CPU / wall-clock profile (async-profiler wall, perf off-cpu, fgprof) */
+export interface OffCpuProfile {
+  tool: "perf" | "async-profiler" | "fgprof" | "bcc";
+  durationMs: number;
+  totalOffCpuMs: number;
+  hotSpots: Array<{ symbol: string; offCpuMs: number; percentage: number; waitReason?: string }>;
+  foldedStacks: string[];
+}
+
+/** Lock contention / data-race profile */
+export interface LockProfile {
+  tool: "jstack" | "async-profiler" | "perf-lock" | "helgrind" | "drd";
+  durationMs: number;
+  contentions: Array<{ lock: string; owner?: string; waiters: number; totalWaitMs: number }>;
+  deadlocks: string[][];
+  races?: Array<{ location: string; kind: string }>;
+}
+
+/** Process IO profile from /proc/<pid>/io plus syscall aggregation */
+export interface IoProfile {
+  durationMs: number;
+  readBytes: number;
+  writeBytes: number;
+  syscallBreakdown: Array<{ name: string; count: number; totalMs: number }>;
+  topFiles?: Array<{ path: string; readBytes: number; writeBytes: number }>;
+}
+
+/** JFR recording summary from jfr print --json */
+export interface JfrSummary {
+  file: string;
+  durationMs: number;
+  gc: { count: number; totalPauseMs: number; maxPauseMs: number };
+  compilation: { totalMs: number; hotMethods: Array<{ method: string; compileMs: number }> };
+  threads: { maxThreadCount: number; blockedEvents: number };
+  exceptions: Array<{ type: string; count: number }>;
+  locks?: LockProfile;
+}
+
+/** Go runtime/trace summary */
+export interface TraceSummary {
+  file: string;
+  durationMs: number;
+  goroutines: { max: number; created: number };
+  scheduler: { runnableAvg: number; latencyP99Ms: number };
+  gc: { count: number; totalPauseMs: number };
+  blocking: Array<{ reason: string; totalMs: number }>;
+}
+
+/** Symbol quality for sampled profiles */
+export interface SymbolQuality {
+  totalSamples: number;
+  unknownSamples: number;
+  unknownRatio: number;
+  hasDebugInfo: boolean;
+}
+
+/** Node diagnostic report summary */
+export interface NodeReportSummary {
+  file: string;
+  trigger: string;
+  nodeVersion: string;
+  heapUsedBytes: number;
+  heapTotalBytes: number;
+  eventLoopLagMs?: number;
+}
+
+/** A single checkup finding produced by the rule engine */
+export interface Finding {
+  severity: "info" | "warning" | "critical";
+  code: string;
+  message: string;
+  detail?: string;
+}
+
+/** A capability skipped during checkup with reason and fix */
+export interface Degradation {
+  capability: string;
+  reason: string;
+  suggestion?: string;
+}
+
+/** Structured performancecheckup report (runtime-dispatched sections) */
+export interface CheckupReport {
+  target: PerfTarget;
+  generatedAt: Date;
+  sections: {
+    process: ProcessBaseline;
+    system?: SystemSnapshot;
+    memory?: MemoryProfile | HistogramResult | GoProfile | NodeCpuProfile;
+    threads?: ThreadDump | GoroutineDump | PyStackTrace[];
+    gc?: GcStats | GcAnalysisResult;
+    cpu?: CpuProfile;
+    offCpu?: OffCpuProfile;
+    jfr?: JfrSummary;
+    lock?: LockProfile;
+    io?: IoProfile;
+  };
+  findings: Finding[];
+  degradations: Degradation[];
+  ruleOverrides?: Record<string, { threshold?: number; severity?: Finding["severity"] }>[];
+}
+
+/** Result of cpuProfile composition */
+export interface CpuProfileResult {
+  profile: CpuProfile;
+  hotSpots: Array<{ symbol: string; percentage: number }>;
+  foldedFile?: string;
+  reportFile?: string;
+}
+
+/** Result of cpuDiff composition */
+export interface CpuDiffResult {
+  added: Array<{ symbol: string; currentPercent: number }>;
+  removed: Array<{ symbol: string; baselinePercent: number }>;
+  changed: Array<{ symbol: string; deltaPercent: number }>;
+  findings: Finding[];
+}
+
+/** Result of heapDiffAnalysis composition */
+export interface HeapDiffResult {
+  runtime: PerfRuntime;
+  baseline: HistogramResult;
+  current: HistogramResult;
+  growth: Array<{ className: string; instancesDelta: number; bytesDelta: number; growthRate: number }>;
+  findings: Finding[];
+}
+
+/** Result of memoryProfile composition */
+export interface MemoryProfileResult {
+  runtime: PerfRuntime;
+  tool: "jmap" | "pprof" | "tracemalloc" | "cdp-heap" | "massif" | "heaptrack";
+  currentBytes: number;
+  peakBytes: number;
+  topAllocs: Array<{ location: string; bytes: number; count: number }>;
+  timeline: Array<{ t: number; bytes: number }>;
+  findings: Finding[];
+}
+
+/** Result of gcAnalysis composition */
+export interface GcAnalysisResult {
+  runtime: PerfRuntime;
+  totalGcCount: number;
+  totalPauseMs: number;
+  avgPauseMs: number;
+  maxPauseMs: number;
+  pausePercent: number;
+  findings: Finding[];
+}
+
+/** Result of jfrAnalysis composition */
+export interface JfrAnalysisResult {
+  summary: JfrSummary;
+  findings: Finding[];
+}
+
+/** Result of traceAnalysis composition */
+export interface TraceAnalysisResult {
+  summary: TraceSummary;
+  findings: Finding[];
+}
+
+/** Result of lockAnalysis composition */
+export interface LockAnalysisResult {
+  runtime: PerfRuntime;
+  profile: LockProfile;
+  findings: Finding[];
+}
+
+/** Result of ioProfile composition */
+export interface IoProfileResult {
+  profile: IoProfile;
+  system?: SystemSnapshot;
+  findings: Finding[];
+}
+
+/** Result of hangAnalysis composition */
+export interface HangAnalysisResult {
+  runtime: PerfRuntime;
+  dumps: ThreadDump[];
+  verdict: { kind: "deadlock" | "blocked" | "spinning" | "waiting" | "unknown"; confidence: number };
+  blockedThreads: ThreadEntry[];
+  spinningThreads: ThreadEntry[];
+  findings: Finding[];
+}
+
+/** Result of baselineCompare composition */
+export interface BaselineResult {
+  capturedAt: Date;
+  current: CheckupReport["sections"];
+  baseline?: CheckupReport["sections"];
+  diff?: {
+    cpu?: CpuDiffResult;
+    memory?: HeapDiffResult;
+    gc?: { pauseDeltaMs: number; countDelta: number };
+    system?: { rssDeltaBytes: number; cpuDeltaPercent: number };
+  };
+  findings: Finding[];
 }

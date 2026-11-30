@@ -391,6 +391,57 @@ export class DaemonServer {
     return { id: sid, client };
   }
 
+  /**
+   * Read a profiling artifact for perfArtifact requests.
+   * Only known artifact extensions are served, bounded by maxBytes.
+   */
+  private async readPerfArtifact(
+    remotePath: string,
+    maxBytes: number,
+  ): Promise<{ path: string; bytes: number; base64: string }> {
+    if (remotePath.trim() === "") {
+      throw new CommandError("invalid_input", "Artifact path cannot be empty");
+    }
+    const { default: fs } = await import("node:fs/promises");
+    const { default: path } = await import("node:path");
+    const resolved = path.resolve(remotePath);
+    const ext = path.extname(resolved).toLowerCase();
+    const allowedExts = [".hprof", ".jfr", ".pprof", ".data", ".collapsed", ".folded", ".json", ".trace", ".heapsnapshot", ".cpuprofile"];
+    const basename = path.basename(resolved).toLowerCase();
+    const known =
+      allowedExts.includes(ext) ||
+      basename.includes("perf.data") ||
+      basename.includes("massif") ||
+      basename.includes("callgrind") ||
+      basename.includes("cachegrind") ||
+      basename.includes("heaptrack");
+    if (!known) {
+      throw new CommandError(
+        "forbidden",
+        `Artifact type is not served: ${remotePath}`,
+      );
+    }
+    let stat;
+    try {
+      stat = await fs.stat(resolved);
+    } catch {
+      throw new CommandError("not_found", `Artifact not found: ${remotePath}`);
+    }
+    if (stat.size > maxBytes) {
+      throw new CommandError(
+        "too_large",
+        `Artifact is ${stat.size} bytes, above the ${maxBytes} byte limit`,
+      );
+    }
+    const content = await fs.readFile(resolved);
+    const slice = content.subarray(0, maxBytes);
+    return {
+      path: resolved,
+      bytes: slice.byteLength,
+      base64: Buffer.from(slice).toString("base64"),
+    };
+  }
+
   private getEventCursor(sessionId: string, conn?: IpcConnection): number {
     if (!conn) return this.eventCursors.get(sessionId) ?? 0;
     return this.connectionEventCursors.get(conn)?.get(sessionId) ?? 0;
@@ -797,6 +848,15 @@ export class DaemonServer {
             : {}),
         };
         return serializeValue(await tool.run(request));
+      }
+
+      case DaemonCommands.perfArtifact: {
+        const remotePath = String(params["path"] ?? "");
+        const maxBytes =
+          typeof params["maxBytes"] === "number"
+            ? params["maxBytes"]
+            : 32 * 1024 * 1024;
+        return serializeValue(await this.readPerfArtifact(remotePath, maxBytes));
       }
 
       case DaemonCommands.shutdown: {

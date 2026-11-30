@@ -22,6 +22,9 @@ export const PerfErrorCode = {
   AlreadyRegistered: "perf.already_registered",
   InvalidInput: "perf.invalid_input",
   NotImplemented: "perf.not_implemented",
+  JmxUnreachable: "perf.jmx_unreachable",
+  JmxAuthFailed: "perf.jmx_auth_failed",
+  JmxUnsupported: "perf.jmx_unsupported",
 } as const;
 
 /** Union of all perf error codes */

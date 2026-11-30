@@ -166,6 +166,19 @@ graph LR
 
 **验收**：远程 JVM 在无本机 Attach 的情况下可产出 JFR 报告；远程 Go/Node 可完成一次 checkup；大产物可拉取并按策略清理。
 
+### 6.6 Phase 3.5 实施状态（已落地）
+
+| 路线图任务 | 落点 |
+|------|------|
+| `remote.ts`：JMX / `jstatd` / JFR streaming | `remote.ts`（`parseJstatdEndpoint` / `probeJstatd` / `isJstatdEndpoint` + JMX 解析/探活）；`tools/jdk.ts#runJstatRemote`（`jstat -gc vmid@host` 走 RMI，无需本机 Attach）；`api/gc.ts#sampleRemote`；`compose/gc-analysis.ts` + `checkup` 的 jstatd 分支；`api/jvm.ts#jfrStream` 轮询实现（start→周期 dump→parse→onSample，cancel 停止） |
+| daemon artifact 拉取与清理 | `DaemonCommands.perfArtifact` + 服务端白名单/大小限制 + `DaemonCommandRunner.pullArtifact`；`keepArtifacts` / `maxOutputBytes` 清理策略 |
+| SSH transport | `src/perf/ssh-runner.ts`（`parseSshEndpoint` / `quoteShellArg` / `buildSshCommand` + `SshCommandRunner implements ExternalCommandRunner` + `probeSshHost`）；`PerfTarget.sshEndpoint`；CLI `dap perf exec --ssh` |
+| Pyroscope / Alloy / Parca 持续上报 | `src/perf/continuous.ts`（`pushFoldedStacks` 通用 HTTP 推送，`pushPyroscope` / `pushPprofFile` 按 `POST /ingest?name=&format=` 构造，兼容 Alloy `pyroscope.receive_http`；Parca 侧复用 folded 文本推送） |
+| 可视化 | `src/perf/visualize.ts`（`foldedToSpeedscope` + `saveSpeedscope`、`renderFlamegraphSvg` inferno→flamegraph.pl 降级链、`openPprofHttp`、`openPath`）；CLI `dap perf flame` / `dap perf speedscope`；`PerfReporter.saveFolded` |
+| 测试 | e2e `remote.test.ts`（真 `jstatd` RMI 采样、jstatd URL `gcAnalysis`、JFR 流、endpoint 分类、cgroup）；unit `ssh` / `continuous`（本地 HTTP stub）/ `visualize` / `remote-endpoints` |
+
+说明：纯 JMX RMI 客户端（`service:jmx:` 直读 JFR 流）未实现——需在客户端内实现 JRMI 协议，超出本阶段范围；远程 JMX 目标会返回明确指引（改用 `jstatd://` 或经 daemon 在目标主机执行）。SSH 传输为独立通道，不依赖 daemon。
+
 ## 7. 测试策略
 
 ### 7.1 单元测试（`src/perf/__tests__/`）
