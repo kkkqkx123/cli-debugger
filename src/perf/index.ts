@@ -65,6 +65,7 @@ export * from "./parsers/speedscope.js";
 export * from "./parsers/criterion.js";
 export * from "./parsers/dhat.js";
 export * from "./parsers/dotnet-counters.js";
+export * from "./parsers/dotnet-monitor-metrics.js";
 export * from "./parsers/sos-histo.js";
 export * from "./parsers/sos-threads.js";
 export * from "./parsers/rbspy.js";

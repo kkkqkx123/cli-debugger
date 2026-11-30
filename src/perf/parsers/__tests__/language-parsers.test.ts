@@ -1,5 +1,5 @@
 /**
- * Unit tests for P1 parsers (Rust / .NET / Ruby / PHP and shared speedscope)
+ * Unit tests for language parsers (Rust / .NET / Ruby / PHP and shared speedscope)
  */
 
 import { describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import { parseCachegrindFile } from "../cachegrind.js";
 import { parseCriterionBenchmarks, parseCriterionEstimate } from "../criterion.js";
 import { parseDhat } from "../dhat.js";
 import { dotnetCountersToGc, parseDotnetCounters } from "../dotnet-counters.js";
+import { parseDotnetMonitorMetrics } from "../dotnet-monitor-metrics.js";
 import { parsePhpSpyFolded } from "../phpspy.js";
 import { parseRbSpyDump } from "../rbspy.js";
 import { parseSosHistogram } from "../sos-histo.js";
@@ -17,7 +18,7 @@ import { parseSpx } from "../spx.js";
 import { parseStackprof } from "../stackprof.js";
 import { parseXhprof } from "../xhprof.js";
 
-describe("P1 parsers", () => {
+describe("language parsers", () => {
   it("converts speedscope samples into folded stacks and hotspots", () => {
     const parsed = parseSpeedscope({
       shared: { frames: [{ name: "main" }, { name: "work" }] },
@@ -79,8 +80,41 @@ describe("P1 parsers", () => {
     expect(gc.findings.some((finding) => finding.code === "GC_FREQUENT")).toBe(true);
   });
 
-  it("parses SOS dumpheap -stat output", () => {
-    const histogram = parseSosHistogram(
+  it("parses dotnet-counters JSON documents with display names", () => {
+    const text = JSON.stringify({
+      TargetProcess: "dotnet",
+      Events: [
+        { name: "Gen 0 GC Count (Count / 1 sec)", value: 4 },
+        { name: "Gen 2 GC Count (Count / 1 sec)", value: 1 },
+        { name: "% Time in GC since last GC (%)", value: 12.5 },
+        { name: "Time paused by GC (ms / 1 sec)", value: 8 },
+      ],
+    });
+    const summary = parseDotnetCounters(text, 4000);
+    expect(summary.totalGcCount).toBe(5);
+    expect(summary.pausePercent).toBe(12.5);
+    expect(summary.totalPauseMs).toBe(8);
+  });
+
+  it("parses dotnet-monitor Prometheus GC metrics", () => {
+    const text = [
+      "# HELP dotnet_gc_collections_total Number of GCs",
+      'dotnet_gc_collections_total{generation="0"} 5',
+      'dotnet_gc_collections_total{generation="2"} 1',
+      "dotnet_gc_time_in_gc_percentage 12.5",
+      "dotnet_gc_pause_time_seconds_total 0.25",
+    ].join("\n");
+    const summary = parseDotnetMonitorMetrics(text, 10_000);
+    expect(summary.totalGcCount).toBe(6);
+    expect(summary.pausePercent).toBe(12.5);
+    expect(summary.totalPauseMs).toBe(250);
+  });
+
+  it("rejects non-Prometheus dotnet-monitor output", () => {
+    expect(() => parseDotnetMonitorMetrics("not metrics", 1000)).toThrow(PerfError);
+  });
+
+  it("parses SOS dumpheap -stat output", () => {    const histogram = parseSosHistogram(
       [
         "              MT    Count    TotalSize Class Name",
         "00007f0000000001      10         1024 System.String",

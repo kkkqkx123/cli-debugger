@@ -52,8 +52,12 @@ describe("remote endpoints", () => {
     expect(ssh.sshEndpoint).toBe("ssh://ops@db1:2222");
     const jstatd = remoteTargetFromEndpoint("jstatd://db1:11999/42", "jvm");
     expect(jstatd.jmxEndpoint).toBe("jstatd://db1:11999/42");
+    const monitor = remoteTargetFromEndpoint("dotnet-monitor://db1", "dotnet");
+    expect(monitor.runtime).toBe("dotnet");
+    expect(monitor.dotnetMonitorEndpoint).toBe("http://db1:52323");
     expect(describeRemoteTarget(ssh).channel).toBe("ssh");
     expect(describeRemoteTarget(jstatd).channel).toBe("jmx");
+    expect(describeRemoteTarget(monitor).channel).toBe("dotnet-monitor");
     expect(describeRemoteTarget({ pid: 1, runtime: "jvm", source: "pid" }).channel).toBe(
       "daemon",
     );
@@ -75,5 +79,8 @@ describe("remote endpoints", () => {
     const remote = await resolver.byEndpoint("http://192.0.2.10:6060/debug/pprof/");
     expect(remote.remote).toBe(true);
     expect(remote.pprofEndpoint).toBe("http://192.0.2.10:6060/debug/pprof/");
+    const monitor = await resolver.byEndpoint("dotnet-monitor://db1");
+    expect(monitor.runtime).toBe("dotnet");
+    expect(monitor.dotnetMonitorEndpoint).toBe("http://db1:52323");
   });
 });

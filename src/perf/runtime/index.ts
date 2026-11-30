@@ -1,7 +1,7 @@
 /**
  * Built-in runtime provider registration
  *
- * Importing this module registers the P1 language providers, mirroring
+ * Importing this module registers the language providers, mirroring
  * the tool registry side effect. Compose functions import the registry
  * directly so providers are available even when compose is used alone.
  */

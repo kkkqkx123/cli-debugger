@@ -55,7 +55,9 @@ export async function checkPerfAvailable(
     };
   }
   const paranoid = await readPerfEventParanoid();
-  if (paranoid !== undefined && paranoid > 1) {
+  const privileged =
+    typeof process.geteuid === "function" && process.geteuid() === 0;
+  if (paranoid !== undefined && paranoid > 1 && !privileged) {
     return {
       available: false,
       reason: `kernel.perf_event_paranoid is ${paranoid}, unprivileged sampling is restricted`,
@@ -81,7 +83,9 @@ export async function ensurePerfAvailable(options: RunPerfOptions = {}): Promise
     );
   }
   const paranoid = await readPerfEventParanoid();
-  if (paranoid !== undefined && paranoid > 1) {
+  const privileged =
+    typeof process.geteuid === "function" && process.geteuid() === 0;
+  if (paranoid !== undefined && paranoid > 1 && !privileged) {
     throw new PerfError(
       PerfErrorCode.PermissionDenied,
       `perf is restricted by kernel.perf_event_paranoid=${paranoid}`,

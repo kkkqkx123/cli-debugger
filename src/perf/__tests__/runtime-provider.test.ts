@@ -1,5 +1,5 @@
 /**
- * Unit tests for the P1 runtime provider registry and target resolution
+ * Unit tests for the runtime provider registry and target resolution
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -84,7 +84,7 @@ describe("runtime provider registry", () => {
   });
 });
 
-describe("P1 target resolution", () => {
+describe("target resolution for language runtimes", () => {
   it("detects dotnet, ruby and php from process metadata", async () => {
     const dotnet = await new TargetResolver({
       proc: procFor("dotnet", ["/usr/bin/dotnet", "app.dll"]),

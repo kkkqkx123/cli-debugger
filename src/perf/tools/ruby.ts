@@ -6,9 +6,13 @@
  * the program launch and need no attach privileges.
  */
 
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runner.js";
+import type { ExternalCommandRunner } from "../runner.js";
 import type { PerfTarget } from "../types.js";
 import { checkPtraceAttach } from "./ptrace.js";
 
@@ -16,6 +20,8 @@ import { checkPtraceAttach } from "./ptrace.js";
 export interface RubyToolOptions {
   timeout?: number;
   toolPaths?: Record<string, string>;
+  /** Command runner override for daemon / SSH execution */
+  runner?: ExternalCommandRunner;
 }
 
 /** Fail when the target is not a Ruby process */
@@ -117,14 +123,23 @@ export async function runRbSpyDump(
   options: RubyToolOptions = {},
 ): Promise<{ stdout: string }> {
   const executable = requireExecutable("rbspy", options);
-  const runner = new LocalCommandRunner();
-  const result = await runner.run(
+  const runner = options.runner ?? new LocalCommandRunner();
+  let result = await runner.run(
     executable,
-    ["dump", "--pid", String(pid)],
+    ["snapshot", "--pid", String(pid)],
     {
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     },
   );
+  // rbspy < 0.30 used "dump"; newer releases renamed it to "snapshot".
+  if (
+    result.exitCode !== 0 &&
+    /unrecognized subcommand|unknown command|Usage: rbspy/i.test(result.stderr)
+  ) {
+    result = await runner.run(executable, ["dump", "--pid", String(pid)], {
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    });
+  }
   if (result.exitCode !== 0) {
     const detail = result.stderr.trim().split("\n").slice(0, 5).join("\n");
     const permission = /permission|ptrace|denied|operation not permitted/i.test(
@@ -143,7 +158,7 @@ export async function runRbSpyRecord(
   const executable = requireExecutable("rbspy", options);
   const durationSecs = Math.max(1, Math.round((options.durationMs ?? 8000) / 1000));
   const file = options.outputFile ?? `/tmp/rbspy-${pid}-${Date.now()}.speedscope.json`;
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(
     executable,
     [
@@ -173,6 +188,10 @@ export async function runRbSpyRecord(
   return { file };
 }
 
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'"'"'`)}'`;
+}
+
 /** Run a command under stackprof */
 export async function runStackProf(
   command: string[],
@@ -191,10 +210,11 @@ export async function runStackProf(
   const executable = requireExecutable("stackprof", options);
   const mode = options.mode ?? "cpu";
   const file = options.outputFile ?? `/tmp/stackprof-${Date.now()}.json`;
-  const runner = new LocalCommandRunner();
+  const dump = `${file}.dump`;
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(
     executable,
-    [`--${mode}`, "--out", file, "--", ...command],
+    ["run", `--mode=${mode}`, `--out=${dump}`, "--", ...command],
     {
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
       rawArgs: true,
@@ -207,6 +227,38 @@ export async function runStackProf(
       `stackprof failed${detail === "" ? "" : `: ${detail}`}`,
       ["Verify the wrapped script runs standalone first."],
     );
+  }
+  // stackprof run writes a marshaled dump; render it as JSON for the parser.
+  if (options.runner !== undefined) {
+    const rendered = await runner.run(
+      "sh",
+      ["-c", `${shellQuote(executable)} ${shellQuote(dump)} --json > ${shellQuote(file)}`],
+      {
+        ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      },
+    );
+    if (rendered.exitCode !== 0) {
+      const detail = rendered.stderr.trim().split("\n").slice(0, 5).join("\n");
+      throw new PerfError(
+        PerfErrorCode.CommandFailed,
+        `stackprof JSON conversion failed${detail === "" ? "" : `: ${detail}`}`,
+        ["Verify the stackprof dump file is readable."],
+      );
+    }
+  } else {
+    const rendered = await runner.run(executable, [dump, "--json"], {
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    });
+    if (rendered.exitCode !== 0) {
+      const detail = rendered.stderr.trim().split("\n").slice(0, 5).join("\n");
+      throw new PerfError(
+        PerfErrorCode.CommandFailed,
+        `stackprof JSON conversion failed${detail === "" ? "" : `: ${detail}`}`,
+        ["Verify the stackprof dump file is readable."],
+      );
+    }
+    await fs.writeFile(file, rendered.stdout, "utf8");
+    await fs.rm(dump, { force: true }).catch(() => undefined);
   }
   return { file };
 }
@@ -227,12 +279,17 @@ export async function runRubyProf(
     );
   }
   const executable = requireExecutable("ruby-prof", options);
-  const file = options.outputFile ?? `/tmp/ruby-prof-${Date.now()}.callgrind`;
-  const printer = options.printer ?? "callgrind";
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
+  const dir =
+    options.runner === undefined
+      ? await fs.mkdtemp(path.join(os.tmpdir(), "ruby-prof-"))
+      : `/tmp/ruby-prof-${Date.now()}`;
+  if (options.runner !== undefined) {
+    await runner.run("sh", ["-c", `mkdir -p ${shellQuote(dir)}`]);
+  }
   const result = await runner.run(
     executable,
-    [`--printer=${printer}`, `--file=${file}`, ...command],
+    ["--printer=call_tree", `--file=${dir}`, ...command],
     {
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
       rawArgs: true,
@@ -246,7 +303,34 @@ export async function runRubyProf(
       ["Verify the wrapped script runs standalone first."],
     );
   }
-  return { file };
+  let names: string[];
+  if (options.runner === undefined) {
+    names = await fs.readdir(dir);
+  } else {
+    const listing = await runner.run("sh", ["-c", `ls -1 ${shellQuote(dir)}`]);
+    names = listing.stdout.split("\n").map((entry) => entry.trim()).filter((entry) => entry !== "");
+  }
+  const artifact = names.filter((name) => name.startsWith("callgrind.out")).sort()[0];
+  if (artifact === undefined) {
+    throw new PerfError(
+      PerfErrorCode.OutputParseError,
+      "ruby-prof produced no callgrind output",
+      ["Check the ruby-prof version supports the call_tree printer."],
+    );
+  }
+  const source = path.posix.join(dir, artifact);
+  if (options.outputFile === undefined) {
+    return { file: source };
+  }
+  if (options.runner === undefined) {
+    await fs.copyFile(source, options.outputFile);
+  } else {
+    await runner.run("sh", [
+      "-c",
+      `cp ${shellQuote(source)} ${shellQuote(options.outputFile)}`,
+    ]);
+  }
+  return { file: options.outputFile };
 }
 
 /** Run a command under memory_profiler */
@@ -261,9 +345,21 @@ export async function runMemoryProfiler(
       ["Pass the Ruby script and its arguments explicitly."],
     );
   }
-  const executable = requireExecutable("memory_profiler", options);
-  const runner = new LocalCommandRunner();
-  const result = await runner.run(executable, command, {
+  const executable =
+    resolveExecutable("memory_profiler", options) ??
+    resolveExecutable("ruby-memory-profiler", options);
+  if (executable === undefined) {
+    throw new PerfError(
+      PerfErrorCode.ToolNotFound,
+      "Executable 'memory_profiler' was not found",
+      [
+        "Install it with 'gem install memory_profiler'.",
+        'Set plugins.perf.toolPaths["memory_profiler"] explicitly.',
+      ],
+    );
+  }
+  const runner = options.runner ?? new LocalCommandRunner();
+  const result = await runner.run(executable, ["run", "--", ...command], {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     rawArgs: true,
   });

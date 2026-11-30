@@ -6,6 +6,7 @@
  */
 
 import { spawn } from "node:child_process";
+import fs from "node:fs/promises";
 import type { ChildProcess } from "node:child_process";
 import process from "node:process";
 import { PerfError, PerfErrorCode } from "./errors.js";
@@ -44,6 +45,10 @@ export interface ExternalCommandRunner {
     args: string[],
     options?: CommandRunOptions,
   ): Promise<AsyncCommandHandle>;
+  /** Read a file produced by a remote tool */
+  readFile?(path: string): Promise<Buffer>;
+  /** Remove a file produced by a remote tool */
+  removeFile?(path: string): Promise<void>;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -257,5 +262,13 @@ export class LocalCommandRunner implements ExternalCommandRunner {
       cancel: processHandle.cancel,
       wait: () => processHandle.result,
     };
+  }
+
+  async readFile(filePath: string): Promise<Buffer> {
+    return fs.readFile(filePath);
+  }
+
+  async removeFile(filePath: string): Promise<void> {
+    await fs.rm(filePath, { force: true });
   }
 }

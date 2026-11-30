@@ -15,12 +15,22 @@ export interface SpeedscopeFrame {
   line?: number;
 }
 
-/** One sampled profile */
+/** One event in an evented speedscope profile */
+export interface SpeedscopeEvent {
+  type?: string;
+  frame?: number;
+  at?: number;
+}
+
+/** One sampled or evented profile */
 export interface SpeedscopeProfile {
   type?: string;
   samples?: number[][];
   weights?: number[];
+  events?: SpeedscopeEvent[];
+  startValue?: number;
   endValue?: number;
+  unit?: string;
 }
 
 /** speedscope document subset used by the parser */
@@ -84,26 +94,54 @@ export function parseSpeedscope(input: string | SpeedscopeFile): ParsedSpeedscop
   const selfWeights = new Map<string, number>();
   let sampleCount = 0;
   let totalWeight = 0;
+  let durationMs = 0;
+
+  const record = (stack: number[], weight: number): void => {
+    if (stack.length === 0 || weight <= 0) {
+      return;
+    }
+    sampleCount += 1;
+    totalWeight += weight;
+    const names = stack.map((frameIndex, position) =>
+      frameName(frames[frameIndex], position),
+    );
+    const line = `${names.join(";")} ${weight}`;
+    folded.set(line, (folded.get(line) ?? 0) + weight);
+    const leaf = names[names.length - 1] ?? "unknown";
+    selfWeights.set(leaf, (selfWeights.get(leaf) ?? 0) + weight);
+  };
 
   for (const profile of profiles) {
     const samples = profile.samples ?? [];
     const weights = profile.weights ?? [];
     for (let index = 0; index < samples.length; index += 1) {
-      const stack = samples[index] ?? [];
-      if (stack.length === 0) {
-        continue;
-      }
-      const weight = weights[index] ?? 1;
-      sampleCount += 1;
-      totalWeight += weight;
-      const names = stack.map((frameIndex, position) =>
-        frameName(frames[frameIndex], position),
-      );
-      const line = `${names.join(";")} ${weight}`;
-      folded.set(line, (folded.get(line) ?? 0) + weight);
-      const leaf = names[names.length - 1] ?? "unknown";
-      selfWeights.set(leaf, (selfWeights.get(leaf) ?? 0) + weight);
+      record(samples[index] ?? [], weights[index] ?? 1);
     }
+    const events = profile.events ?? [];
+    if (events.length > 0) {
+      const stack: number[] = [];
+      let previous = profile.startValue ?? events[0]?.at ?? 0;
+      for (const event of events) {
+        const at = event.at ?? previous;
+        record(stack, at - previous);
+        if (event.type === "O" && event.frame !== undefined) {
+          stack.push(event.frame);
+        } else if (event.type === "C") {
+          stack.pop();
+        }
+        previous = at;
+      }
+    }
+    const start = profile.startValue ?? 0;
+    const span = (profile.endValue ?? 0) - start;
+    const unit = profile.unit ?? "milliseconds";
+    const spanMs =
+      unit === "nanoseconds"
+        ? span / 1e6
+        : unit === "microseconds"
+          ? span / 1e3
+          : span;
+    durationMs = Math.max(durationMs, spanMs);
   }
 
   if (sampleCount === 0) {
@@ -128,6 +166,6 @@ export function parseSpeedscope(input: string | SpeedscopeFile): ParsedSpeedscop
     ),
     hotSpots,
     sampleCount,
-    durationMs: totalWeight,
+    durationMs: durationMs > 0 ? durationMs : totalWeight,
   };
 }

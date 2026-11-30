@@ -144,7 +144,13 @@ async function collectFromProvider(
   provider: RuntimeProfilerProvider,
 ): Promise<void> {
   const context = { config };
-  if (provider.cpu !== undefined && options.includeCpuProfile !== false) {
+  if (provider.cpu === undefined) {
+    if (options.includeCpuProfile !== false) {
+      degradations.push(
+        degradation("cpu", `CPU profiling is not supported for ${target.runtime}`),
+      );
+    }
+  } else if (options.includeCpuProfile !== false) {
     try {
       const profile = await provider.cpu(
         target,
@@ -168,7 +174,11 @@ async function collectFromProvider(
       );
     }
   }
-  if (provider.memory !== undefined) {
+  if (provider.memory === undefined) {
+    degradations.push(
+      degradation("memory", `Memory profiling is not supported for ${target.runtime}`),
+    );
+  } else {
     try {
       const memory = await provider.memory(target, { top: 20 }, context);
       if (memory !== null) {
@@ -218,7 +228,11 @@ async function collectFromProvider(
       ),
     );
   }
-  if (provider.threads !== undefined) {
+  if (provider.threads === undefined) {
+    degradations.push(
+      degradation("threads", `Thread dumps are not supported for ${target.runtime}`),
+    );
+  } else {
     try {
       const threads = await provider.threads(target, {}, context);
       if (threads !== null) {

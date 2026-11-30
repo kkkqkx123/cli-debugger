@@ -3,6 +3,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import process from "node:process";
 import { PerfError } from "../errors.js";
 import {
   ensureJvmTarget,
@@ -44,10 +45,11 @@ describe("jdk tools", () => {
   });
 
   it("prefers explicit tool path overrides", () => {
+    const override = process.execPath;
     const resolved = resolveJdkTool("jstat", jvmTarget(), {
-      toolPaths: { jstat: "/usr/bin/jstat" },
+      toolPaths: { jstat: override },
     });
-    expect(resolved).toBe("/usr/bin/jstat");
+    expect(resolved).toBe(override);
   });
 
   it("parses java -version output", () => {

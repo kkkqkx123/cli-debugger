@@ -26,6 +26,61 @@ export interface DotnetCountersSummary {
   pausePercent: number;
 }
 
+/** Normalize dotnet-counters display names to the slugs used by aggregation */
+function normalizeCounterName(name: string): string {
+  const compact = name.toLowerCase().replace(/\s+/g, " ").trim();
+  const gen = /^gen (\d) gc count/.exec(compact);
+  if (gen !== null) {
+    return `gen-${gen[1]}-gc-count`;
+  }
+  if (compact.includes("time in gc")) {
+    return "time-in-gc";
+  }
+  if (compact.includes("time paused by gc")) {
+    return "gc-pause-time";
+  }
+  return name;
+}
+
+function parseJsonDocument(text: string): DotnetCounterSample[] {
+  try {
+    const parsed = JSON.parse(text) as {
+      Events?: Array<{
+        provider?: string;
+        ProviderName?: string;
+        name?: string;
+        Name?: string;
+        value?: number;
+        Value?: number;
+        timestamp?: string;
+        Timestamp?: string;
+      }>;
+    };
+    if (!Array.isArray(parsed.Events)) {
+      return [];
+    }
+    const samples: DotnetCounterSample[] = [];
+    for (const event of parsed.Events) {
+      const rawName = event.name ?? event.Name;
+      const value = event.value ?? event.Value;
+      if (rawName === undefined || typeof value !== "number") {
+        continue;
+      }
+      const provider = event.provider ?? event.ProviderName;
+      const timestamp = event.timestamp ?? event.Timestamp;
+      samples.push({
+        name: normalizeCounterName(rawName),
+        value,
+        ...(provider === undefined ? {} : { provider }),
+        ...(timestamp === undefined ? {} : { timestamp }),
+      });
+    }
+    return samples;
+  } catch {
+    return [];
+  }
+}
+
 function parseJsonLines(lines: string[]): DotnetCounterSample[] {
   const samples: DotnetCounterSample[] = [];
   for (const line of lines) {
@@ -41,12 +96,12 @@ function parseJsonLines(lines: string[]): DotnetCounterSample[] {
         Value?: number;
         Timestamp?: string;
       };
-      const name = parsed.Name ?? parsed.DisplayName;
-      if (name === undefined || typeof parsed.Value !== "number") {
+      const rawName = parsed.Name ?? parsed.DisplayName;
+      if (rawName === undefined || typeof parsed.Value !== "number") {
         continue;
       }
       samples.push({
-        name,
+        name: normalizeCounterName(rawName),
         value: parsed.Value,
         ...(parsed.ProviderName === undefined ? {} : { provider: parsed.ProviderName }),
         ...(parsed.Timestamp === undefined ? {} : { timestamp: parsed.Timestamp }),
@@ -112,7 +167,7 @@ function parseCsv(lines: string[]): DotnetCounterSample[] {
     }
     const provider = providerIndex < 0 ? undefined : cells[providerIndex];
     samples.push({
-      name,
+      name: normalizeCounterName(name),
       value,
       ...(provider === undefined || provider === "" ? {} : { provider }),
     });
@@ -132,7 +187,10 @@ export function parseDotnetCounters(
   durationMs = 10_000,
 ): DotnetCountersSummary {
   const lines = text.split("\n");
-  let samples = parseJsonLines(lines);
+  let samples = parseJsonDocument(text);
+  if (samples.length === 0) {
+    samples = parseJsonLines(lines);
+  }
   if (samples.length === 0) {
     samples = parseCsv(lines);
   }
@@ -142,11 +200,18 @@ export function parseDotnetCounters(
       "Failed to parse dotnet-counters output",
       [
         "Use dotnet-counters collect --format json or --format csv.",
-        "dotnet-monitor Prometheus text is not supported; use dotnet-counters.",
+        "For dotnet-monitor /metrics output, use parseDotnetMonitorMetrics.",
       ],
     );
   }
+  return aggregateDotnetCounters(samples, durationMs);
+}
 
+/** Aggregate raw counter samples into GC statistics */
+export function aggregateDotnetCounters(
+  samples: DotnetCounterSample[],
+  durationMs = 10_000,
+): DotnetCountersSummary {
   const gen0 = maxByName(samples, "gen-0-gc-count");
   const gen1 = maxByName(samples, "gen-1-gc-count");
   const gen2 = maxByName(samples, "gen-2-gc-count");

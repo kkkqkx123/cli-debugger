@@ -1638,14 +1638,21 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     if (this.targetProcessId === undefined) {
       return null;
     }
+    const runtimeName = this.adapterConfig.runtimeName;
     const runtime: PerfTargetHint["runtime"] =
-      this.adapterConfig.runtimeName === "python"
+      runtimeName === "python"
         ? "python"
-        : this.adapterConfig.runtimeName === "js"
+        : runtimeName === "js"
           ? "js"
-          : this.adapterConfig.runtimeName === "dotnet"
+          : runtimeName === "dotnet"
             ? "dotnet"
-            : "unknown";
+            : runtimeName === "ruby"
+              ? "ruby"
+              : runtimeName === "php"
+                ? "php"
+                : runtimeName === "rust"
+                  ? "rust"
+                  : "unknown";
     return {
       launchPid: this.targetProcessId,
       runtime,

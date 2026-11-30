@@ -69,7 +69,10 @@ export function parseCachegrind(output: string): CallProfile & {
 }
 
 const RAW_FN = /^fn=\((\d+)\)\s*(.*)$/;
+const PLAIN_FN = /^fn=(.*)$/;
 const RAW_FL = /^fl=\((\d+)\)\s*(.*)$/;
+const PLAIN_FL = /^fl=(.*)$/;
+const CALLEE = /^(?:cfl|cfn|calls)=/;
 const RAW_COST = /^\d+\s+(\d+)(?:\s+(\d+))?\s*$/;
 
 /**
@@ -88,9 +91,14 @@ export function parseCachegrindFile(
   const self = new Map<string, { time: number; calls: number }>();
   let currentFile: string | undefined;
   let currentFn: string | undefined;
+  let inCallee = false;
 
   for (const rawLine of content.split("\n")) {
     const line = rawLine.trim();
+    if (CALLEE.test(line)) {
+      inCallee = true;
+      continue;
+    }
     const fn = RAW_FN.exec(line);
     if (fn !== null) {
       const id = Number.parseInt(fn[1] ?? "0", 10);
@@ -100,6 +108,16 @@ export function parseCachegrindFile(
         names.set(id, name);
       }
       currentFn = name === undefined ? `fn_${id}` : name;
+      inCallee = false;
+      continue;
+    }
+    const plainFn = PLAIN_FN.exec(line);
+    if (plainFn !== null) {
+      const label = (plainFn[1] ?? "").trim();
+      if (label !== "") {
+        currentFn = label;
+      }
+      inCallee = false;
       continue;
     }
     const fl = RAW_FL.exec(line);
@@ -113,8 +131,17 @@ export function parseCachegrindFile(
       currentFile = file;
       continue;
     }
+    const plainFl = PLAIN_FL.exec(line);
+    if (plainFl !== null) {
+      const label = (plainFl[1] ?? "").trim();
+      currentFile = label === "" ? undefined : label;
+      continue;
+    }
     const cost = RAW_COST.exec(line);
     if (cost !== null && currentFn !== undefined) {
+      if (inCallee) {
+        continue;
+      }
       const value = Number.parseInt(cost[1] ?? "0", 10);
       const location =
         currentFile === undefined ? currentFn : `${currentFn} (${currentFile})`;

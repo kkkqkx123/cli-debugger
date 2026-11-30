@@ -12,7 +12,14 @@ import { PerfError, PerfErrorCode } from "./errors.js";
 import type { PerfTarget } from "./types.js";
 
 /** Remote execution channels */
-export type RemoteChannel = "jmx" | "jfr-streaming" | "pprof" | "cdp" | "daemon" | "ssh";
+export type RemoteChannel =
+  | "jmx"
+  | "jfr-streaming"
+  | "pprof"
+  | "cdp"
+  | "dotnet-monitor"
+  | "daemon"
+  | "ssh";
 
 /** Parsed remote endpoint */
 export interface RemoteEndpoint {
@@ -207,6 +214,15 @@ export function describeRemoteTarget(target: PerfTarget): {
       guidance: [`Sample through the CDP endpoint ${target.cdpEndpoint}.`],
     };
   }
+  if (target.dotnetMonitorEndpoint !== undefined) {
+    return {
+      channel: "dotnet-monitor",
+      guidance: [
+        `Query dotnet-monitor at ${target.dotnetMonitorEndpoint} for traces, metrics and dumps.`,
+        "dotnet-monitor is HTTP based and works for remote and containerized targets.",
+      ],
+    };
+  }
   return {
     channel: "daemon",
     guidance: [
@@ -224,6 +240,18 @@ export function remoteTargetFromEndpoint(
 ): PerfTarget {
   if (endpoint.startsWith("ssh://")) {
     return { pid: 0, runtime, source: "endpoint", remote: true, sshEndpoint: endpoint };
+  }
+  if (endpoint.startsWith("dotnet-monitor://")) {
+    const rest = endpoint.slice("dotnet-monitor://".length).replace(/\/+$/, "");
+    const authority = rest.split("/")[0] ?? "127.0.0.1";
+    const authorityWithPort = /:\d+$/.test(authority) ? authority : `${authority}:52323`;
+    return {
+      pid: 0,
+      runtime: runtime === "unknown" ? "dotnet" : runtime,
+      source: "endpoint",
+      remote: true,
+      dotnetMonitorEndpoint: `http://${authorityWithPort}`,
+    };
   }
   if (isJstatdEndpoint(endpoint)) {
     return {

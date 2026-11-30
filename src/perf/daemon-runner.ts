@@ -5,6 +5,7 @@
  * process namespace or on another machine are analysed in place.
  */
 
+import path from "node:path";
 import type {
   AsyncCommandHandle,
   CommandRunOptions,
@@ -33,7 +34,7 @@ export class DaemonCommandRunner implements ExternalCommandRunner {
     options: CommandRunOptions = {},
   ): Promise<CommandResult> {
     const result = await this.client.request(this.command, {
-      tool: executable,
+      tool: path.basename(executable),
       args,
       options: {
         ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
@@ -84,6 +85,11 @@ export class DaemonCommandRunner implements ExternalCommandRunner {
       maxBytes,
     })) as { path: string; bytes: number; base64: string };
     return result;
+  }
+
+  async readFile(remotePath: string): Promise<Buffer> {
+    const artifact = await this.pullArtifact(remotePath);
+    return Buffer.from(artifact.base64, "base64");
   }
 }
 
