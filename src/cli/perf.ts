@@ -14,6 +14,9 @@ import type { DaemonClient } from "../daemon/index.js";
 import { DaemonCommands } from "../daemon/index.js";
 import { createPerfAnalyzer } from "../perf/index.js";
 import type { PerfAnalyzer } from "../perf/index.js";
+import { DaemonCommandRunner } from "../perf/daemon-runner.js";
+import { SshCommandRunner, parseSshEndpoint } from "../perf/ssh-runner.js";
+import type { ExternalCommandRunner } from "../perf/runner.js";
 import { TargetResolver } from "../perf/target.js";
 import { PerfError, PerfErrorCode } from "../perf/errors.js";
 import { requireDestructiveConsent } from "../perf/security.js";
@@ -117,7 +120,7 @@ async function resolveTarget(
   }
   if (options.remote !== undefined) {
     const { remoteTargetFromEndpoint } = await import("../perf/remote.js");
-    return remoteTargetFromEndpoint(options.remote);
+    return remoteTargetFromEndpoint(options.remote, runtime ?? "unknown");
   }
   if (options.pid !== undefined) {
     return resolver.resolve({
@@ -187,7 +190,28 @@ async function resolveTarget(
   );
 }
 
-function createAnalyzer(options: PerfTargetOptions): PerfAnalyzer {
+function createRunner(
+  options: PerfTargetOptions,
+  context?: PerfCommandContext,
+): ExternalCommandRunner | undefined {
+  const endpoint = options.remote ?? options.endpoint;
+  if (endpoint !== undefined && endpoint.startsWith("ssh://")) {
+    return new SshCommandRunner(parseSshEndpoint(endpoint));
+  }
+  if (context !== undefined && context.isDaemonMode()) {
+    const client = context.getDaemonClient();
+    if (client !== null) {
+      return new DaemonCommandRunner(client);
+    }
+  }
+  return undefined;
+}
+
+function createAnalyzer(
+  options: PerfTargetOptions,
+  context?: PerfCommandContext,
+): PerfAnalyzer {
+  const runner = createRunner(options, context);
   return createPerfAnalyzer({
     config: {
       ...(options.allowDestructive === true ? { allowDestructive: true } : {}),
@@ -196,6 +220,7 @@ function createAnalyzer(options: PerfTargetOptions): PerfAnalyzer {
         ? { outputDir: options.outputFile }
         : {}),
     },
+    ...(runner === undefined ? {} : { runner }),
   });
 }
 
@@ -283,7 +308,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { jvm?: boolean }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       if (options.jvm === true || (options.pid === undefined && options.port === undefined && options.name === undefined && options.endpoint === undefined)) {
         const processes = await analyzer.probe.listJvms();
         if (processes.length === 0) {
@@ -309,7 +334,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.heap.inspect(target);
       emitResult("heap", result, outputMode);
@@ -326,7 +351,7 @@ export function registerPerfCommands(
       if (options.live === true) {
         confirmDestructive(options, "jmap", outputMode);
       }
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.heap.histogram(target, {
         live: options.live,
@@ -344,7 +369,7 @@ export function registerPerfCommands(
     const outputMode = outputModeOf(options, context);
     try {
       confirmDestructive(options, "dump", outputMode);
-      const analyzer = createAnalyzer({ ...options, allowDestructive: true });
+      const analyzer = createAnalyzer({ ...options, allowDestructive: true }, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.heap.dump(target, options.file === undefined ? {} : { file: options.file });
       writeSuccess(`Heap dumped to ${result.file} (${result.sizeBytes} bytes)`, outputMode);
@@ -358,7 +383,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { onlyDeadlocks?: boolean }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.threads.dump(target, { onlyDeadlocks: options.onlyDeadlocks });
       emitResult("threads", result, outputMode);
@@ -372,7 +397,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.compose.cpuProfile(target, {
         durationMs: options.duration === undefined ? 8000 : toInt(options.duration, 8000),
@@ -395,7 +420,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.cpu.stat(target, {
         durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
@@ -411,24 +436,38 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
+      const durationMs = options.duration === undefined ? 5000 : toInt(options.duration, 5000);
+      const { resolveRuntimeProvider } = await import("../perf/index.js");
+      const provider = resolveRuntimeProvider(target.runtime);
+      if (provider?.offCpu !== undefined) {
+        const provided = await provider.offCpu(
+          target,
+          { durationMs },
+          { config: analyzer.config },
+        );
+        if (provided !== null) {
+          emitResult("off-cpu", provided, outputMode);
+          return;
+        }
+      }
       if (target.runtime === "jvm") {
         const result = await analyzer.jvm.wall(target, {
-          durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
+          durationMs,
         });
         emitResult("off-cpu", result, outputMode);
         return;
       }
       if (target.runtime === "go") {
         const result = await analyzer.goTrace.fgprof(target, {
-          durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
+          durationMs,
         });
         emitResult("off-cpu", result, outputMode);
         return;
       }
       const result = await analyzer.native.offCpu(target, {
-        durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
+        durationMs,
       });
       emitResult("off-cpu", result, outputMode);
     } catch (error) {
@@ -441,7 +480,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { file?: string }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.compose.traceAnalysis(target, {
         durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
@@ -458,7 +497,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { command?: string[] }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.compose.memoryProfile(target, {
         durationMs: options.duration === undefined ? 10000 : toInt(options.duration, 10000),
@@ -475,7 +514,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { interval?: string; log?: string }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.compose.gcAnalysis(target, {
         durationMs: options.duration === undefined ? 10000 : toInt(options.duration, 10000),
@@ -493,7 +532,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.compose.checkup(target, {
         cpuDurationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
@@ -519,7 +558,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { interval?: string; top?: string }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.compose.heapDiff(target, {
         intervalMs: options.interval === undefined ? 10000 : toInt(options.interval, 10000),
@@ -561,7 +600,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { samples?: string; interval?: string }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.compose.hang(target, {
         samples: options.samples === undefined ? 3 : toInt(options.samples, 3),
@@ -578,7 +617,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { tool?: string; command?: string[] }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const allowed = ["auto", "jstack", "async-profiler", "perf-lock", "helgrind", "drd"] as const;
       const tool = allowed.includes(options.tool as never) ? (options.tool as (typeof allowed)[number]) : "auto";
@@ -598,7 +637,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { top?: string }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.compose.ioProfile(target, {
         durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
@@ -615,7 +654,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const [processSnapshot, systemSnapshot, cgroup] = await Promise.all([
         analyzer.system.snapshot(target),
@@ -633,7 +672,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { capture?: string; baselineFile?: string }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const capture = options.capture === "cpu" || options.capture === "memory" || options.capture === "gc" || options.capture === "system" ? options.capture : "full";
       const result = await analyzer.compose.baseline(target, {
@@ -652,7 +691,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { settings?: string }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const result = await analyzer.compose.jfrAnalysis(target, {
         durationMs: options.duration === undefined ? 15000 : toInt(options.duration, 15000),
@@ -677,7 +716,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { event?: string }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const event = options.event === "wall" || options.event === "alloc" || options.event === "lock" ? options.event : "cpu";
       const result = await analyzer.jvm.asyncCpu(target, {
@@ -694,7 +733,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("jinfo", await analyzer.jvm.jinfo(target), outputMode);
       } catch (error) {
@@ -707,7 +746,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("nmt", await analyzer.jvm.nativeMemory(target), outputMode);
       } catch (error) {
@@ -720,7 +759,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult(
           "go-cpu",
@@ -737,7 +776,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("go-goroutine", await analyzer.go.goroutine(target), outputMode);
       } catch (error) {
@@ -750,7 +789,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("go-heap", await analyzer.go.heap(target), outputMode);
       } catch (error) {
@@ -764,7 +803,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { file?: string }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       emitResult(
         "go-trace",
@@ -783,7 +822,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("py-dump", await analyzer.python.dump(target), outputMode);
       } catch (error) {
@@ -796,7 +835,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult(
           "py-record",
@@ -843,7 +882,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult(
           "node-cpu",
@@ -860,7 +899,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("node-heap", await analyzer.node.cdpHeapSnapshot(target), outputMode);
       } catch (error) {
@@ -892,7 +931,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("node-report", await analyzer.nodeDiagnostics.report(target), outputMode);
       } catch (error) {
@@ -905,7 +944,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult(
           "node-loop",
@@ -922,7 +961,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("node-snapshot", await analyzer.nodeDiagnostics.heapSnapshot(target), outputMode);
       } catch (error) {
@@ -935,7 +974,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult(
           "syscalls",
@@ -1081,7 +1120,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions & { cmd?: string }) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("jattach", await analyzer.jvm.jattach(target, { command: options.cmd ?? "threaddump" }), outputMode);
       } catch (error) {
@@ -1094,7 +1133,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("c2c", await analyzer.native.c2c(target, { durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000) }), outputMode);
       } catch (error) {
@@ -1107,7 +1146,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("gdb-stack", await analyzer.native.gdbStack(target), outputMode);
       } catch (error) {
@@ -1135,7 +1174,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("symbol-quality", await analyzer.native.symbolQuality(target), outputMode);
       } catch (error) {
@@ -1187,13 +1226,13 @@ export function registerPerfCommands(
       }
     });
 
-  // P1 language-specific commands
+  // Language-specific commands
 
   targetFlags(perf.command("rust-cpu").description("Rust CPU profile (pprof-rs)")).action(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult(
           "rust-cpu",
@@ -1212,7 +1251,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("rust-heap", await analyzer.rust.heap(target), outputMode);
       } catch (error) {
@@ -1226,7 +1265,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { out?: string }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       emitResult(
         "rust-flame",
@@ -1263,7 +1302,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult(
           "dotnet-cpu",
@@ -1283,7 +1322,7 @@ export function registerPerfCommands(
       const outputMode = outputModeOf(options, context);
       try {
         confirmDestructive(options, "dotnet-dump", outputMode);
-        const analyzer = createAnalyzer({ ...options, allowDestructive: true });
+        const analyzer = createAnalyzer({ ...options, allowDestructive: true }, context);
         const target = await resolveTarget(options, context);
         emitResult("dotnet-heap", await analyzer.dotnet.heap(target), outputMode);
       } catch (error) {
@@ -1296,7 +1335,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult(
           "dotnet-gc",
@@ -1316,7 +1355,7 @@ export function registerPerfCommands(
       const outputMode = outputModeOf(options, context);
       try {
         confirmDestructive(options, "dotnet-dump", outputMode);
-        const analyzer = createAnalyzer({ ...options, allowDestructive: true });
+        const analyzer = createAnalyzer({ ...options, allowDestructive: true }, context);
         const target = await resolveTarget(options, context);
         emitResult("dotnet-threads", await analyzer.dotnet.threads(target), outputMode);
       } catch (error) {
@@ -1329,7 +1368,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult(
           "dotnet-counters",
@@ -1349,7 +1388,7 @@ export function registerPerfCommands(
       const outputMode = outputModeOf(options, context);
       try {
         confirmDestructive(options, "dotnet-dump", outputMode);
-        const analyzer = createAnalyzer({ ...options, allowDestructive: true });
+        const analyzer = createAnalyzer({ ...options, allowDestructive: true }, context);
         const target = await resolveTarget(options, context);
         emitResult(
           "dotnet-dump",
@@ -1368,7 +1407,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult(
           "ruby-cpu",
@@ -1387,7 +1426,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("ruby-dump", await analyzer.ruby.dump(target), outputMode);
       } catch (error) {
@@ -1456,7 +1495,7 @@ export function registerPerfCommands(
   ).action(async (options: PerfTargetOptions & { command?: string[] }) => {
     const outputMode = outputModeOf(options, context);
     try {
-      const analyzer = createAnalyzer(options);
+      const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       emitResult(
         "php-cpu",
@@ -1475,7 +1514,7 @@ export function registerPerfCommands(
     async (options: PerfTargetOptions) => {
       const outputMode = outputModeOf(options, context);
       try {
-        const analyzer = createAnalyzer(options);
+        const analyzer = createAnalyzer(options, context);
         const target = await resolveTarget(options, context);
         emitResult("php-dump", await analyzer.php.dump(target), outputMode);
       } catch (error) {
@@ -1515,7 +1554,7 @@ export function registerPerfCommands(
     const outputMode = outputModeOf(options, context);
     try {
       confirmDestructive(options, "xdebug", outputMode);
-      const analyzer = createAnalyzer({ ...options, allowDestructive: true });
+      const analyzer = createAnalyzer({ ...options, allowDestructive: true }, context);
       emitResult(
         "php-xdebug",
         await analyzer.php.xdebug(command),

@@ -263,4 +263,13 @@ export class SshCommandRunner implements ExternalCommandRunner {
       wait: () => result,
     };
   }
+
+  async readFile(remotePath: string): Promise<Buffer> {
+    const result = await this.run("base64", [remotePath], { timeout: 30000 });
+    return Buffer.from(result.stdout.replace(/\s+/g, ""), "base64");
+  }
+
+  async removeFile(remotePath: string): Promise<void> {
+    await this.run("rm", ["-f", remotePath], { timeout: 10000 });
+  }
 }

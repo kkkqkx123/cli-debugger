@@ -6,10 +6,12 @@
  * php-spx emits JSON reports and XHProf / Tideways emit JSON call edges.
  */
 
-import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
+import { readArtifactText } from "../artifact.js";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
+import { LocalCommandRunner } from "../runner.js";
+import type { ExternalCommandRunner } from "../runner.js";
 import { parseCachegrindFile } from "../parsers/cachegrind.js";
 import { parsePhpSpyFolded } from "../parsers/phpspy.js";
 import { parseSpx } from "../parsers/spx.js";
@@ -36,6 +38,8 @@ import type {
 /** Options for PhpProfiler */
 export interface PhpProfilerOptions {
   config?: Partial<PerfConfig>;
+  /** Command runner override for daemon / SSH execution */
+  runner?: ExternalCommandRunner;
 }
 
 function callProfileToCpu(profile: CallProfile, tool: CpuProfile["tool"]): CpuProfile {
@@ -81,15 +85,22 @@ function foldedToThreads(stacks: string[], limit = 200): ThreadEntry[] {
 /** PHP performance analysis facade */
 export class PhpProfiler {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: PhpProfilerOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
-  private toolOptions(): { timeout?: number; toolPaths?: Record<string, string> } {
+  private toolOptions(): {
+    timeout?: number;
+    toolPaths?: Record<string, string>;
+    runner?: ExternalCommandRunner;
+  } {
     return {
       ...(this.config.timeout === undefined ? {} : { timeout: this.config.timeout }),
       ...(this.config.toolPaths === undefined ? {} : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     };
   }
 
@@ -106,8 +117,8 @@ export class PhpProfiler {
     }
   }
 
-  /** Detect phpspy and Xdebug availability */
-  async detect(): Promise<{ phpspy: boolean; xdebug: boolean }> {
+  /** Detect phpspy and PHP extensions (Xdebug / SPX) */
+  async detect(): Promise<{ phpspy: boolean; xdebug: boolean; spx: boolean }> {
     const phpspy = findExecutable("phpspy", {
       ...(this.config.toolPaths === undefined
         ? {}
@@ -118,7 +129,21 @@ export class PhpProfiler {
         ? {}
         : { toolPaths: this.config.toolPaths }),
     });
-    return { phpspy: phpspy !== undefined, xdebug: php !== undefined };
+    let xdebug = false;
+    let spx = false;
+    if (php !== undefined) {
+      try {
+        const result = await (this.runner ?? new LocalCommandRunner()).run(php, ["-m"], {
+          timeout: this.config.timeout ?? 5000,
+        });
+        const modules = result.stdout.toLowerCase();
+        xdebug = /\bxdebug\b/.test(modules);
+        spx = /\bspx\b/.test(modules);
+      } catch {
+        // Extension detection is best effort; keep both flags false.
+      }
+    }
+    return { phpspy: phpspy !== undefined, xdebug, spx };
   }
 
   /** Check phpspy attach capability including ptrace */
@@ -142,7 +167,17 @@ export class PhpProfiler {
   ): Promise<CpuProfile> {
     ensurePhpTarget(target);
     try {
-      const workers = await expandFpmWorkers(target.pid);
+      const workers = await expandFpmWorkers(target.pid, this.toolOptions());
+      if (workers.length > 1) {
+        throw new PerfError(
+          PerfErrorCode.InvalidTarget,
+          `PHP-FPM master ${target.pid} has ${workers.length} workers`,
+          [
+            `Pass --pid with one worker: ${workers.slice(0, 10).join(", ")}.`,
+            "Sampling a master PID is ambiguous; select a single worker explicitly.",
+          ],
+        );
+      }
       const worker = workers[0] ?? target.pid;
       const { foldedStacks } = await runPhpSpy(worker, {
         ...this.toolOptions(),
@@ -163,7 +198,7 @@ export class PhpProfiler {
   /** Stack snapshot across PHP-FPM workers */
   async dump(target: PerfTarget): Promise<ThreadDump> {
     ensurePhpTarget(target);
-    const workers = await expandFpmWorkers(target.pid);
+    const workers = await expandFpmWorkers(target.pid, this.toolOptions());
     const stacks: string[] = [];
     for (const worker of workers.slice(0, 8)) {
       const { foldedStacks } = await runPhpSpySnapshot(worker, this.toolOptions());
@@ -193,7 +228,7 @@ export class PhpProfiler {
       ...(options.outputDir === undefined ? {} : { outputDir: options.outputDir }),
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     });
-    const content = await fs.readFile(file, "utf8");
+    const content = await readArtifactText(this.runner, file);
     return parseSpx(content).memory;
   }
 
@@ -208,7 +243,7 @@ export class PhpProfiler {
       ...(options.outputDir === undefined ? {} : { outputDir: options.outputDir }),
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     });
-    const content = await fs.readFile(file, "utf8");
+    const content = await readArtifactText(this.runner, file);
     const profile = parseCachegrindFile(content, { timeUnit: "us" });
     return callProfileToCpu(profile, "xdebug");
   }
@@ -222,7 +257,7 @@ export class PhpProfiler {
       ...this.toolOptions(),
       ...(options.outputDir === undefined ? {} : { outputDir: options.outputDir }),
     });
-    const content = await fs.readFile(file, "utf8");
+    const content = await readArtifactText(this.runner, file);
     return parseSpx(content);
   }
 
@@ -235,7 +270,7 @@ export class PhpProfiler {
       ...this.toolOptions(),
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
     });
-    const content = await fs.readFile(file, "utf8");
+    const content = await readArtifactText(this.runner, file);
     return parseXhprof(content);
   }
 }

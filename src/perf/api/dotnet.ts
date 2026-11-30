@@ -7,11 +7,13 @@
  * an HTTP fallback for remote and containerized targets.
  */
 
-import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
+import { readArtifactText, removeArtifact } from "../artifact.js";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
+import type { ExternalCommandRunner } from "../runner.js";
 import { parseDotnetCounters, dotnetCountersToGc } from "../parsers/dotnet-counters.js";
+import { parseDotnetMonitorMetrics } from "../parsers/dotnet-monitor-metrics.js";
 import { parseSosHistogram } from "../parsers/sos-histo.js";
 import { parseSosThreads } from "../parsers/sos-threads.js";
 import { parseSpeedscope } from "../parsers/speedscope.js";
@@ -36,26 +38,35 @@ import type {
 /** Options for DotnetProfiler */
 export interface DotnetProfilerOptions {
   config?: Partial<PerfConfig>;
+  /** Command runner override for daemon / SSH execution */
+  runner?: ExternalCommandRunner;
 }
 
 /** DotnetProfiler facade */
 export class DotnetProfiler {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: DotnetProfilerOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
-  private toolOptions(): { timeout?: number; toolPaths?: Record<string, string> } {
+  private toolOptions(): {
+    timeout?: number;
+    toolPaths?: Record<string, string>;
+    runner?: ExternalCommandRunner;
+  } {
     return {
       ...(this.config.timeout === undefined ? {} : { timeout: this.config.timeout }),
       ...(this.config.toolPaths === undefined ? {} : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     };
   }
 
   private async cleanup(file: string): Promise<void> {
     if (this.config.keepArtifacts !== true) {
-      await fs.rm(file, { force: true }).catch(() => undefined);
+      await removeArtifact(this.runner, file);
     }
   }
 
@@ -104,13 +115,26 @@ export class DotnetProfiler {
     options: { durationMs?: number; outputFile?: string } = {},
   ): Promise<CpuProfile> {
     ensureDotnetTarget(target);
-    const { file } = await collectDotnetTrace(this.withMonitor(target), {
+    const { file, format } = await collectDotnetTrace(this.withMonitor(target), {
       ...this.toolOptions(),
       durationMs: options.durationMs ?? 5000,
       format: "speedscope",
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
     });
-    const content = await fs.readFile(file, "utf8");
+    if (format === "nettrace") {
+      if (options.outputFile === undefined) {
+        await this.cleanup(file);
+      }
+      throw new PerfError(
+        PerfErrorCode.UnsupportedPlatform,
+        "dotnet-monitor returned a nettrace artifact that cannot be parsed as speedscope",
+        [
+          "Install dotnet-trace to collect speedscope output directly.",
+          "Or convert the nettrace file with 'dotnet-trace convert --format speedscope'.",
+        ],
+      );
+    }
+    const content = await readArtifactText(this.runner, file);
     if (options.outputFile === undefined) {
       await this.cleanup(file);
     }
@@ -130,12 +154,16 @@ export class DotnetProfiler {
     options: { durationMs?: number; counters?: string[] } = {},
   ): Promise<GcAnalysisResult> {
     ensureDotnetTarget(target);
-    const { text } = await collectDotnetCounters(this.withMonitor(target), {
+    const durationMs = options.durationMs ?? 5000;
+    const { text, prometheus } = await collectDotnetCounters(this.withMonitor(target), {
       ...this.toolOptions(),
-      durationMs: options.durationMs ?? 5000,
+      durationMs,
       ...(options.counters === undefined ? {} : { counters: options.counters }),
     });
-    const summary = parseDotnetCounters(text, options.durationMs ?? 5000);
+    const summary =
+      prometheus === true
+        ? parseDotnetMonitorMetrics(text, durationMs)
+        : parseDotnetCounters(text, durationMs);
     return dotnetCountersToGc(summary);
   }
 

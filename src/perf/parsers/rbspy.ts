@@ -56,6 +56,28 @@ export function parseRbSpyDump(output: string): ThreadDump {
   }
 
   if (threads.length === 0) {
+    // rbspy >= 0.30 renamed "dump" to "snapshot" and prints a single
+    // thread stack without a "Thread N" header.
+    const frames = output
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && line.includes(" - "))
+      .map((line) => ({ line }));
+    if (frames.length > 0) {
+      return {
+        timestamp: new Date(),
+        threads: [
+          {
+            name: "main",
+            id: "0",
+            state: "UNKNOWN",
+            native: false,
+            frames,
+          },
+        ],
+        deadlocks: [],
+      };
+    }
     throw new PerfError(
       PerfErrorCode.OutputParseError,
       "Failed to parse rbspy dump output",

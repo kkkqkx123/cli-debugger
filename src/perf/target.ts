@@ -376,10 +376,12 @@ export class TargetResolver {
       });
     }
     if (trimmed.startsWith("dotnet-monitor://")) {
-      const hostPart = trimmed.slice("dotnet-monitor://".length);
-      const host = hostPart.split("/")[0]?.split(":")[0] ?? "127.0.0.1";
+      const rest = trimmed.slice("dotnet-monitor://".length).replace(/\/+$/, "");
+      const authority = rest.split("/")[0] ?? "127.0.0.1";
+      const host = authority.split(":")[0] ?? "127.0.0.1";
+      const authorityWithPort = /:\d+$/.test(authority) ? authority : `${authority}:52323`;
       return this.remoteTarget({
-        endpoint: `http://${hostPart}`,
+        endpoint: `http://${authorityWithPort}`,
         host,
         runtime: extras.runtime ?? "dotnet",
         sessionId: extras.sessionId,

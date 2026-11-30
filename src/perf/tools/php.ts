@@ -8,9 +8,11 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runner.js";
+import type { ExternalCommandRunner } from "../runner.js";
 import type { PerfTarget } from "../types.js";
 import { checkPtraceAttach } from "./ptrace.js";
 
@@ -18,6 +20,8 @@ import { checkPtraceAttach } from "./ptrace.js";
 export interface PhpToolOptions {
   timeout?: number;
   toolPaths?: Record<string, string>;
+  /** Command runner override for daemon / SSH execution */
+  runner?: ExternalCommandRunner;
 }
 
 function resolveExecutable(name: string, options: PhpToolOptions): string | undefined {
@@ -97,7 +101,10 @@ export async function checkPhpSpyAttach(
 }
 
 /** Expand a PHP-FPM master PID into worker PIDs */
-export async function expandFpmWorkers(pid: number): Promise<number[]> {
+export async function expandFpmWorkers(
+  pid: number,
+  options: PhpToolOptions = {},
+): Promise<number[]> {
   const workers = new Set<number>();
   const taskRoot = `/proc/${pid}/task`;
   try {
@@ -123,9 +130,11 @@ export async function expandFpmWorkers(pid: number): Promise<number[]> {
     const pgrep = findExecutable("pgrep");
     if (pgrep !== undefined) {
       try {
-        const result = await new LocalCommandRunner().run(pgrep, ["-P", String(pid)], {
-          timeout: 5000,
-        });
+        const result = await (options.runner ?? new LocalCommandRunner()).run(
+          pgrep,
+          ["-P", String(pid)],
+          { timeout: 5000 },
+        );
         for (const token of result.stdout.trim().split(/\s+/)) {
           const child = Number.parseInt(token, 10);
           if (!Number.isNaN(child) && child > 0) {
@@ -158,7 +167,7 @@ export async function runPhpSpy(
   options: PhpToolOptions & { durationMs?: number; rate?: number } = {},
 ): Promise<{ foldedStacks: string[] }> {
   const executable = requireExecutable("phpspy", options);
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(executable, phpSpyArgs(pid, options), {
     timeout:
       (options.timeout === undefined ? 30_000 : options.timeout) +
@@ -222,6 +231,10 @@ async function newestFile(
   return stats[0]?.file;
 }
 
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'"'"'`)}'`;
+}
+
 /** Run a command with Xdebug profiling enabled and return the cachegrind file */
 export async function runXdebug(
   command: string[],
@@ -234,8 +247,6 @@ export async function runXdebug(
       ["Pass the PHP script and its arguments explicitly."],
     );
   }
-  const dir = options.outputDir ?? `/tmp/xdebug-${Date.now()}`;
-  await fs.mkdir(dir, { recursive: true });
   const executable = command[0];
   if (executable === undefined) {
     throw new PerfError(
@@ -244,12 +255,22 @@ export async function runXdebug(
       ["Pass a php binary explicitly."],
     );
   }
-  const runner = new LocalCommandRunner();
-  const result = await runner.run(executable, command.slice(1), {
+  const dir = options.outputDir ?? `/tmp/xdebug-${Date.now()}`;
+  const runner = options.runner ?? new LocalCommandRunner();
+  if (options.runner === undefined) {
+    await fs.mkdir(dir, { recursive: true });
+  } else {
+    await runner.run("sh", ["-c", `mkdir -p ${shellQuote(dir)}`]);
+  }
+  const isPhp = /^php[\d.]*$/i.test(path.basename(executable));
+  const args = isPhp
+    ? ["-d", "xdebug.use_compression=0", ...command.slice(1)]
+    : command.slice(1);
+  const result = await runner.run(executable, args, {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     env: {
       XDEBUG_MODE: "profile",
-      XDEBUG_CONFIG: `output_dir=${dir}`,
+      XDEBUG_CONFIG: `output_dir=${dir} start_with_request=yes`,
     },
     rawArgs: true,
   });
@@ -264,7 +285,19 @@ export async function runXdebug(
       ],
     );
   }
-  const file = await newestFile(dir, "cachegrind.out");
+  let file: string | undefined;
+  if (options.runner === undefined) {
+    file = await newestFile(dir, "cachegrind.out");
+  } else {
+    const listing = await runner.run("sh", [
+      "-c",
+      `ls -1t ${shellQuote(dir)} | grep '^cachegrind.out' | head -1`,
+    ]);
+    const name = listing.stdout.trim();
+    if (name !== "") {
+      file = path.posix.join(dir, name);
+    }
+  }
   if (file === undefined) {
     throw new PerfError(
       PerfErrorCode.OutputParseError,
@@ -275,7 +308,19 @@ export async function runXdebug(
       ],
     );
   }
-  return { file };
+  if (!file.endsWith(".gz")) {
+    return { file };
+  }
+  const plain = file.slice(0, -3);
+  if (options.runner === undefined) {
+    await fs.writeFile(plain, gunzipSync(await fs.readFile(file)));
+  } else {
+    await runner.run("sh", [
+      "-c",
+      `gunzip -c ${shellQuote(file)} > ${shellQuote(plain)}`,
+    ]);
+  }
+  return { file: plain };
 }
 
 /** Run a command with php-spx enabled and return the data file */
@@ -300,7 +345,7 @@ export async function runPhpSpx(
       ["Pass a php binary explicitly."],
     );
   }
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(executable, command.slice(1), {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     env: {
@@ -350,7 +395,7 @@ export async function runXhprof(
       ["Pass a php binary explicitly."],
     );
   }
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(executable, command.slice(1), {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     env: {
