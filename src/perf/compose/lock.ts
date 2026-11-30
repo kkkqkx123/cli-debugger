@@ -58,7 +58,7 @@ export async function lockAnalysis(
     };
   }
 
-  if ((tool === "auto" && target.runtime === "jvm") || tool === "async-profiler") {
+  if (tool === "async-profiler") {
     const { JvmProfiler } = await import("../api/jvm.js");
     const profile = await new JvmProfiler({ config }).lock(target, { durationMs });
     if (profile.contentions.length > 10) {
@@ -89,8 +89,6 @@ export async function lockAnalysis(
     return { runtime: target.runtime, profile, findings };
   }
 
-  const { SyscallTracer } = await import("../api/syscall.js");
-  void SyscallTracer;
   const { NativeProfiler } = await import("../api/native.js");
   try {
     const profile = await new NativeProfiler({ config }).offCpu(target, { durationMs });

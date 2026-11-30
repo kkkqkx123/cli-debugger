@@ -13,6 +13,7 @@ export interface MemoryProfileComposeOptions {
   durationMs?: number;
   top?: number;
   outputFile?: string;
+  command?: string[];
 }
 
 /** Cross-language memoryprofile with a unified result shape */
@@ -73,21 +74,15 @@ export async function memoryProfile(
   }
 
   if (target.runtime === "python") {
-    return {
-      runtime: target.runtime,
-      tool: "tracemalloc",
-      currentBytes: 0,
-      peakBytes: 0,
-      topAllocs: [],
-      timeline: [],
-      findings: [
-        {
-          severity: "info",
-          code: "MEMORY_TRACEMALLOC_REQUIRED",
-          message: "tracemalloc needs in-process instrumentation; no snapshot available",
-        },
+    const { PerfError, PerfErrorCode } = await import("../errors.js");
+    throw new PerfError(
+      PerfErrorCode.NotImplemented,
+      "Python memory requires in-process tracemalloc instrumentation",
+      [
+        "Add tracemalloc snapshots at the leak site.",
+        "Use py-spy record or cProfile for CPU-led triage instead.",
       ],
-    };
+    );
   }
 
   if (target.runtime === "js") {
@@ -108,21 +103,36 @@ export async function memoryProfile(
     };
   }
 
-  const { MemoryAnalyzer } = await import("../api/memory.js");
-  void MemoryAnalyzer;
-  return {
-    runtime: target.runtime,
-    tool: "massif",
-    currentBytes: 0,
-    peakBytes: 0,
-    topAllocs: [],
-    timeline: [],
-    findings: [
-      {
+  if (options.command !== undefined && options.command.length > 0) {
+    const { MemoryAnalyzer } = await import("../api/memory.js");
+    const profile = await new MemoryAnalyzer({ config }).massif(options.command, {
+      timeout: options.durationMs ?? 120000,
+    });
+    if (profile.peakBytes > 0) {
+      findings.push({
         severity: "info",
-        code: "MEMORY_WRAP_REQUIRED",
-        message: "Native memory analysis wraps the program launch; pass the launch command",
-      },
-    ],
-  };
+        code: "MEMORY_PEAK",
+        message: `Native peak heap is ${profile.peakBytes} bytes`,
+      });
+    }
+    return {
+      runtime: target.runtime,
+      tool: "massif",
+      currentBytes: profile.peakBytes,
+      peakBytes: profile.peakBytes,
+      topAllocs: profile.topAllocs.slice(0, top).map((entry) => ({
+        location: entry.location,
+        bytes: entry.sizeBytes,
+        count: entry.count,
+      })),
+      timeline: profile.timeline.map((entry) => ({ t: entry.t, bytes: entry.heapBytes })),
+      findings,
+    };
+  }
+  const { PerfError, PerfErrorCode } = await import("../errors.js");
+  throw new PerfError(
+    PerfErrorCode.InvalidInput,
+    "Native memory analysis wraps the program launch",
+    ["Pass the launch command to memoryProfile explicitly."],
+  );
 }

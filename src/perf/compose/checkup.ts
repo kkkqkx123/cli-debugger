@@ -143,6 +143,7 @@ function buildRuleContext(report: CheckupReport): RuleContext {
     | undefined;
   const threads = sections.threads as
     | { threads?: Array<{ state: string }>; deadlocks?: unknown[]; total?: number }
+    | Array<{ state?: string }>
     | undefined;
   const lock = sections.lock;
   const io = sections.io;
@@ -160,10 +161,10 @@ function buildRuleContext(report: CheckupReport): RuleContext {
         : undefined,
     deadlocks:
       Array.isArray(threads) || threads === undefined
-        ? 0
+        ? (lock?.deadlocks.length ?? 0)
         : ((threads.deadlocks as unknown[] | undefined)?.length ?? 0) +
           ((lock?.deadlocks.length ?? 0) > 0 ? lock?.deadlocks.length ?? 0 : 0),
-    blockedRatio: undefined,
+    blockedRatio: blockedRatioOf(threads),
     unhandledCpu: cpu === undefined,
     offCpuMs: offCpu?.totalOffCpuMs,
     lockContentions: lock?.contentions.length,
@@ -310,8 +311,6 @@ async function goCpuAsProfile(
   options: CheckupOptions,
 ): Promise<CheckupReport["sections"]["cpu"]> {
   const profile = await go.cpu(target, { durationMs: options.cpuDurationMs ?? 5000 });
-  const total = profile.hotSpots.reduce((sum, entry) => sum + entry.flatPercent, 0);
-  void total;
   return {
     tool: "go-pprof",
     durationMs: profile.durationMs,
@@ -324,6 +323,20 @@ async function goCpuAsProfile(
   };
 }
 
+function blockedRatioOf(
+  threads:
+    | { threads?: Array<{ state: string }>; deadlocks?: unknown[] }
+    | Array<{ state?: string }>
+    | undefined,
+): number | undefined {
+  const list = Array.isArray(threads) ? threads : threads?.threads;
+  if (list === undefined || list.length === 0) {
+    return undefined;
+  }
+  const blocked = list.filter((entry) => entry.state === "BLOCKED").length;
+  return blocked / list.length;
+}
+
 async function collectPython(
   report: CheckupReport,
   degradations: Degradation[],
@@ -331,7 +344,6 @@ async function collectPython(
   options: CheckupOptions,
   config: Partial<PerfConfig>,
 ): Promise<void> {
-  void options;
   const { PythonProfiler } = await import("../api/python.js");
   const python = new PythonProfiler({ config });
   try {
@@ -346,7 +358,7 @@ async function collectPython(
     );
   }
   try {
-    report.sections.cpu = await pythonCpuAsProfile(python, target);
+    report.sections.cpu = await pythonCpuAsProfile(python, target, options.cpuDurationMs ?? 5000);
   } catch (error) {
     degradations.push(
       degradation("cpu", error instanceof Error ? error.message : "Python CPU record failed"),
@@ -357,8 +369,9 @@ async function collectPython(
 async function pythonCpuAsProfile(
   python: { record: (target: PerfTarget, options?: { durationMs?: number }) => Promise<{ durationMs: number; foldedStacks: string[]; hotSpots: Array<{ function: string; percentage: number }> }> },
   target: PerfTarget,
+  durationMs: number,
 ): Promise<CheckupReport["sections"]["cpu"]> {
-  const profile = await python.record(target, { durationMs: 5000 });
+  const profile = await python.record(target, { durationMs });
   return {
     tool: "py-spy",
     durationMs: profile.durationMs,

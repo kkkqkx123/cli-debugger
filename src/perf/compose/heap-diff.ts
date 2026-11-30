@@ -96,9 +96,17 @@ async function sampleHistogram(
     return new NodeProfiler({ config }).cdpHeapSnapshot(target);
   }
   if (target.runtime === "python") {
-    return { rows: [], totalBytes: 0, totalInstances: 0, timestamp: new Date() };
+    const { PerfError, PerfErrorCode } = await import("../errors.js");
+    throw new PerfError(
+      PerfErrorCode.NotImplemented,
+      "Heap diff needs tracemalloc snapshots for Python targets",
+      ["Add in-process tracemalloc snapshots at the leak site."]
+    );
   }
-  const { MemoryAnalyzer } = await import("../api/memory.js");
-  void MemoryAnalyzer;
-  return { rows: [], totalBytes: 0, totalInstances: 0, timestamp: new Date() };
+  const { PerfError, PerfErrorCode } = await import("../errors.js");
+  throw new PerfError(
+    PerfErrorCode.InvalidInput,
+    "Heap diff needs an attachable heap for native targets",
+    ["Use memoryProfile with a launch command for native heap curves."]
+  );
 }

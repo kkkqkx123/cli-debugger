@@ -407,14 +407,15 @@ export function registerPerfCommands(
   });
 
   targetFlags(
-    perf.command("memory").description("Cross-language memory profile"),
-  ).action(async (options: PerfTargetOptions) => {
+    perf.command("memory").description("Cross-language memory profile").option("--command <command...>", "Launch command for native massif capture"),
+  ).action(async (options: PerfTargetOptions & { command?: string[] }) => {
     const outputMode = outputModeOf(options, context);
     try {
       const analyzer = createAnalyzer(options);
       const target = await resolveTarget(options, context);
       const result = await analyzer.compose.memoryProfile(target, {
         durationMs: options.duration === undefined ? 10000 : toInt(options.duration, 10000),
+        ...(options.command === undefined ? {} : { command: options.command }),
       });
       emitResult("memory", result, outputMode);
     } catch (error) {
@@ -526,8 +527,8 @@ export function registerPerfCommands(
   });
 
   targetFlags(
-    perf.command("lock").description("Lock contention and race analysis").option("--tool <tool>", "Tool: auto|jstack|async-profiler|helgrind|drd"),
-  ).action(async (options: PerfTargetOptions & { tool?: string }) => {
+    perf.command("lock").description("Lock contention and race analysis").option("--tool <tool>", "Tool: auto|jstack|async-profiler|perf-lock|helgrind|drd").option("--command <command...>", "Wrapped launch command for helgrind/drd"),
+  ).action(async (options: PerfTargetOptions & { tool?: string; command?: string[] }) => {
     const outputMode = outputModeOf(options, context);
     try {
       const analyzer = createAnalyzer(options);
@@ -537,6 +538,7 @@ export function registerPerfCommands(
       const result = await analyzer.compose.lock(target, {
         durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
         tool,
+        ...(options.command === undefined ? {} : { command: options.command }),
       });
       emitResult("lock", result, outputMode);
     } catch (error) {
@@ -719,12 +721,12 @@ export function registerPerfCommands(
       const target = await resolveTarget(options, context);
       emitResult(
         "go-trace",
-        await analyzer.goTrace.trace(target, {
+        await analyzer.compose.traceAnalysis(target, {
           durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
+          ...(options.file === undefined ? {} : { file: options.file }),
         }),
         outputMode,
       );
-      void options.file;
     } catch (error) {
       handleFailure(error, outputMode);
     }
@@ -760,21 +762,35 @@ export function registerPerfCommands(
     },
   );
 
-  targetFlags(perf.command("py-instrument").description("Python low-overhead sampling hint (pyinstrument)")).action(
-    async (options: PerfTargetOptions) => {
-      const outputMode = outputModeOf(options, context);
-      writeMessage("pyinstrument runs by wrapping the program: python -m pyinstrument <script>", outputMode);
-      void options;
-    },
-  );
+  perf
+    .command("py-instrument")
+    .description("Python low-overhead sampling (pyinstrument, wraps a command)")
+    .argument("<command...>", "Command to wrap")
+    .option("--json", "Output in JSON format")
+    .action(async (command: string[], options: { json?: boolean }) => {
+      const outputMode = options.json === true ? "json" : context.getOutputMode();
+      try {
+        const analyzer = createPerfAnalyzer();
+        emitResult("py-instrument", await analyzer.python.pyinstrument(command), outputMode);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
 
-  targetFlags(perf.command("py-scalene").description("Python CPU+memory hint (scalene)")).action(
-    async (options: PerfTargetOptions) => {
-      const outputMode = outputModeOf(options, context);
-      writeMessage("scalene runs by wrapping the program: scalene <script>", outputMode);
-      void options;
-    },
-  );
+  perf
+    .command("py-scalene")
+    .description("Python CPU+memory sampling (scalene, wraps a command)")
+    .argument("<command...>", "Command to wrap")
+    .option("--json", "Output in JSON format")
+    .action(async (command: string[], options: { json?: boolean }) => {
+      const outputMode = options.json === true ? "json" : context.getOutputMode();
+      try {
+        const analyzer = createPerfAnalyzer();
+        emitResult("py-scalene", await analyzer.python.scalene(command), outputMode);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
 
   targetFlags(perf.command("node-cpu").description("Node CPU sampling (CDP Profiler)")).action(
     async (options: PerfTargetOptions) => {
@@ -1080,4 +1096,47 @@ export function registerPerfCommands(
       }
     },
   );
+
+  perf
+    .command("push")
+    .description("Push folded stacks or pprof files to a continuous profiling collector")
+    .option("--folded <path>", "Folded-stacks input file")
+    .option("--pprof <path>", "Raw pprof file")
+    .option("--url <url>", "Full ingest URL for folded text")
+    .option("--server <address>", "Collector address for Pyroscope / Alloy")
+    .option("--name <name>", "Profile name")
+    .option("--app <name>", "Application name for Pyroscope / Alloy")
+    .option("--json", "Output in JSON format")
+    .action(async (options: { folded?: string; pprof?: string; url?: string; server?: string; name?: string; app?: string; json?: boolean }) => {
+      const outputMode = options.json === true ? "json" : context.getOutputMode();
+      try {
+        const { readFile } = await import("node:fs/promises");
+        const { pushFoldedStacks, pushPyroscope } = await import("../perf/continuous.js");
+        if (options.folded !== undefined) {
+          const content = await readFile(options.folded, "utf8");
+          if (options.url !== undefined) {
+            emitResult("push", await pushFoldedStacks(content, { url: options.url, name: options.name ?? "cpu" }), outputMode);
+            return;
+          }
+          if (options.server !== undefined) {
+            emitResult("push", await pushPyroscope(content, { serverAddress: options.server, appName: options.app ?? options.name ?? "cpu" }), outputMode);
+            return;
+          }
+          writeError("perf push with --folded requires --url or --server", outputMode);
+          process.exit(1);
+        }
+        if (options.pprof !== undefined) {
+          if (options.server === undefined) {
+            writeError("perf push with --pprof requires --server", outputMode);
+            process.exit(1);
+          }
+          emitResult("push", await pushPyroscope({ pprofFile: options.pprof }, { serverAddress: options.server, appName: options.app ?? options.name ?? "cpu" }), outputMode);
+          return;
+        }
+        writeError("perf push requires --folded or --pprof", outputMode);
+        process.exit(1);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
 }
