@@ -263,7 +263,8 @@ function buildCustomSpec(
 ): LaunchSpec {
   const launchArgs = argsOption(config);
   const tokens = tokenizeCommand(launchCommand);
-  if (tokens.length === 0) {
+  const executable = tokens[0];
+  if (executable === undefined) {
     throw new LaunchError("launch_command_required", "launchCommand is empty");
   }
   const args: string[] = [];
@@ -275,7 +276,7 @@ function buildCustomSpec(
     }
   }
   return {
-    command: substitute(tokens[0]!, config, program),
+    command: substitute(executable, config, program),
     args,
     env: config["env"] as Record<string, string> | undefined,
     cwd: stringOption(config, "cwd"),
@@ -637,8 +638,13 @@ function canRun(command: string[], timeoutMs = 15000): Promise<boolean> {
       resolve(ok);
     };
     let child: ChildProcess;
+    const executable = command[0];
+    if (executable === undefined) {
+      resolve(false);
+      return;
+    }
     try {
-      child = spawn(command[0]!, command.slice(1), { stdio: "ignore" });
+      child = spawn(executable, command.slice(1), { stdio: "ignore" });
     } catch {
       resolve(false);
       return;

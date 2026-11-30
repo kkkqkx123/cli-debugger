@@ -34,7 +34,7 @@ export async function checkLLDBEnvironment(
       };
     }
 
-    const majorMinor = versionMatch[1]!;
+    const majorMinor = versionMatch[1] ?? "";
     const parts = majorMinor.split(".").map(Number);
     const major = parts[0] ?? 0;
     const minor = parts[1] ?? 0;

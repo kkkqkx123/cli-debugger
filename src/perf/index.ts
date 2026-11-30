@@ -56,6 +56,22 @@ export * from "./tools/jfr.js";
 export * from "./tools/async-profiler.js";
 export * from "./tools/go-trace.js";
 export * from "./tools/node-report.js";
+export * from "./tools/ptrace.js";
+export * from "./tools/rust.js";
+export * from "./tools/dotnet.js";
+export * from "./tools/ruby.js";
+export * from "./tools/php.js";
+export * from "./parsers/speedscope.js";
+export * from "./parsers/criterion.js";
+export * from "./parsers/dhat.js";
+export * from "./parsers/dotnet-counters.js";
+export * from "./parsers/sos-histo.js";
+export * from "./parsers/sos-threads.js";
+export * from "./parsers/rbspy.js";
+export * from "./parsers/stackprof.js";
+export * from "./parsers/phpspy.js";
+export * from "./parsers/spx.js";
+export * from "./parsers/xhprof.js";
 export * from "./api/prober.js";
 export * from "./api/analyzer.js";
 export * from "./api/heap.js";
@@ -72,6 +88,11 @@ export * from "./api/go-trace.js";
 export * from "./api/node-report.js";
 export * from "./api/native.js";
 export * from "./api/system.js";
+export * from "./api/rust.js";
+export * from "./api/dotnet.js";
+export * from "./api/ruby.js";
+export * from "./api/php.js";
+export * from "./runtime/index.js";
 export * from "./compose/index.js";
 export * from "./report.js";
 export * from "./security.js";
@@ -133,6 +154,66 @@ const DEFAULT_TOOLS: CommandToolDefinition[] = [
     executable: "pidstat",
     platforms: ["linux"],
     overhead: "low",
+  },
+  {
+    name: "cargo",
+    platforms: ["linux", "darwin", "win32"],
+    overhead: "medium",
+    suggestions: ["Install the Rust toolchain and cargo-flamegraph."],
+  },
+  {
+    name: "dotnet-trace",
+    platforms: ["linux", "darwin", "win32"],
+    overhead: "low",
+    suggestions: ['Install it with dotnet tool install -g dotnet-trace.'],
+  },
+  {
+    name: "dotnet-counters",
+    platforms: ["linux", "darwin", "win32"],
+    overhead: "low",
+    suggestions: ['Install it with dotnet tool install -g dotnet-counters.'],
+  },
+  {
+    name: "dotnet-dump",
+    platforms: ["linux", "darwin", "win32"],
+    overhead: "high",
+    suggestions: ['Install it with dotnet tool install -g dotnet-dump.'],
+  },
+  {
+    name: "dotnet-gcdump",
+    platforms: ["linux", "darwin", "win32"],
+    overhead: "high",
+    suggestions: ['Install it with dotnet tool install -g dotnet-gcdump.'],
+  },
+  {
+    name: "rbspy",
+    platforms: ["linux", "darwin"],
+    overhead: "medium",
+    suggestions: ["Install rbspy and grant CAP_SYS_PTRACE for attach."],
+  },
+  {
+    name: "stackprof",
+    platforms: ["linux", "darwin"],
+    overhead: "medium",
+    suggestions: ["Install stackprof with gem install stackprof."],
+  },
+  {
+    name: "ruby-prof",
+    platforms: ["linux", "darwin"],
+    overhead: "medium",
+    suggestions: ["Install ruby-prof with gem install ruby-prof."],
+  },
+  {
+    name: "memory_profiler",
+    platforms: ["linux", "darwin"],
+    overhead: "medium",
+    suggestions: ["Install memory_profiler with gem install memory_profiler."],
+  },
+  {
+    name: "phpspy",
+    platforms: ["linux"],
+    overhead: "medium",
+    suggestions: ["Install phpspy and grant CAP_SYS_PTRACE for attach."],
   },
 ];
 

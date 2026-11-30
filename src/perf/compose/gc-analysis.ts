@@ -7,6 +7,7 @@
 
 import type { PerfConfig } from "../../types/config.js";
 import type { Finding, GcAnalysisResult, PerfTarget } from "../types.js";
+import { resolveRuntimeProvider } from "../runtime/index.js";
 
 /** Options for gcAnalysis */
 export interface GcAnalysisComposeOptions {
@@ -23,6 +24,22 @@ export async function gcAnalysis(
 ): Promise<GcAnalysisResult> {
   const config = deps.config ?? {};
   const findings: Finding[] = [];
+
+  const provider = resolveRuntimeProvider(target.runtime);
+  if (provider?.gc !== undefined) {
+    const provided = await provider.gc(
+      target,
+      {
+        ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
+        ...(options.intervalMs === undefined ? {} : { intervalMs: options.intervalMs }),
+        ...(options.traceGcLog === undefined ? {} : { traceGcLog: options.traceGcLog }),
+      },
+      { config },
+    );
+    if (provided !== null) {
+      return provided;
+    }
+  }
 
   if (target.remote === true && target.jmxEndpoint !== undefined) {
     const { isJstatdEndpoint, parseJstatdEndpoint } = await import("../remote.js");

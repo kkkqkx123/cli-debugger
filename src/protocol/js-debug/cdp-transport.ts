@@ -153,7 +153,8 @@ export class CdpTransport {
     }
 
     await new Promise<void>((resolve, reject) => {
-      const ws = new WebSocket(wsUrl!, { handshakeTimeout: this.timeout });
+      const url = wsUrl;
+      const ws = new WebSocket(url, { handshakeTimeout: this.timeout });
       this.ws = ws;
       const timer = setTimeout(() => {
         ws.terminate();
@@ -222,6 +223,7 @@ export class CdpTransport {
       );
     }
     const id = this.nextId++;
+    const ws = this.ws;
     return new Promise<Record<string, unknown>>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
@@ -236,7 +238,7 @@ export class CdpTransport {
       }, this.timeout);
       this.pending.set(id, { resolve, reject, timer });
       try {
-        this.ws!.send(JSON.stringify({ id, method, params: params ?? {} }));
+        ws.send(JSON.stringify({ id, method, params: params ?? {} }));
       } catch (err) {
         clearTimeout(timer);
         this.pending.delete(id);

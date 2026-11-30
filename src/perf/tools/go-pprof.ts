@@ -46,6 +46,7 @@ export function ensurePprofTarget(target: PerfTarget): void {
   }
   if (
     target.runtime !== "go" &&
+    target.runtime !== "rust" &&
     target.runtime !== "native" &&
     target.runtime !== "unknown" &&
     target.pprofEndpoint === undefined

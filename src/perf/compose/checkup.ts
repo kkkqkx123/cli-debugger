@@ -13,6 +13,8 @@ import type {
   Finding,
   PerfTarget,
 } from "../types.js";
+import { resolveRuntimeProvider } from "../runtime/index.js";
+import type { RuntimeProfilerProvider } from "../runtime/provider.js";
 import { evaluateRules, type RuleContext } from "./rules.js";
 
 /** Options for performanceCheckup */
@@ -91,7 +93,16 @@ export async function performanceCheckup(
     );
   }
 
-  if (target.runtime === "jvm") {
+  const provider = resolveRuntimeProvider(target.runtime);
+  const legacyRuntime =
+    target.runtime === "jvm" ||
+    target.runtime === "go" ||
+    target.runtime === "python" ||
+    target.runtime === "js";
+
+  if (provider !== undefined && !legacyRuntime) {
+    await collectFromProvider(report, degradations, target, options, config, provider);
+  } else if (target.runtime === "jvm") {
     await collectJvm(report, degradations, target, options, config);
   } else if (target.runtime === "go") {
     await collectGo(report, degradations, target, options, config);
@@ -103,7 +114,11 @@ export async function performanceCheckup(
     await collectNative(report, degradations, target, options, config);
   }
 
-  if (target.runtime !== "jvm" && options.includeCpuProfile === true) {
+  if (
+    provider === undefined &&
+    target.runtime !== "jvm" &&
+    options.includeCpuProfile === true
+  ) {
     await collectCpu(report, degradations, target, options, config);
   }
 
@@ -120,8 +135,112 @@ export async function performanceCheckup(
   return report;
 }
 
-function buildRuleContext(report: CheckupReport): RuleContext {
-  const sections = report.sections;
+async function collectFromProvider(
+  report: CheckupReport,
+  degradations: Degradation[],
+  target: PerfTarget,
+  options: CheckupOptions,
+  config: Partial<PerfConfig>,
+  provider: RuntimeProfilerProvider,
+): Promise<void> {
+  const context = { config };
+  if (provider.cpu !== undefined && options.includeCpuProfile !== false) {
+    try {
+      const profile = await provider.cpu(
+        target,
+        { durationMs: options.cpuDurationMs ?? 5000 },
+        context,
+      );
+      if (profile !== null) {
+        report.sections.cpu = profile;
+      } else {
+        degradations.push(
+          degradation("cpu", `CPU profiling is unavailable for ${target.runtime}`),
+        );
+      }
+    } catch (error) {
+      degradations.push(
+        degradation(
+          "cpu",
+          error instanceof Error ? error.message : "CPU profile failed",
+          `Enable the ${target.runtime} profiler or pass an explicit endpoint.`,
+        ),
+      );
+    }
+  }
+  if (provider.memory !== undefined) {
+    try {
+      const memory = await provider.memory(target, { top: 20 }, context);
+      if (memory !== null) {
+        report.sections.memory = memory;
+      } else {
+        degradations.push(
+          degradation(
+            "memory",
+            `Memory profiling for ${target.runtime} requires a wrapped launch command`,
+            "Pass --command to profile a launched program.",
+          ),
+        );
+      }
+    } catch (error) {
+      degradations.push(
+        degradation(
+          "memory",
+          error instanceof Error ? error.message : "Memory profile failed",
+          `Install the ${target.runtime} heap tooling or wrap the program launch.`,
+        ),
+      );
+    }
+  }
+  if (provider.gc !== undefined) {
+    try {
+      const gc = await provider.gc(
+        target,
+        {
+          durationMs: options.gcDurationMs ?? 5000,
+          intervalMs: options.gcIntervalMs ?? 1000,
+        },
+        context,
+      );
+      if (gc !== null) {
+        report.sections.gc = gc;
+      }
+    } catch (error) {
+      degradations.push(
+        degradation("gc", error instanceof Error ? error.message : "GC analysis failed"),
+      );
+    }
+  } else {
+    degradations.push(
+      degradation(
+        "gc",
+        `GC analysis does not apply to runtime ${target.runtime}`,
+      ),
+    );
+  }
+  if (provider.threads !== undefined) {
+    try {
+      const threads = await provider.threads(target, {}, context);
+      if (threads !== null) {
+        report.sections.threads = threads;
+      } else {
+        degradations.push(
+          degradation("threads", `Thread dumps are unavailable for ${target.runtime}`),
+        );
+      }
+    } catch (error) {
+      degradations.push(
+        degradation(
+          "threads",
+          error instanceof Error ? error.message : "Thread dump failed",
+          `Verify ptrace permissions for the ${target.runtime} sampler.`,
+        ),
+      );
+    }
+  }
+}
+
+function buildRuleContext(report: CheckupReport): RuleContext {  const sections = report.sections;
   const memory = sections.memory as
     | { heapUsage?: { used: number; max: number } }
     | { totalBytes?: number }

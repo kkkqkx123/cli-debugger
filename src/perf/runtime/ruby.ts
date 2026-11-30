@@ -1,0 +1,25 @@
+/**
+ * Ruby runtime provider
+ */
+
+import { RubyProfiler } from "../api/ruby.js";
+import type { RuntimeProfilerProvider } from "./provider.js";
+
+/** Ruby provider backed by rbspy */
+export const rubyRuntimeProvider: RuntimeProfilerProvider = {
+  runtime: "ruby",
+  async cpu(target, options, context) {
+    return new RubyProfiler({ config: context.config }).cpu(target, {
+      ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
+    });
+  },
+  async memory(_target, options, context) {
+    if (options.command === undefined || options.command.length === 0) {
+      return null;
+    }
+    return new RubyProfiler({ config: context.config }).memory(options.command);
+  },
+  async threads(target, _options, context) {
+    return new RubyProfiler({ config: context.config }).dump(target);
+  },
+};

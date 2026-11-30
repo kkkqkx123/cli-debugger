@@ -7,6 +7,7 @@
 
 import type { PerfConfig } from "../../types/config.js";
 import type { Finding, MemoryProfileResult, PerfTarget } from "../types.js";
+import { resolveRuntimeProvider } from "../runtime/index.js";
 
 /** Options for memoryProfile */
 export interface MemoryProfileComposeOptions {
@@ -25,6 +26,35 @@ export async function memoryProfile(
   const config = deps.config ?? {};
   const top = options.top ?? 20;
   const findings: Finding[] = [];
+
+  const provider = resolveRuntimeProvider(target.runtime);
+  if (provider?.memory !== undefined) {
+    const provided = await provider.memory(
+      target,
+      {
+        top,
+        ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
+        ...(options.command === undefined ? {} : { command: options.command }),
+        ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
+      },
+      { config },
+    );
+    if (provided !== null) {
+      return {
+        runtime: target.runtime,
+        tool: provided.tool,
+        currentBytes: provided.peakBytes,
+        peakBytes: provided.peakBytes,
+        topAllocs: provided.topAllocs.slice(0, top).map((entry) => ({
+          location: entry.location,
+          bytes: entry.sizeBytes,
+          count: entry.count,
+        })),
+        timeline: provided.timeline.map((entry) => ({ t: entry.t, bytes: entry.heapBytes })),
+        findings,
+      };
+    }
+  }
 
   if (target.runtime === "jvm") {
     const { HeapAnalyzer } = await import("../api/heap.js");

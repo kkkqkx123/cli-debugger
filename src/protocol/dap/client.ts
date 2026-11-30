@@ -1200,8 +1200,9 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     const neverSupported: Record<string, boolean> = {};
 
     // Check always-supported features first
-    if (feature in alwaysSupported) {
-      return alwaysSupported[feature]!;
+    const alwaysSupportedValue = alwaysSupported[feature];
+    if (alwaysSupportedValue !== undefined) {
+      return alwaysSupportedValue;
     }
 
     // Check never-supported features
@@ -1642,7 +1643,9 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
         ? "python"
         : this.adapterConfig.runtimeName === "js"
           ? "js"
-          : "unknown";
+          : this.adapterConfig.runtimeName === "dotnet"
+            ? "dotnet"
+            : "unknown";
     return {
       launchPid: this.targetProcessId,
       runtime,

@@ -36,6 +36,21 @@ export const OVERHEAD_LEVELS: Record<string, PerfOverhead> = {
   massif: "high",
   helgrind: "high",
   cachegrind: "high",
+  "pprof-rs": "low",
+  "dotnet-monitor": "low",
+  "dotnet-trace": "low",
+  "dotnet-counters": "low",
+  "cargo-flamegraph": "medium",
+  rbspy: "medium",
+  stackprof: "medium",
+  "ruby-prof": "medium",
+  "memory-profiler": "medium",
+  phpspy: "medium",
+  "php-spx": "medium",
+  xhprof: "medium",
+  "dotnet-dump": "high",
+  "dotnet-gcdump": "high",
+  xdebug: "high",
 };
 
 /** Overhead level lookup with a safe default */

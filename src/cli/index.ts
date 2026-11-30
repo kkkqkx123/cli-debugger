@@ -394,9 +394,11 @@ program
       // Handle --attach option (format: host:port)
       if (options.attach) {
         const match = options.attach.match(/^(.+):(\d+)$/);
-        if (match) {
-          options.host = match[1]!;
-          options.port = match[2]!;
+        const host = match?.[1];
+        const port = match?.[2];
+        if (host !== undefined && port !== undefined) {
+          options.host = host;
+          options.port = port;
           writeMessage(`Remote attach mode: connecting to ${options.attach}`, outputMode);
         } else {
           writeError("Invalid --attach format. Use host:port (e.g., 192.168.1.100:5005)", outputMode);

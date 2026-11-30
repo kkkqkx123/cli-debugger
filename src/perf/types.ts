@@ -7,7 +7,17 @@
  */
 
 /** Runtime classification for a performance target */
-export type PerfRuntime = "jvm" | "go" | "python" | "js" | "native" | "unknown";
+export type PerfRuntime =
+  | "jvm"
+  | "go"
+  | "python"
+  | "js"
+  | "rust"
+  | "dotnet"
+  | "ruby"
+  | "php"
+  | "native"
+  | "unknown";
 
 /** How a target was discovered */
 export type PerfTargetSource = "pid" | "port" | "name" | "endpoint";
@@ -32,6 +42,8 @@ export interface PerfTargetHint {
   pprofEndpoint?: string;
   /** JMX / JFR streaming endpoint */
   jmxEndpoint?: string;
+  /** dotnet-monitor HTTP endpoint */
+  dotnetMonitorEndpoint?: string;
   /** Remote host, when the target is not on localhost */
   host?: string;
   /** Process name hint for platforms without a PID */
@@ -61,10 +73,14 @@ export interface PerfTarget {
   cdpEndpoint?: string;
   /** JMX / JFR streaming endpoint */
   jmxEndpoint?: string;
+  /** dotnet-monitor HTTP endpoint */
+  dotnetMonitorEndpoint?: string;
   /** SSH endpoint (ssh://user@host[:port]) for remote tool execution */
   sshEndpoint?: string;
   /** Python interpreter path */
   pythonPath?: string;
+  /** Optional language label when several runtimes share one binary */
+  language?: string;
   source: PerfTargetSource;
   /** Debug session associated with this target */
   sessionId?: string;
@@ -263,7 +279,15 @@ export interface CpuProfile {
     | "py-spy"
     | "go-pprof"
     | "node-cpuprof"
-    | "cdp";
+    | "cdp"
+    | "pprof-rs"
+    | "cargo-flamegraph"
+    | "dotnet-trace"
+    | "rbspy"
+    | "stackprof"
+    | "phpspy"
+    | "php-spx"
+    | "xdebug";
   durationMs: number;
   sampleCount: number;
   foldedStacks: string[];
@@ -373,7 +397,17 @@ export interface PerfEventCounters {
 
 /** Native heap profile shared by massif / heaptrack / gperftools */
 export interface MemoryProfile {
-  tool: "massif" | "heaptrack" | "gperftools" | "tracemalloc";
+  tool:
+    | "massif"
+    | "heaptrack"
+    | "gperftools"
+    | "tracemalloc"
+    | "pprof-rs"
+    | "dhat"
+    | "dotnet-gcdump"
+    | "sos-histo"
+    | "php-spx"
+    | "ruby-memory-profiler";
   peakBytes: number;
   topAllocs: Array<{ location: string; sizeBytes: number; count: number }>;
   timeline: Array<{ t: number; heapBytes: number; heapExtraBytes?: number }>;
@@ -381,7 +415,7 @@ export interface MemoryProfile {
 
 /** Function-level call profile shared by callgrind / gprof */
 export interface CallProfile {
-  tool: "callgrind" | "gprof" | "gperftools";
+  tool: "callgrind" | "gprof" | "gperftools" | "criterion" | "ruby-prof" | "xhprof" | "php-spx";
   functions: Array<{ function: string; inclusiveMs: number; selfMs: number; calls: number }>;
 }
 
@@ -523,7 +557,20 @@ export interface HeapDiffResult {
 /** Result of memoryProfile composition */
 export interface MemoryProfileResult {
   runtime: PerfRuntime;
-  tool: "jmap" | "pprof" | "tracemalloc" | "cdp-heap" | "massif" | "heaptrack";
+  tool:
+    | "jmap"
+    | "pprof"
+    | "tracemalloc"
+    | "cdp-heap"
+    | "massif"
+    | "heaptrack"
+    | "gperftools"
+    | "pprof-rs"
+    | "dhat"
+    | "dotnet-gcdump"
+    | "sos-histo"
+    | "php-spx"
+    | "ruby-memory-profiler";
   currentBytes: number;
   peakBytes: number;
   topAllocs: Array<{ location: string; bytes: number; count: number }>;

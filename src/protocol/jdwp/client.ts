@@ -939,7 +939,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
       );
     }
 
-    const refTypeID = parts[1]!;
+    const refTypeID = parts[1] ?? "";
     const fields = await referenceType.getFields(executor, refTypeID);
     if (fields.length === 0) {
       return [];
@@ -954,7 +954,10 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
 
     const result: ExpandedVariable[] = [];
     for (let i = 0; i < fields.length; i++) {
-      const field = fields[i]!;
+      const field = fields[i];
+      if (field === undefined) {
+        continue;
+      }
       const tag = tags[i] ?? 0;
       const value = values[i];
       const isPrimitive = this.isPrimitiveTag(tag);
@@ -2051,7 +2054,8 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
     return this.executeCommand(async (executor) => {
       // Get the current frame's class context
       const frames = await thread.getThreadFrames(executor, threadId, frameIndex, 1);
-      if (frames.length === 0 || !frames[0]) {
+      const frame = frames[0];
+      if (frame === undefined) {
         throw new APIError(
           ErrorType.CommandError,
           ErrorCodes.ResourceNotFound,
@@ -2059,8 +2063,6 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
           { threadId, frameIndex },
         );
       }
-
-      const frame = frames[0];
 
       // Get all loaded classes for fuzzy matching
       const allClasses = await vm.getAllClasses(executor);
@@ -2119,15 +2121,15 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
 
       // No symbol name: return info about the current class
       try {
-        const signatures = await referenceType.getSignature(executor, frame!.location);
+        const signatures = await referenceType.getSignature(executor, frame.location);
         const readableName = signatures
           ? signatures.replace(/^L|;$/g, "").replace(/\//g, ".")
-          : `class_${frame!.location}`;
+          : `class_${frame.location}`;
 
         return {
           name: readableName,
           type: "code",
-          address: parseInt(frame!.location, 16) || 0,
+          address: parseInt(frame.location, 16) || 0,
           size: 0,
           module: "java",
         };

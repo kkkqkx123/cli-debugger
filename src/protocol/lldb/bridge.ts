@@ -137,6 +137,15 @@ export class LLDBBridge {
     }
 
     const id = ++this.requestId;
+    const bridgeProcess = this.process;
+    const stdin = bridgeProcess.stdin;
+    if (stdin === null) {
+      throw new APIError(
+        ErrorType.ConnectionError,
+        ErrorCodes.ConnectionClosed,
+        "Bridge process not running",
+      );
+    }
     // Convert camelCase to snake_case for Python handlers
     const pythonMethod = camelToSnake(method);
     const request = createRequest(id, pythonMethod, params);
@@ -161,7 +170,7 @@ export class LLDBBridge {
       });
 
       const message = serializeRequest(request);
-      this.process!.stdin!.write(message);
+      stdin.write(message);
     });
   }
 

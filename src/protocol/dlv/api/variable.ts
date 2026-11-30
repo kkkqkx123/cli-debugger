@@ -206,22 +206,25 @@ export function parseVariableValue(variable: DlvVariable): unknown {
         },
         {} as Record<string, unknown>,
       );
-    case 9: // Interface
+    case 9: { // Interface
       if (variable.value === "nil") {
         return null;
       }
+      const firstChild = variable.children[0];
       return {
         type: variable.type,
-        value: variable.children.length > 0
-          ? parseVariableValue(variable.children[0]!)
-          : variable.value,
+        value:
+          firstChild === undefined ? variable.value : parseVariableValue(firstChild),
       };
+    }
     case 10: // Map
       return variable.children.reduce(
         (map, pair) => {
-          if (pair.children.length >= 2) {
-            const key = parseVariableValue(pair.children[0]!);
-            const value = parseVariableValue(pair.children[1]!);
+          const keyChild = pair.children[0];
+          const valueChild = pair.children[1];
+          if (keyChild !== undefined && valueChild !== undefined) {
+            const key = parseVariableValue(keyChild);
+            const value = parseVariableValue(valueChild);
             map.set(key, value);
           }
           return map;

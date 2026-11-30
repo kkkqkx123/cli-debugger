@@ -24,6 +24,24 @@ export const PerfPresets = {
   native: {
     allowDestructive: false,
   },
+  rust: {
+    timeout: 30_000,
+    allowDestructive: false,
+  },
+  dotnet: {
+    timeout: 30_000,
+    dotnetMonitorEndpoint: "http://127.0.0.1:52323",
+    allowDestructive: false,
+  },
+  ruby: {
+    timeout: 30_000,
+    rubySampler: "rbspy",
+    allowDestructive: false,
+  },
+  php: {
+    timeout: 30_000,
+    allowDestructive: false,
+  },
 } satisfies Record<string, Partial<PerfConfig>>;
 
 /** Validate and fill defaults for a partial perf configuration */

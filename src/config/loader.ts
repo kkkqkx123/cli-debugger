@@ -126,6 +126,8 @@ export class ConfigLoader {
       ["DEBUGGER_PERF_JDK_HOME", "jdkHome"],
       ["DEBUGGER_PERF_GO_PPROF_ENDPOINT", "goPprofEndpoint"],
       ["DEBUGGER_PERF_JMX_ENDPOINT", "jmxEndpoint"],
+      ["DEBUGGER_PERF_DOTNET_MONITOR", "dotnetMonitorEndpoint"],
+      ["DEBUGGER_PERF_RUBY_SAMPLER", "rubySampler"],
       ["DEBUGGER_PERF_OUTPUT_DIR", "outputDir"],
     ];
     for (const [envKey, field] of stringKeys) {

@@ -177,6 +177,17 @@ export class CdpDebugClient {
     return this.connected && this.transport !== null && this.transport.isConnected();
   }
 
+  private requireTransport(): CdpTransport {
+    if (this.transport === null) {
+      throw new APIError(
+        ErrorType.ConnectionError,
+        ErrorCodes.ConnectionClosed,
+        "Not connected",
+      );
+    }
+    return this.transport;
+  }
+
   // ==================== Metadata ====================
 
   async version(): Promise<VersionInfo> {
@@ -274,7 +285,7 @@ export class CdpDebugClient {
     }
     if (this.paused) return;
     this.expectedPause = true;
-    await this.transport!.send("Debugger.pause");
+    await this.requireTransport().send("Debugger.pause");
   }
 
   async resume(_threadId?: string): Promise<void> {
@@ -289,7 +300,7 @@ export class CdpDebugClient {
     this.paused = false;
     this.pausedCallFrames = [];
     this.lastException = null;
-    await this.transport!.send("Debugger.resume");
+    await this.requireTransport().send("Debugger.resume");
   }
 
   async stepInto(_threadId: string): Promise<void> {
@@ -323,7 +334,7 @@ export class CdpDebugClient {
         "Cannot step while the target is running; pause or hit a breakpoint first",
       );
     }
-    await this.transport!.send(method);
+    await this.requireTransport().send(method);
   }
 
   // ==================== Breakpoint Management ====================
@@ -364,7 +375,7 @@ export class CdpDebugClient {
     // Conditions are evaluated client-side (see handlePaused): some V8/CDP
     // combinations silently skip conditional breakpoints, so we do not pass
     // the condition to the debugger and instead re-evaluate on each hit.
-    const response = await this.transport!.send("Debugger.setBreakpointByUrl", {
+    const response = await this.requireTransport().send("Debugger.setBreakpointByUrl", {
       urlRegex,
       lineNumber: line - 1,
       columnNumber: 0,
@@ -445,7 +456,7 @@ export class CdpDebugClient {
       // Re-create the CDP breakpoint from the recorded location
       const { sourcePath, line } = parseLocation(bp.location);
       const url = pathToFileURL(path.resolve(sourcePath)).href;
-      const response = await this.transport!.send("Debugger.setBreakpointByUrl", {
+      const response = await this.requireTransport().send("Debugger.setBreakpointByUrl", {
         urlRegex: `^${escapeRegexSpecialChars(url)}$`,
         lineNumber: line - 1,
         columnNumber: 0,
@@ -525,7 +536,7 @@ export class CdpDebugClient {
         "setField requires a valid object id",
       );
     }
-    await this.transport!.send("Runtime.callFunctionOn", {
+    await this.requireTransport().send("Runtime.callFunctionOn", {
       objectId,
       functionDeclaration: "function(name, val) { this[name] = val; }",
       arguments: [{ value: fieldId }, { value: value as never }],
@@ -549,7 +560,7 @@ export class CdpDebugClient {
         "No paused call frame found for expression evaluation",
       );
     }
-    const response = await this.transport!.send("Debugger.evaluateOnCallFrame", {
+    const response = await this.requireTransport().send("Debugger.evaluateOnCallFrame", {
       callFrameId: frame.callFrameId,
       expression,
       returnByValue: false,
@@ -573,7 +584,7 @@ export class CdpDebugClient {
     // numeric executionContextId here, which we do not track, so the context
     // selection is not forwarded to Runtime.evaluate.
     void context;
-    const response = await this.transport!.send("Runtime.evaluate", {
+    const response = await this.requireTransport().send("Runtime.evaluate", {
       expression,
       returnByValue: false,
     });
@@ -586,7 +597,7 @@ export class CdpDebugClient {
 
   async getRuntimeInfo(): Promise<{ runtime: string; version: string; description: string }> {
     try {
-      const response = await this.transport!.send("Runtime.evaluate", {
+      const response = await this.requireTransport().send("Runtime.evaluate", {
         expression: "process.version",
         returnByValue: true,
       });
@@ -606,7 +617,7 @@ export class CdpDebugClient {
     maxChildren: number = 50,
   ): Promise<ExpandedVariable[]> {
     if (!objectId || objectId === "0") return [];
-    const response = await this.transport!.send("Runtime.getProperties", {
+    const response = await this.requireTransport().send("Runtime.getProperties", {
       objectId,
       ownProperties: true,
     });
@@ -909,7 +920,7 @@ export class CdpDebugClient {
   }
 
   private async getPropertiesAsVariables(objectId: string): Promise<Variable[]> {
-    const response = await this.transport!.send("Runtime.getProperties", {
+    const response = await this.requireTransport().send("Runtime.getProperties", {
       objectId,
       ownProperties: true,
     });

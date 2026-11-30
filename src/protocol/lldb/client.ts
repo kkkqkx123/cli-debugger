@@ -443,8 +443,8 @@ export class LLDBClient implements ExtendedDebugProtocol {
       );
     }
 
-    const threadId = parseInt(parts[0]!, 10);
-    const frameIndex = parseInt(parts[1]!, 10);
+    const threadId = parseInt(parts[0] ?? "", 10);
+    const frameIndex = parseInt(parts[1] ?? "", 10);
     const varName = parts.slice(2).join(":");
 
     const fields = await this.bridge.call<LLDBVariable[]>("fields", {
@@ -473,8 +473,8 @@ export class LLDBClient implements ExtendedDebugProtocol {
       );
     }
 
-    const threadId = parseInt(parts[0]!, 10);
-    const frameIndex = parseInt(parts[1]!, 10);
+    const threadId = parseInt(parts[0] ?? "", 10);
+    const frameIndex = parseInt(parts[1] ?? "", 10);
     const varName = parts.slice(2).join(":");
     const expression = `${varName}.${fieldId} = ${JSON.stringify(value)}`;
 

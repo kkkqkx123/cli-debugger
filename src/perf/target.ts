@@ -57,6 +57,10 @@ function normalizeRuntime(runtime: string | undefined): PerfRuntime | undefined 
     runtime === "go" ||
     runtime === "python" ||
     runtime === "js" ||
+    runtime === "rust" ||
+    runtime === "dotnet" ||
+    runtime === "ruby" ||
+    runtime === "php" ||
     runtime === "native" ||
     runtime === "unknown"
   ) {
@@ -159,6 +163,10 @@ export class TargetResolver {
 
     if (hint.pprofEndpoint !== undefined) {
       return this.byEndpoint(hint.pprofEndpoint, { ...base, runtime: runtime ?? "go" });
+    }
+
+    if (hint.dotnetMonitorEndpoint !== undefined) {
+      return this.byEndpoint(hint.dotnetMonitorEndpoint, { ...base, runtime: runtime ?? "dotnet" });
     }
 
     if (hint.jmxEndpoint !== undefined) {
@@ -367,6 +375,17 @@ export class TargetResolver {
         kind: "jmx",
       });
     }
+    if (trimmed.startsWith("dotnet-monitor://")) {
+      const hostPart = trimmed.slice("dotnet-monitor://".length);
+      const host = hostPart.split("/")[0]?.split(":")[0] ?? "127.0.0.1";
+      return this.remoteTarget({
+        endpoint: `http://${hostPart}`,
+        host,
+        runtime: extras.runtime ?? "dotnet",
+        sessionId: extras.sessionId,
+        kind: "dotnet-monitor",
+      });
+    }
     let url: URL;
     try {
       url = new URL(endpoint);
@@ -382,6 +401,24 @@ export class TargetResolver {
     const host = url.hostname;
     const port =
       url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port);
+
+    if (extras.runtime === "dotnet") {
+      if (!isLocalHost(host)) {
+        return this.remoteTarget({
+          endpoint,
+          host,
+          runtime: "dotnet",
+          sessionId: extras.sessionId,
+          kind: "dotnet-monitor",
+        });
+      }
+      const local = await this.byPort(port, { ...extras, runtime: "dotnet" });
+      return {
+        ...local,
+        source: "endpoint",
+        dotnetMonitorEndpoint: endpoint,
+      };
+    }
 
     if (!isLocalHost(host)) {
       return this.remoteTarget({
@@ -438,7 +475,7 @@ export class TargetResolver {
     host?: string;
     runtime: PerfRuntime;
     sessionId?: string;
-    kind?: "cdp" | "jmx" | "pprof" | "ssh";
+    kind?: "cdp" | "jmx" | "pprof" | "ssh" | "dotnet-monitor";
   }): Promise<PerfTarget> {
     const kind = options.kind ?? this.endpointKindSafe(options.endpoint);
     return {
@@ -453,7 +490,9 @@ export class TargetResolver {
           ? { jmxEndpoint: options.endpoint }
           : kind === "ssh"
             ? { sshEndpoint: options.endpoint }
-            : { pprofEndpoint: options.endpoint }),
+            : kind === "dotnet-monitor"
+              ? { dotnetMonitorEndpoint: options.endpoint }
+              : { pprofEndpoint: options.endpoint }),
     };
   }
 
@@ -464,12 +503,17 @@ export class TargetResolver {
     return url.pathname.includes("/pprof") ? "pprof" : "pprof";
   }
 
-  private endpointKindSafe(endpoint: string): "cdp" | "jmx" | "pprof" | "ssh" {
+  private endpointKindSafe(
+    endpoint: string,
+  ): "cdp" | "jmx" | "pprof" | "ssh" | "dotnet-monitor" {
     if (endpoint.startsWith("ws://") || endpoint.startsWith("wss://")) {
       return "cdp";
     }
     if (endpoint.startsWith("ssh://")) {
       return "ssh";
+    }
+    if (endpoint.startsWith("dotnet-monitor://")) {
+      return "dotnet-monitor";
     }
     if (
       endpoint.startsWith("service:jmx:") ||
@@ -493,6 +537,18 @@ export class TargetResolver {
     }
     if (/\bjava\b|kotlin|scala|jdk/.test(haystack)) {
       return "jvm";
+    }
+    if (/\bdotnet\b|\bclr\b|\bw3wp\b/.test(haystack)) {
+      return "dotnet";
+    }
+    if (/\bruby\b|\bbundle\b|\brails\b|\bpuma\b|\bsidekiq\b|\bunicorn\b/.test(haystack)) {
+      return "ruby";
+    }
+    if (/\bphp\b|php-fpm|\bcomposer\b|\bartisan\b/.test(haystack)) {
+      return "php";
+    }
+    if (/\brustc?\b|\bcargo\b/.test(haystack)) {
+      return "rust";
     }
     if (/python/.test(haystack)) {
       return "python";

@@ -120,10 +120,11 @@ export function createQuery(
     const active = getActiveThread();
     if (active) return active;
     const threads = await requireClient().threads();
-    if (threads.length === 0) {
+    const firstThread = threads[0];
+    if (firstThread === undefined) {
       throw new Error("No threads available");
     }
-    return threads[0]!.id;
+    return firstThread.id;
   }
 
   return {

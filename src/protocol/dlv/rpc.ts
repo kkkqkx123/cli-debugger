@@ -180,7 +180,20 @@ export class DlvRpcClient {
       });
 
       const message = JSON.stringify(request) + "\n";
-      this.socket!.write(message, "utf8", (err) => {
+      const socket = this.socket;
+      if (socket === null) {
+        clearTimeout(timeoutId);
+        this.pendingRequests.delete(id);
+        reject(
+          new APIError(
+            ErrorType.ConnectionError,
+            ErrorCodes.ConnectionClosed,
+            "Not connected to the Delve RPC server",
+          ),
+        );
+        return;
+      }
+      socket.write(message, "utf8", (err) => {
         if (err) {
           clearTimeout(timeoutId);
           this.pendingRequests.delete(id);

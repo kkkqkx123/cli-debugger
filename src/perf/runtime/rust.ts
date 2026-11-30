@@ -1,0 +1,29 @@
+/**
+ * Rust runtime provider
+ */
+
+import { RustProfiler } from "../api/rust.js";
+import type { RuntimeProfilerProvider } from "./provider.js";
+
+/** Rust provider backed by pprof-rs */
+export const rustRuntimeProvider: RuntimeProfilerProvider = {
+  runtime: "rust",
+  async cpu(target, options, context) {
+    return new RustProfiler({ config: context.config }).cpu(target, {
+      ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    });
+  },
+  async memory(target, options, context) {
+    if (options.command !== undefined && options.command.length > 0) {
+      return new RustProfiler({ config: context.config }).dhat(options.command, {
+        ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
+        ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      });
+    }
+    return new RustProfiler({ config: context.config }).heap(target, {
+      ...(options.top === undefined ? {} : { top: options.top }),
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    });
+  },
+};

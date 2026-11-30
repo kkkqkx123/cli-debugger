@@ -371,10 +371,11 @@ export class Debugger {
 
     const client = this.requireClient();
     const threads = await client.threads();
-    if (threads.length === 0) {
+    const firstThread = threads[0];
+    if (firstThread === undefined) {
       throw new Error("No threads available");
     }
-    const first = threads[0]!.id;
+    const first = firstThread.id;
     this.manager.setActiveThread(first);
     return first;
   }
@@ -911,7 +912,9 @@ export class Debugger {
         const tid = options?.threadId ?? this.manager.getActiveThread();
         const frameIndex = options?.frameIndex ?? this.manager.getActiveFrameIndex();
         if (!tid) return;
-        const result = await client.eval!(expr, tid, frameIndex);
+        const evalFn = client.eval;
+        if (evalFn === undefined) return;
+        const result = await evalFn(expr, tid, frameIndex);
         const serialized = JSON.stringify(result.value);
         if (serialized !== JSON.stringify(lastResult?.value)) {
           const old = lastResult;

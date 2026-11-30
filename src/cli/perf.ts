@@ -15,7 +15,7 @@ import { DaemonCommands } from "../daemon/index.js";
 import { createPerfAnalyzer } from "../perf/index.js";
 import type { PerfAnalyzer } from "../perf/index.js";
 import { TargetResolver } from "../perf/target.js";
-import { PerfError } from "../perf/errors.js";
+import { PerfError, PerfErrorCode } from "../perf/errors.js";
 import { requireDestructiveConsent } from "../perf/security.js";
 import type { PerfTarget } from "../perf/types.js";
 import { writeError, writeMessage, writeResult, writeSuccess, writeTable } from "./formatter.js";
@@ -38,6 +38,7 @@ export interface PerfTargetOptions {
   format?: string;
   duration?: string;
   timeout?: string;
+  runtime?: string;
 }
 
 interface PerfCommandContext {
@@ -76,12 +77,40 @@ function toInt(value: string | undefined, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+const PERF_RUNTIMES = [
+  "jvm",
+  "go",
+  "python",
+  "js",
+  "rust",
+  "dotnet",
+  "ruby",
+  "php",
+  "native",
+  "unknown",
+] as const;
+
+function runtimeOf(value: string | undefined): import("../perf/types.js").PerfRuntime | undefined {
+  if (value === undefined || value === "" || value === "auto") {
+    return undefined;
+  }
+  if ((PERF_RUNTIMES as readonly string[]).includes(value)) {
+    return value as import("../perf/types.js").PerfRuntime;
+  }
+  throw new PerfError(
+    PerfErrorCode.InvalidInput,
+    `Unsupported runtime '${value}'`,
+    [`Use one of: auto, ${PERF_RUNTIMES.join(", ")}.`],
+  );
+}
+
 async function resolveTarget(
   options: PerfTargetOptions,
   context: PerfCommandContext,
 ): Promise<PerfTarget> {
   const resolver = new TargetResolver();
   const sessionId = options.session as string | undefined;
+  const runtime = runtimeOf(options.runtime);
 
   if (options.jmx !== undefined) {
     return resolver.resolve({ jmxEndpoint: options.jmx });
@@ -91,21 +120,38 @@ async function resolveTarget(
     return remoteTargetFromEndpoint(options.remote);
   }
   if (options.pid !== undefined) {
-    return resolver.resolve({ pid: toInt(options.pid, -1), ...(sessionId === undefined ? {} : { sessionId }) });
+    return resolver.resolve({
+      pid: toInt(options.pid, -1),
+      ...(runtime === undefined ? {} : { runtime }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    });
   }
   if (options.port !== undefined) {
-    return resolver.resolve({ port: toInt(options.port, -1), ...(sessionId === undefined ? {} : { sessionId }) });
+    return resolver.resolve({
+      port: toInt(options.port, -1),
+      ...(runtime === undefined ? {} : { runtime }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    });
   }
   if (options.name !== undefined) {
-    return resolver.resolve({ name: options.name, ...(sessionId === undefined ? {} : { sessionId }) });
+    return resolver.resolve({
+      name: options.name,
+      ...(runtime === undefined ? {} : { runtime }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    });
   }
   if (options.endpoint !== undefined) {
-    return resolver.resolve({ endpoint: options.endpoint, ...(sessionId === undefined ? {} : { sessionId }) });
+    return resolver.resolve({
+      endpoint: options.endpoint,
+      ...(runtime === undefined ? {} : { runtime }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    });
   }
   if (sessionId !== undefined) {
-    if (context.isDaemonMode() && context.getDaemonClient()) {
+    const daemonClient = context.getDaemonClient();
+    if (context.isDaemonMode() && daemonClient !== null) {
       try {
-        const hint = (await context.getDaemonClient()!.request(
+        const hint = (await daemonClient.request(
           DaemonCommands.perfResolveTarget,
           {},
           sessionId,
@@ -222,7 +268,8 @@ export function registerPerfCommands(
       .option("--format <format>", "Report format: json or markdown", "json")
       .option("--yes", "Confirm destructive operations")
       .option("--allow-destructive", "Allow STW / dump operations")
-      .option("--duration <ms>", "Sampling duration in milliseconds");
+      .option("--duration <ms>", "Sampling duration in milliseconds")
+      .option("--runtime <runtime>", "Runtime override: auto, rust, dotnet, ruby or php");
 
   targetFlags(
     perf
@@ -1139,4 +1186,343 @@ export function registerPerfCommands(
         handleFailure(error, outputMode);
       }
     });
+
+  // P1 language-specific commands
+
+  targetFlags(perf.command("rust-cpu").description("Rust CPU profile (pprof-rs)")).action(
+    async (options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const analyzer = createAnalyzer(options);
+        const target = await resolveTarget(options, context);
+        emitResult(
+          "rust-cpu",
+          await analyzer.rust.cpu(target, {
+            durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
+          }),
+          outputMode,
+        );
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    },
+  );
+
+  targetFlags(perf.command("rust-heap").description("Rust heap profile (pprof-rs)")).action(
+    async (options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const analyzer = createAnalyzer(options);
+        const target = await resolveTarget(options, context);
+        emitResult("rust-heap", await analyzer.rust.heap(target), outputMode);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    },
+  );
+
+  targetFlags(
+    perf.command("rust-flame").description("Rust flame graph (cargo flamegraph)").option("--out <path>", "SVG output file"),
+  ).action(async (options: PerfTargetOptions & { out?: string }) => {
+    const outputMode = outputModeOf(options, context);
+    try {
+      const analyzer = createAnalyzer(options);
+      const target = await resolveTarget(options, context);
+      emitResult(
+        "rust-flame",
+        await analyzer.rust.flamegraph(target.pid, {
+          ...(options.out === undefined ? {} : { outputFile: options.out }),
+        }),
+        outputMode,
+      );
+    } catch (error) {
+      handleFailure(error, outputMode);
+    }
+  });
+
+  perf
+    .command("rust-bench")
+    .description("Rust benchmarks (cargo bench + criterion estimates)")
+    .option("--dir <path>", "Cargo project directory")
+    .option("--json", "Output in JSON format")
+    .action(async (options: { dir?: string; json?: boolean }) => {
+      const outputMode = options.json === true ? "json" : context.getOutputMode();
+      try {
+        const analyzer = createPerfAnalyzer();
+        emitResult(
+          "rust-bench",
+          await analyzer.rust.bench(options.dir ?? process.cwd()),
+          outputMode,
+        );
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
+
+  targetFlags(perf.command("dotnet-cpu").description("dotnet CPU profile (dotnet-trace speedscope)")).action(
+    async (options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const analyzer = createAnalyzer(options);
+        const target = await resolveTarget(options, context);
+        emitResult(
+          "dotnet-cpu",
+          await analyzer.dotnet.cpu(target, {
+            durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
+          }),
+          outputMode,
+        );
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    },
+  );
+
+  targetFlags(perf.command("dotnet-heap").description("dotnet object histogram (dotnet-dump + SOS)")).action(
+    async (options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        confirmDestructive(options, "dotnet-dump", outputMode);
+        const analyzer = createAnalyzer({ ...options, allowDestructive: true });
+        const target = await resolveTarget(options, context);
+        emitResult("dotnet-heap", await analyzer.dotnet.heap(target), outputMode);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    },
+  );
+
+  targetFlags(perf.command("dotnet-gc").description("dotnet GC counters (dotnet-counters)")).action(
+    async (options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const analyzer = createAnalyzer(options);
+        const target = await resolveTarget(options, context);
+        emitResult(
+          "dotnet-gc",
+          await analyzer.dotnet.gc(target, {
+            durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
+          }),
+          outputMode,
+        );
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    },
+  );
+
+  targetFlags(perf.command("dotnet-threads").description("dotnet thread dump (dotnet-dump + SOS)")).action(
+    async (options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        confirmDestructive(options, "dotnet-dump", outputMode);
+        const analyzer = createAnalyzer({ ...options, allowDestructive: true });
+        const target = await resolveTarget(options, context);
+        emitResult("dotnet-threads", await analyzer.dotnet.threads(target), outputMode);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    },
+  );
+
+  targetFlags(perf.command("dotnet-counters").description("dotnet runtime counters")).action(
+    async (options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const analyzer = createAnalyzer(options);
+        const target = await resolveTarget(options, context);
+        emitResult(
+          "dotnet-counters",
+          await analyzer.dotnet.counters(target, {
+            durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
+          }),
+          outputMode,
+        );
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    },
+  );
+
+  targetFlags(perf.command("dotnet-dump").description("dotnet process dump (destructive)")).action(
+    async (options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        confirmDestructive(options, "dotnet-dump", outputMode);
+        const analyzer = createAnalyzer({ ...options, allowDestructive: true });
+        const target = await resolveTarget(options, context);
+        emitResult(
+          "dotnet-dump",
+          await analyzer.dotnet.dump(target, {
+            ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
+          }),
+          outputMode,
+        );
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    },
+  );
+
+  targetFlags(perf.command("ruby-cpu").description("Ruby CPU profile (rbspy)")).action(
+    async (options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const analyzer = createAnalyzer(options);
+        const target = await resolveTarget(options, context);
+        emitResult(
+          "ruby-cpu",
+          await analyzer.ruby.cpu(target, {
+            durationMs: options.duration === undefined ? 8000 : toInt(options.duration, 8000),
+          }),
+          outputMode,
+        );
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    },
+  );
+
+  targetFlags(perf.command("ruby-dump").description("Ruby stack dump (rbspy)")).action(
+    async (options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const analyzer = createAnalyzer(options);
+        const target = await resolveTarget(options, context);
+        emitResult("ruby-dump", await analyzer.ruby.dump(target), outputMode);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    },
+  );
+
+  perf
+    .command("ruby-memory")
+    .description("Ruby memory report (memory_profiler, wraps a command)")
+    .argument("<command...>", "Command to wrap")
+    .option("--json", "Output in JSON format")
+    .action(async (command: string[], options: { json?: boolean }) => {
+      const outputMode = options.json === true ? "json" : context.getOutputMode();
+      try {
+        const analyzer = createPerfAnalyzer();
+        emitResult("ruby-memory", await analyzer.ruby.memory(command), outputMode);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
+
+  perf
+    .command("ruby-instrument")
+    .description("Ruby launch-wrapped profilers (stackprof / ruby-prof / memory_profiler)")
+    .argument("<command...>", "Command to wrap")
+    .option("--tool <tool>", "Tool: stackprof, ruby-prof or memory_profiler", "stackprof")
+    .option("--mode <mode>", "stackprof mode: cpu, wall or object")
+    .option("--out <path>", "Profile output file")
+    .option("--json", "Output in JSON format")
+    .action(
+      async (
+        command: string[],
+        options: { tool?: string; mode?: string; out?: string; json?: boolean },
+      ) => {
+        const outputMode = options.json === true ? "json" : context.getOutputMode();
+        try {
+          const analyzer = createPerfAnalyzer();
+          const tool =
+            options.tool === "ruby-prof" || options.tool === "memory_profiler"
+              ? options.tool
+              : "stackprof";
+          const mode =
+            options.mode === "wall" || options.mode === "object" ? options.mode : "cpu";
+          emitResult(
+            "ruby-instrument",
+            await analyzer.ruby.instrument(command, {
+              tool,
+              mode,
+              ...(options.out === undefined ? {} : { outputFile: options.out }),
+            }),
+            outputMode,
+          );
+        } catch (error) {
+          handleFailure(error, outputMode);
+        }
+      },
+    );
+
+  targetFlags(
+    perf
+      .command("php-cpu")
+      .description("PHP CPU profile (phpspy, Xdebug fallback)")
+      .option("--command <command...>", "PHP command for the Xdebug fallback"),
+  ).action(async (options: PerfTargetOptions & { command?: string[] }) => {
+    const outputMode = outputModeOf(options, context);
+    try {
+      const analyzer = createAnalyzer(options);
+      const target = await resolveTarget(options, context);
+      emitResult(
+        "php-cpu",
+        await analyzer.php.cpu(target, {
+          durationMs: options.duration === undefined ? 5000 : toInt(options.duration, 5000),
+          ...(options.command === undefined ? {} : { command: options.command }),
+        }),
+        outputMode,
+      );
+    } catch (error) {
+      handleFailure(error, outputMode);
+    }
+  });
+
+  targetFlags(perf.command("php-dump").description("PHP stack snapshot (phpspy)")).action(
+    async (options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const analyzer = createAnalyzer(options);
+        const target = await resolveTarget(options, context);
+        emitResult("php-dump", await analyzer.php.dump(target), outputMode);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    },
+  );
+
+  perf
+    .command("php-memory")
+    .description("PHP memory profile (php-spx, wraps a command)")
+    .argument("<command...>", "Command to wrap")
+    .option("--out <dir>", "SPX data directory")
+    .option("--json", "Output in JSON format")
+    .action(async (command: string[], options: { out?: string; json?: boolean }) => {
+      const outputMode = options.json === true ? "json" : context.getOutputMode();
+      try {
+        const analyzer = createPerfAnalyzer();
+        emitResult(
+          "php-memory",
+          await analyzer.php.memory(command, {
+            ...(options.out === undefined ? {} : { outputDir: options.out }),
+          }),
+          outputMode,
+        );
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
+
+  targetFlags(
+    perf
+      .command("php-xdebug")
+      .description("PHP Xdebug profiler (cachegrind, high overhead)")
+      .argument("<command...>", "PHP command to profile"),
+  ).action(async (command: string[], options: PerfTargetOptions) => {
+    const outputMode = outputModeOf(options, context);
+    try {
+      confirmDestructive(options, "xdebug", outputMode);
+      const analyzer = createAnalyzer({ ...options, allowDestructive: true });
+      emitResult(
+        "php-xdebug",
+        await analyzer.php.xdebug(command),
+        outputMode,
+      );
+    } catch (error) {
+      handleFailure(error, outputMode);
+    }
+  });
 }

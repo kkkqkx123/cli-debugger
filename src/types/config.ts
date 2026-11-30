@@ -63,6 +63,10 @@ export const PerfConfigSchema = z.object({
   redact: z.boolean().default(true),
   /** JMX / JFR streaming endpoint for remote JVMs */
   jmxEndpoint: z.string().optional(),
+  /** dotnet-monitor HTTP endpoint for .NET targets */
+  dotnetMonitorEndpoint: z.string().optional(),
+  /** Ruby attach sampler preference */
+  rubySampler: z.enum(["rbspy", "stackprof"]).optional(),
   /** Allow executing tools through the daemon */
   useDaemon: z.boolean().default(true),
 });

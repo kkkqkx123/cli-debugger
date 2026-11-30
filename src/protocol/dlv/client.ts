@@ -517,8 +517,8 @@ export class DlvClient implements ExtendedDebugProtocol {
 
     if (parts.length >= 3) {
       scope = {
-        goroutineID: parseInt(parts[0]!, 10),
-        frame: parseInt(parts[1]!, 10),
+        goroutineID: parseInt(parts[0] ?? "", 10),
+        frame: parseInt(parts[1] ?? "", 10),
         deferredCall: 0,
       };
       expr = parts.slice(2).join(":");
@@ -545,8 +545,8 @@ export class DlvClient implements ExtendedDebugProtocol {
 
     if (parts.length >= 3) {
       scope = {
-        goroutineID: parseInt(parts[0]!, 10),
-        frame: parseInt(parts[1]!, 10),
+        goroutineID: parseInt(parts[0] ?? "", 10),
+        frame: parseInt(parts[1] ?? "", 10),
         deferredCall: 0,
       };
       baseExpr = parts.slice(2).join(":");

@@ -7,6 +7,7 @@
 
 import type { PerfConfig } from "../../types/config.js";
 import type { CpuProfile, CpuProfileResult, PerfTarget } from "../types.js";
+import { resolveRuntimeProvider } from "../runtime/index.js";
 
 /** Options for cpuProfile */
 export interface CpuProfileComposeOptions {
@@ -25,6 +26,32 @@ export async function cpuProfile(
   const config = deps.config ?? {};
   const durationMs = options.durationMs ?? 8000;
   let profile: CpuProfile;
+
+  const provider = resolveRuntimeProvider(target.runtime);
+  if (provider?.cpu !== undefined) {
+    const provided = await provider.cpu(
+      target,
+      {
+        durationMs,
+        ...(options.frequency === undefined ? {} : { frequency: options.frequency }),
+        ...(options.outputDir === undefined ? {} : { outputDir: options.outputDir }),
+        ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
+      },
+      { config },
+    );
+    if (provided !== null) {
+      profile = provided;
+      const hotSpots = [...profile.hotSpots]
+        .sort((a, b) => b.percentage - a.percentage)
+        .slice(0, 10)
+        .map((entry) => ({ symbol: entry.symbol, percentage: entry.percentage }));
+      return {
+        profile,
+        hotSpots,
+        ...(options.outputFile === undefined ? {} : { reportFile: options.outputFile }),
+      };
+    }
+  }
 
   if (target.runtime === "jvm") {
     const { JvmProfiler } = await import("../api/jvm.js");

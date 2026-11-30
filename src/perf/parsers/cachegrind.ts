@@ -67,3 +67,80 @@ export function parseCachegrind(output: string): CallProfile & {
     cacheMissRate: refs === 0 ? 0 : misses / refs,
   };
 }
+
+const RAW_FN = /^fn=\((\d+)\)\s*(.*)$/;
+const RAW_FL = /^fl=\((\d+)\)\s*(.*)$/;
+const RAW_COST = /^\d+\s+(\d+)(?:\s+(\d+))?\s*$/;
+
+/**
+ * Parse a raw cachegrind file such as Xdebug's cachegrind.out.<pid>.
+ *
+ * Xdebug records time in microseconds; self time per function is summed
+ * from its cost lines and converted to milliseconds.
+ */
+export function parseCachegrindFile(
+  content: string,
+  options: { timeUnit?: "us" | "ms" } = {},
+): CallProfile {
+  const timeUnit = options.timeUnit ?? "us";
+  const names = new Map<number, string>();
+  const files = new Map<number, string>();
+  const self = new Map<string, { time: number; calls: number }>();
+  let currentFile: string | undefined;
+  let currentFn: string | undefined;
+
+  for (const rawLine of content.split("\n")) {
+    const line = rawLine.trim();
+    const fn = RAW_FN.exec(line);
+    if (fn !== null) {
+      const id = Number.parseInt(fn[1] ?? "0", 10);
+      const label = (fn[2] ?? "").trim();
+      const name = label === "" ? names.get(id) : label;
+      if (name !== undefined) {
+        names.set(id, name);
+      }
+      currentFn = name === undefined ? `fn_${id}` : name;
+      continue;
+    }
+    const fl = RAW_FL.exec(line);
+    if (fl !== null) {
+      const id = Number.parseInt(fl[1] ?? "0", 10);
+      const label = (fl[2] ?? "").trim();
+      const file = label === "" ? files.get(id) : label;
+      if (file !== undefined) {
+        files.set(id, file);
+      }
+      currentFile = file;
+      continue;
+    }
+    const cost = RAW_COST.exec(line);
+    if (cost !== null && currentFn !== undefined) {
+      const value = Number.parseInt(cost[1] ?? "0", 10);
+      const location =
+        currentFile === undefined ? currentFn : `${currentFn} (${currentFile})`;
+      const entry = self.get(location) ?? { time: 0, calls: 0 };
+      entry.time += Number.isNaN(value) ? 0 : value;
+      entry.calls += 1;
+      self.set(location, entry);
+    }
+  }
+
+  const functions: CallProfile["functions"] = [...self.entries()]
+    .map(([location, entry]) => ({
+      function: location,
+      inclusiveMs: 0,
+      selfMs: timeUnit === "us" ? entry.time / 1000 : entry.time,
+      calls: entry.calls,
+    }))
+    .sort((a, b) => b.selfMs - a.selfMs)
+    .slice(0, 100);
+
+  if (functions.length === 0) {
+    throw new PerfError(
+      PerfErrorCode.OutputParseError,
+      "Failed to parse cachegrind file: no cost lines found",
+      ["Check that the profiler wrote a complete cachegrind.out file."],
+    );
+  }
+  return { tool: "callgrind", functions };
+}

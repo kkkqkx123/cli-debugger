@@ -147,8 +147,8 @@ export class DAPTransport {
     }
 
     const seq = this.seqCounter++;
-    const request: DAPRequest = {
-      seq,
+    const socket = this.socket;
+    const request: DAPRequest = {      seq,
       type: "request",
       command,
       arguments: args,
@@ -171,8 +171,7 @@ export class DAPTransport {
 
       try {
         const encoded = this.encodeMessage(request);
-        this.socket!.write(encoded, (err) => {
-          if (err) {
+        socket.write(encoded, (err) => {          if (err) {
             this.pendingRequests.delete(seq);
             clearTimeout(timer);
             reject(
