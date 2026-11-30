@@ -52,17 +52,23 @@ function parseSizeBytes(raw: string): number | undefined {
  * Example: `garbage-first heap   total 118784K, used 2364K [...]`
  */
 export function parseHeapInfo(output: string): ParsedHeapInfo {
-  const heapMatch =
+  const modernMatch =
+    /total\s+reserved\s+([\d.]+\s*[KMG]?),\s*committed\s+([\d.]+\s*[KMG]?),\s*used\s+([\d.]+\s*[KMG]?)/i.exec(
+      output,
+    );
+  const legacyMatch =
     /total\s+([\d.]+\s*[KMG]?),\s*used\s+([\d.]+\s*[KMG]?)/i.exec(output);
-  if (heapMatch === null) {
+  if (modernMatch === null && legacyMatch === null) {
     throw new PerfError(
       PerfErrorCode.OutputParseError,
       "Failed to parse GC.heap_info output: heap total/used not found",
       ["Check that the target is a running JVM."],
     );
   }
-  const committedBytes = parseSizeBytes(heapMatch[1] ?? "");
-  const usedBytes = parseSizeBytes(heapMatch[2] ?? "");
+  const committedRaw = modernMatch?.[2] ?? legacyMatch?.[1] ?? "";
+  const usedRaw = modernMatch?.[3] ?? legacyMatch?.[2] ?? "";
+  const committedBytes = parseSizeBytes(committedRaw);
+  const usedBytes = parseSizeBytes(usedRaw);
   if (committedBytes === undefined || usedBytes === undefined) {
     throw new PerfError(
       PerfErrorCode.OutputParseError,

@@ -209,7 +209,8 @@ export class RubyProfiler {
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     });
     const content = await readArtifactText(this.runner, file);
-    return parseCachegrindFile(content, { timeUnit: "ms" });
+    const profile = parseCachegrindFile(content, { timeUnit: "ms" });
+    return { ...profile, tool: "ruby-prof" };
   }
 
   /** Dispatch a launch-wrapped instrumentation run */

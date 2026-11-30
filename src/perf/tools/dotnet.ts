@@ -12,6 +12,7 @@ import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import { findExecutable } from "../capability.js";
+import { readArtifactText } from "../artifact.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runner.js";
 import type { ExternalCommandRunner } from "../runner.js";
@@ -208,7 +209,7 @@ export async function collectDotnetTrace(
 ): Promise<{ file: string; format: "speedscope" | "nettrace" }> {
   ensureDotnetTarget(target);
   const format = options.format ?? "speedscope";
-  const file = options.outputFile ?? tempFile(`dotnet-trace.${format}`);
+  const file = options.outputFile ?? `${tempFile("dotnet-trace")}.nettrace`;
   const executable = findExecutable("dotnet-trace", {
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
   });
@@ -243,6 +244,52 @@ export async function collectDotnetTrace(
         ],
       );
     }
+    if (format === "speedscope") {
+      // dotnet-trace writes nettrace to --output and converts it with
+      // Path.ChangeExtension(output, ".speedscope.json") next to it.
+      const base = path.basename(file);
+      const dot = base.lastIndexOf(".");
+      const stem = dot <= 0 ? base : base.slice(0, dot);
+      const changed = path.join(path.dirname(file), `${stem}.speedscope.json`);
+      const candidates =
+        changed === `${file}.speedscope.json`
+          ? [changed]
+          : [changed, `${file}.speedscope.json`];
+      let converted: string | undefined;
+      for (const candidate of candidates) {
+        const found =
+          options.runner === undefined
+            ? await fs.access(candidate).then(
+                () => true,
+                () => false,
+              )
+            : (await runner.run("test", ["-f", candidate])).exitCode === 0;
+        if (found) {
+          converted = candidate;
+          break;
+        }
+      }
+      if (converted !== undefined) {
+        if (options.outputFile === undefined) {
+          return { file: converted, format: "speedscope" };
+        }
+        if (options.runner === undefined) {
+          await fs.copyFile(converted, options.outputFile);
+        } else {
+          await runner.run("sh", [
+            "-c",
+            `cp '${converted.replaceAll("'", `'"'"'`)}' '${options.outputFile.replaceAll("'", `'"'"'`)}'`,
+          ]);
+        }
+        return { file: options.outputFile, format: "speedscope" };
+      }
+      const head = await readArtifactText(options.runner, file)
+        .then((value) => value.slice(0, 32))
+        .catch(() => "");
+      if (head.startsWith("Nettrace") || head.includes("FastSerialization")) {
+        return { file, format: "nettrace" };
+      }
+    }
     return { file, format };
   }
   if (target.dotnetMonitorEndpoint === undefined) {
@@ -275,7 +322,7 @@ export async function collectDotnetCounters(
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
   });
   if (executable !== undefined) {
-    const file = tempFile("dotnet-counters.json");
+    const file = `${tempFile("dotnet-counters")}.json`;
     const runner = options.runner ?? new LocalCommandRunner();
     const args = [
       "collect",
@@ -303,12 +350,31 @@ export async function collectDotnetCounters(
         ["Verify the target PID and diagnostics socket access."],
       );
     }
+    let text: string;
     try {
-      const text = await fs.readFile(file, "utf8");
-      return { text, file };
+      text = await readArtifactText(options.runner, file);
     } catch {
       return { text: result.stdout, file };
     }
+    // dotnet-counters may still be flushing when the process exits; retry
+    // briefly until the JSON document is complete.
+    if (text.trim().includes('"Events"')) {
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline) {
+        try {
+          JSON.parse(text);
+          break;
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          try {
+            text = await readArtifactText(options.runner, file);
+          } catch {
+            break;
+          }
+        }
+      }
+    }
+    return { text: text.trim() === "" ? result.stdout : text, file };
   }
   if (target.dotnetMonitorEndpoint === undefined) {
     throw new PerfError(

@@ -80,6 +80,22 @@ describe("P1 parsers", () => {
     expect(gc.findings.some((finding) => finding.code === "GC_FREQUENT")).toBe(true);
   });
 
+  it("parses dotnet-counters JSON documents with display names", () => {
+    const text = JSON.stringify({
+      TargetProcess: "dotnet",
+      Events: [
+        { name: "Gen 0 GC Count (Count / 1 sec)", value: 4 },
+        { name: "Gen 2 GC Count (Count / 1 sec)", value: 1 },
+        { name: "% Time in GC since last GC (%)", value: 12.5 },
+        { name: "Time paused by GC (ms / 1 sec)", value: 8 },
+      ],
+    });
+    const summary = parseDotnetCounters(text, 4000);
+    expect(summary.totalGcCount).toBe(5);
+    expect(summary.pausePercent).toBe(12.5);
+    expect(summary.totalPauseMs).toBe(8);
+  });
+
   it("parses dotnet-monitor Prometheus GC metrics", () => {
     const text = [
       "# HELP dotnet_gc_collections_total Number of GCs",

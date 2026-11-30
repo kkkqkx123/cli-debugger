@@ -57,14 +57,14 @@ describe("P1 runner injection", () => {
     const result = await runRbSpyDump(123, { runner });
     expect(result.stdout).toContain("Thread 0");
     expect(runner.calls[0]?.executable).toBe("rbspy");
-    expect(runner.calls[0]?.args).toEqual(["dump", "--pid", "123"]);
+    expect(runner.calls[0]?.args).toEqual(["snapshot", "--pid", "123"]);
   });
 
   it("runs stackprof through the injected runner", async () => {
     const runner = createFakeRunner("");
     await runStackProf(["ruby", "app.rb"], { runner, outputFile: "/tmp/out.json" });
     expect(runner.calls[0]?.executable).toBe("stackprof");
-    expect(runner.calls[0]?.args.slice(0, 2)).toEqual(["--cpu", "--out"]);
+    expect(runner.calls[0]?.args.slice(0, 2)).toEqual(["run", "--mode=cpu"]);
   });
 
   it("runs phpspy snapshot through the injected runner", async () => {

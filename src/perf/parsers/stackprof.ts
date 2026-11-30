@@ -14,12 +14,14 @@ interface StackprofFrame {
   line?: number;
   total?: number;
   self?: number;
+  samples?: number;
+  total_samples?: number;
 }
 
 interface StackprofDocument {
   mode?: string;
   samples?: number;
-  frames?: StackprofFrame[];
+  frames?: StackprofFrame[] | Record<string, StackprofFrame>;
 }
 
 const TEXT_ROW = /^\s*([\d.]+)%\s+(\d+)\s+(?:[\d.]+\s+)?(.+?)\s*$/;
@@ -32,7 +34,12 @@ export function parseStackprof(input: string): CpuProfile {
   } catch {
     return parseStackprofText(input);
   }
-  const frames = document.frames ?? [];
+  const frames =
+    document.frames === undefined
+      ? []
+      : Array.isArray(document.frames)
+        ? document.frames
+        : Object.values(document.frames);
   if (frames.length === 0) {
     throw new PerfError(
       PerfErrorCode.OutputParseError,
@@ -42,10 +49,14 @@ export function parseStackprof(input: string): CpuProfile {
   }
   const totalSamples =
     document.samples ??
-    frames.reduce((sum, frame) => sum + (frame.total ?? frame.self ?? 0), 0);
+    frames.reduce(
+      (sum, frame) =>
+        sum + (frame.total_samples ?? frame.total ?? frame.self ?? 0),
+      0,
+    );
   const hotSpots: CpuHotSpot[] = frames
     .map((frame) => {
-      const self = frame.self ?? 0;
+      const self = frame.samples ?? frame.self ?? 0;
       return {
         symbol: frame.name ?? "unknown",
         percentage: totalSamples === 0 ? 0 : (self / totalSamples) * 100,

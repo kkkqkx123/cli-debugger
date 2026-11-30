@@ -31,6 +31,16 @@ describe("heap parsers", () => {
     expect(info.metaspaceUsedBytes).toBe(173 * 1024);
   });
 
+  it("parses JDK 21+ heap info with reserved, committed and used", () => {
+    const output = `1234:
+ garbage-first heap   total reserved 1048576K, committed 67584K, used 5262K [0x00000000c0000000, 0x0000000100000000)
+  region size 1024K, 1 young (1024K), 0 survivors (0K)
+`;
+    const info = parseHeapInfo(output);
+    expect(info.committedBytes).toBe(67584 * 1024);
+    expect(info.usedBytes).toBe(5262 * 1024);
+  });
+
   it("parses VM flags for config and collector", () => {
     const flags = parseVmFlags(VM_FLAGS);
     expect(flags.initialBytes).toBe(119537664);
