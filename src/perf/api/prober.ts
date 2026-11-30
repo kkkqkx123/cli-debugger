@@ -4,6 +4,7 @@
 
 import type { DebugProtocol } from "../../protocol/base.js";
 import { supportsPerf } from "../capability.js";
+import { parseJps } from "../parsers/jps.js";
 import { getPerfTool } from "../registry.js";
 import type { TargetResolver } from "../target.js";
 import type { JdkProcess, PerfTarget, PerfTargetHint } from "../types.js";
@@ -18,7 +19,8 @@ export interface PerfProberOptions {
 /** Resolve performance targets from PID, port, name, endpoint or session */
 export class PerfProber {
   private readonly resolver: TargetResolver;
-  private readonly resolveTargetHint: (() => Promise<PerfTargetHint | null>) | undefined;
+  private readonly resolveTargetHint:
+    (() => Promise<PerfTargetHint | null>) | undefined;
   private readonly sessionId: string | undefined;
 
   constructor(options: PerfProberOptions) {
@@ -40,6 +42,17 @@ export class PerfProber {
   /** Resolve by process name; requires exactly one match */
   async byName(pattern: string): Promise<PerfTarget> {
     return this.resolver.byName(pattern, this.sessionExtras());
+  }
+
+  /** Resolve by HTTP / CDP endpoint URL */
+  async byEndpoint(
+    endpoint: string,
+    options: { runtime?: PerfTarget["runtime"] } = {},
+  ): Promise<PerfTarget> {
+    return this.resolver.byEndpoint(endpoint, {
+      ...this.sessionExtras(),
+      ...(options.runtime === undefined ? {} : { runtime: options.runtime }),
+    });
   }
 
   /** List all targets matching a process name */
@@ -71,32 +84,14 @@ export class PerfProber {
     return this.resolver.resolveFromHint(hint, this.sessionExtras());
   }
 
-  /** List JVM processes using jps -l */
+  /** List JVM processes using jps -l -v */
   async listJvms(): Promise<JdkProcess[]> {
     const tool = getPerfTool("jps");
     if (tool === undefined) {
       return [];
     }
-    const result = await tool.run({ args: ["-l"] });
-    const processes: JdkProcess[] = [];
-    for (const rawLine of result.stdout.split("\n")) {
-      const line = rawLine.trim();
-      if (line === "") {
-        continue;
-      }
-      const parts = line.split(/\s+/);
-      const pid = Number.parseInt(parts[0] ?? "", 10);
-      if (Number.isNaN(pid) || pid <= 0) {
-        continue;
-      }
-      const mainClass = parts.slice(1).join(" ");
-      processes.push({
-        pid,
-        ...(mainClass === "" ? {} : { mainClass }),
-        args: [],
-      });
-    }
-    return processes;
+    const result = await tool.run({ args: ["-l", "-v"] });
+    return parseJps(result.stdout);
   }
 
   private sessionExtras(): { sessionId?: string } {

@@ -6,7 +6,13 @@ import type { PerfConfig } from "../../types/config.js";
 import { mergePerfConfig, resolvePerfConfig } from "../presets.js";
 import { TargetResolver } from "../target.js";
 import type { PerfTargetHint } from "../types.js";
+import { GcMonitor } from "./gc.js";
+import { GoProfiler } from "./go.js";
+import { HeapAnalyzer } from "./heap.js";
+import { NodeProfiler } from "./node.js";
 import { PerfProber } from "./prober.js";
+import { PythonProfiler } from "./python.js";
+import { ThreadDumper } from "./threads.js";
 
 /** Options for createPerfAnalyzer */
 export interface PerfAnalyzerOptions {
@@ -22,7 +28,14 @@ export interface PerfAnalyzerOptions {
 export class PerfAnalyzer {
   config: PerfConfig;
   probe: PerfProber;
-  private readonly resolveTargetHint: (() => Promise<PerfTargetHint | null>) | undefined;
+  heap: HeapAnalyzer;
+  threads: ThreadDumper;
+  gc: GcMonitor;
+  go: GoProfiler;
+  python: PythonProfiler;
+  node: NodeProfiler;
+  private readonly resolveTargetHint:
+    (() => Promise<PerfTargetHint | null>) | undefined;
   private readonly sessionId: string | undefined;
   private readonly resolverOverride: TargetResolver | undefined;
 
@@ -34,15 +47,25 @@ export class PerfAnalyzer {
     const resolver =
       options.resolver ??
       new TargetResolver(
-        this.config.jdkHome === undefined ? {} : { jdkHome: this.config.jdkHome },
+        this.config.jdkHome === undefined
+          ? {}
+          : { jdkHome: this.config.jdkHome },
       );
     this.probe = new PerfProber({
       resolver,
       ...(options.resolveTargetHint === undefined
         ? {}
         : { resolveTargetHint: options.resolveTargetHint }),
-      ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
+      ...(options.sessionId === undefined
+        ? {}
+        : { sessionId: options.sessionId }),
     });
+    this.heap = new HeapAnalyzer({ config: this.config });
+    this.threads = new ThreadDumper({ config: this.config });
+    this.gc = new GcMonitor({ config: this.config });
+    this.go = new GoProfiler({ config: this.config });
+    this.python = new PythonProfiler({ config: this.config });
+    this.node = new NodeProfiler({ config: this.config });
   }
 
   /** Update configuration; rebuilds the internal resolver */
@@ -50,7 +73,9 @@ export class PerfAnalyzer {
     this.config = mergePerfConfig(this.config, partial);
     if (this.resolverOverride === undefined) {
       const resolver = new TargetResolver(
-        this.config.jdkHome === undefined ? {} : { jdkHome: this.config.jdkHome },
+        this.config.jdkHome === undefined
+          ? {}
+          : { jdkHome: this.config.jdkHome },
       );
       this.probe = new PerfProber({
         resolver,
@@ -60,6 +85,12 @@ export class PerfAnalyzer {
         ...(this.sessionId === undefined ? {} : { sessionId: this.sessionId }),
       });
     }
+    this.heap = new HeapAnalyzer({ config: this.config });
+    this.threads = new ThreadDumper({ config: this.config });
+    this.gc = new GcMonitor({ config: this.config });
+    this.go = new GoProfiler({ config: this.config });
+    this.python = new PythonProfiler({ config: this.config });
+    this.node = new NodeProfiler({ config: this.config });
     return this;
   }
 }

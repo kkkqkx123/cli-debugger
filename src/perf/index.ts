@@ -20,8 +20,29 @@ export * from "./target.js";
 export * from "./presets.js";
 export * from "./tools/proc.js";
 export * from "./tools/command-tool.js";
+export * from "./tools/jdk.js";
+export * from "./tools/go-pprof.js";
+export * from "./tools/python.js";
+export * from "./tools/node.js";
+export * from "./parsers/jps.js";
+export * from "./parsers/jmap-heap.js";
+export * from "./parsers/jmap-histo.js";
+export * from "./parsers/jstack.js";
+export * from "./parsers/jstat.js";
+export * from "./parsers/pprof.js";
+export * from "./parsers/goroutine.js";
+export * from "./parsers/pystack.js";
+export * from "./parsers/pstats.js";
+export * from "./parsers/node-cpuprofile.js";
+export * from "./parsers/node-gc.js";
 export * from "./api/prober.js";
 export * from "./api/analyzer.js";
+export * from "./api/heap.js";
+export * from "./api/threads.js";
+export * from "./api/gc.js";
+export * from "./api/go.js";
+export * from "./api/python.js";
+export * from "./api/node.js";
 
 const JDK_PLATFORMS = ["linux", "darwin", "win32"];
 
@@ -47,7 +68,9 @@ const DEFAULT_TOOLS: CommandToolDefinition[] = [
     executable: "asprof",
     platforms: ["linux", "darwin"],
     overhead: "medium",
-    suggestions: ["Download async-profiler and set toolPaths['async-profiler']."],
+    suggestions: [
+      "Download async-profiler and set toolPaths['async-profiler'].",
+    ],
   },
   {
     name: "perf",
@@ -68,7 +91,12 @@ const DEFAULT_TOOLS: CommandToolDefinition[] = [
   { name: "py-spy", overhead: "medium" },
   { name: "node-prof", executable: "node", overhead: "medium" },
   { name: "node-report", executable: "node", overhead: "medium" },
-  { name: "system", executable: "pidstat", platforms: ["linux"], overhead: "low" },
+  {
+    name: "system",
+    executable: "pidstat",
+    platforms: ["linux"],
+    overhead: "low",
+  },
 ];
 
 for (const definition of DEFAULT_TOOLS) {

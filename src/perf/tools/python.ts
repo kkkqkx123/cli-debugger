@@ -1,0 +1,229 @@
+/**
+ * Python profiling toolchain helpers
+ *
+ * Wraps py-spy attach sampling (dump / top / record), cProfile process
+ * execution and ptrace capability detection. py-spy needs no code changes
+ * in the target but requires ptrace permissions; cProfile works without
+ * attach at the cost of wrapping the program launch.
+ */
+
+import fs from "node:fs/promises";
+import { findExecutable } from "../capability.js";
+import { PerfError, PerfErrorCode } from "../errors.js";
+import { LocalCommandRunner } from "../runner.js";
+import { readPtraceScope } from "./proc.js";
+import type { PerfTarget } from "../types.js";
+
+/** Options for Python tool resolution */
+export interface ResolvePythonOptions {
+  toolPaths?: Record<string, string>;
+  pythonPath?: string;
+}
+
+/** Options for running py-spy */
+export interface RunPySpyOptions {
+  timeout?: number;
+  maxOutputBytes?: number;
+  toolPaths?: Record<string, string>;
+}
+
+/** Fail when the target is not a Python process */
+export function ensurePythonTarget(target: PerfTarget): void {
+  if (target.remote === true && target.pid === 0) {
+    throw new PerfError(
+      PerfErrorCode.InvalidTarget,
+      "Remote Python targets require local execution through the daemon",
+      [
+        "Run the analysis through the daemon on the target host.",
+        "Use cProfile by wrapping the program launch instead.",
+      ],
+    );
+  }
+  if (target.runtime !== "python" && target.runtime !== "unknown") {
+    throw new PerfError(
+      PerfErrorCode.InvalidTarget,
+      `Target ${target.pid} is not a Python process (runtime: ${target.runtime})`,
+      [
+        "Use the matching profiler for the target runtime.",
+        "Resolve the target by PID so the runtime is detected.",
+      ],
+    );
+  }
+}
+
+/** Locate the py-spy executable */
+export function resolvePySpy(
+  options: ResolvePythonOptions = {},
+): string | undefined {
+  return findExecutable("py-spy", {
+    ...(options.toolPaths === undefined
+      ? {}
+      : { toolPaths: options.toolPaths }),
+  });
+}
+
+/** Locate the Python interpreter for wrapped execution */
+export function resolvePythonInterpreter(
+  target?: PerfTarget,
+  options: ResolvePythonOptions = {},
+): string {
+  if (options.pythonPath !== undefined && options.pythonPath.trim() !== "") {
+    return options.pythonPath;
+  }
+  if (target?.pythonPath !== undefined && target.pythonPath.trim() !== "") {
+    return target.pythonPath;
+  }
+  return "python3";
+}
+
+/** Check ptrace permissions for py-spy attach */
+export async function checkPySpyAttach(): Promise<{
+  available: boolean;
+  reason?: string;
+  suggestions: string[];
+}> {
+  if (resolvePySpy() === undefined) {
+    return {
+      available: false,
+      reason: "Executable 'py-spy' was not found",
+      suggestions: [
+        "Install py-spy (pip install py-spy) and make sure it is on PATH.",
+        'Set plugins.perf.toolPaths["py-spy"] explicitly.',
+      ],
+    };
+  }
+  const scope = await readPtraceScope();
+  if (scope !== undefined && scope > 1) {
+    return {
+      available: false,
+      reason: `ptrace_scope is ${scope}, py-spy attach is restricted`,
+      suggestions: [
+        "Run with sudo or grant CAP_SYS_PTRACE to the py-spy process.",
+        "Use cProfile by wrapping the program launch instead.",
+      ],
+    };
+  }
+  return { available: true, suggestions: [] };
+}
+
+/** Run py-spy with the given arguments */
+export async function runPySpy(
+  args: string[],
+  options: RunPySpyOptions = {},
+): Promise<{
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+}> {
+  const executable = resolvePySpy({
+    ...(options.toolPaths === undefined
+      ? {}
+      : { toolPaths: options.toolPaths }),
+  });
+  if (executable === undefined) {
+    throw new PerfError(
+      PerfErrorCode.ToolNotFound,
+      "Executable 'py-spy' was not found",
+      [
+        "Install py-spy (pip install py-spy) and make sure it is on PATH.",
+        'Set plugins.perf.toolPaths["py-spy"] explicitly.',
+      ],
+    );
+  }
+  const runner = new LocalCommandRunner();
+  let result;
+  try {
+    result = await runner.run(executable, args, {
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      ...(options.maxOutputBytes === undefined
+        ? {}
+        : { maxOutputBytes: options.maxOutputBytes }),
+    });
+  } catch (error) {
+    if (error instanceof PerfError) {
+      throw error;
+    }
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `Failed to run py-spy: ${(error as Error).message}`,
+      ["Verify the target process is still running."],
+      { cause: error },
+    );
+  }
+  if (result.exitCode !== 0) {
+    const detail = result.stderr.trim().split("\n").slice(0, 5).join("\n");
+    const permission =
+      /permission|ptrace|denied|cap_sys_ptrace|operation not permitted/i.test(
+        `${result.stderr}\n${result.stdout}`,
+      );
+    throw new PerfError(
+      permission ? PerfErrorCode.PermissionDenied : PerfErrorCode.AttachFailed,
+      `py-spy failed${detail === "" ? "" : `: ${detail}`}`,
+      permission
+        ? [
+            "Run with sudo or grant CAP_SYS_PTRACE to the py-spy process.",
+            "In containers, ensure SYS_PTRACE capability and shared PID namespace.",
+            "Use cProfile by wrapping the program launch instead.",
+          ]
+        : [
+            "Verify the target process is still running and accessible.",
+            "Check that the PID belongs to a Python interpreter.",
+          ],
+    );
+  }
+  return result;
+}
+
+/** Run a command under cProfile and return the raw pstats file path */
+export async function runCProfileCapture(
+  command: string[],
+  options: { timeout?: number; pythonPath?: string } = {},
+): Promise<{ file: string; stderr: string }> {
+  if (command.length === 0) {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      "cProfile requires a command to run",
+      ["Pass the Python script and its arguments explicitly."],
+    );
+  }
+  const python = options.pythonPath ?? "python3";
+  const runner = new LocalCommandRunner();
+  const profileFile = `/tmp/cprofile-${Date.now()}-${Math.floor(Math.random() * 1e6)}.prof`;
+  // python -m cProfile accepts only script files or -m modules, not -c.
+  // Materialize -c code into a temp script so callers can profile snippets.
+  let effective = command;
+  if (command[0] === "-c" && command[1] !== undefined) {
+    const script = `/tmp/cprofile-src-${Date.now()}-${Math.floor(Math.random() * 1e6)}.py`;
+    await fs.writeFile(script, command[1], "utf8");
+    effective = [script, ...command.slice(2)];
+  }
+  const result = await runner.run(
+    python,
+    ["-m", "cProfile", "-o", profileFile, ...effective],
+    {
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      // Script code and file paths may contain spaces or dashes;
+      // execution still avoids a shell via spawn.
+      rawArgs: true,
+    },
+  );
+  if (result.exitCode !== 0) {
+    const detail = result.stderr.trim().split("\n").slice(0, 5).join("\n");
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `cProfile run failed${detail === "" ? "" : `: ${detail}`}`,
+      ["Check that the script runs standalone first."],
+    );
+  }
+  try {
+    await fs.access(profileFile);
+  } catch {
+    throw new PerfError(
+      PerfErrorCode.OutputParseError,
+      "cProfile did not produce a profile file",
+      ["Check that the script completed successfully."],
+    );
+  }
+  return { file: profileFile, stderr: result.stderr };
+}
