@@ -1,5 +1,5 @@
 /**
- * Tests for runner injection into P1 language tools so daemon / SSH
+ * Tests for runner injection into language tools so daemon / SSH
  * execution can replace the local command runner.
  */
 
@@ -51,7 +51,7 @@ function createFakeRunner(stdout: string): FakeRunner {
   return runner;
 }
 
-describe("P1 runner injection", () => {
+describe("runner injection", () => {
   it("runs rbspy dump through the injected runner", async () => {
     const runner = createFakeRunner("Thread 0 (id: 1) (state: Running)\n    main.rb:1\n");
     const result = await runRbSpyDump(123, { runner });

@@ -1,5 +1,5 @@
 /**
- * Integration tests for P1 runtime provider wiring:
+ * Integration tests for runtime provider wiring:
  * checkup degradations, Rust off-CPU dispatch and CPU fallback.
  */
 
@@ -82,7 +82,7 @@ const fakeCpu: CpuProfile = {
 
 const rustTarget: PerfTarget = { pid: 10, runtime: "rust", source: "pid" };
 
-describe("P1 provider checkup wiring", () => {
+describe("provider checkup wiring", () => {
   beforeEach(() => {
     clearRuntimeProviders();
   });

@@ -16,7 +16,7 @@ index 73b082770592ee4519ec976922c3f93a2f10de1c..41685c5a0767c23aa6b92e2f8d1fe8d7
  ### 3.2 关键工具速览
  
 diff --git a/src/cli/perf.ts b/src/cli/perf.ts
-index 786ef206588580433d1cc9a8891ecde1485bc1e1..5651076da7e5f6dd854ec29b4ae6c3e1de2c7796 100644
+index 786ef206588580433d1cc9a8891ecde1485bc1e1..28085429a914f44e9c1dc19bf0bbd9f22c9ab145 100644
 --- a/src/cli/perf.ts
 +++ b/src/cli/perf.ts
 @@ -14,6 +14,9 @@ import type { DaemonClient } from "../daemon/index.js";
@@ -452,7 +452,14 @@ index 786ef206588580433d1cc9a8891ecde1485bc1e1..5651076da7e5f6dd854ec29b4ae6c3e1
          const target = await resolveTarget(options, context);
          emitResult("symbol-quality", await analyzer.native.symbolQuality(target), outputMode);
        } catch (error) {
-@@ -1193,7 +1232,7 @@ export function registerPerfCommands(
+@@ -1187,13 +1226,13 @@ export function registerPerfCommands(
+       }
+     });
+ 
+-  // P1 language-specific commands
++  // Language-specific commands
+ 
+   targetFlags(perf.command("rust-cpu").description("Rust CPU profile (pprof-rs)")).action(
      async (options: PerfTargetOptions) => {
        const outputMode = outputModeOf(options, context);
        try {
@@ -604,14 +611,14 @@ index e803a8c91993f90a4aa3aedbd70bee5fa5a2a3f2..4b48de64cd64d249273ad247329d56ac
    });
  
    it("parses java -version output", () => {
-diff --git a/src/perf/__tests__/p1-provider-integration.test.ts b/src/perf/__tests__/p1-provider-integration.test.ts
+diff --git a/src/perf/__tests__/provider-integration.test.ts b/src/perf/__tests__/provider-integration.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..aa7835e72e6583431d88d5d41efc85903b254781
+index 0000000000000000000000000000000000000000..aae4e0574f73a9ac8bc7ac77ee1779bee4a2363e
 --- /dev/null
-+++ b/src/perf/__tests__/p1-provider-integration.test.ts
++++ b/src/perf/__tests__/provider-integration.test.ts
 @@ -0,0 +1,147 @@
 +/**
-+ * Integration tests for P1 runtime provider wiring:
++ * Integration tests for runtime provider wiring:
 + * checkup degradations, Rust off-CPU dispatch and CPU fallback.
 + */
 +
@@ -694,7 +701,7 @@ index 0000000000000000000000000000000000000000..aa7835e72e6583431d88d5d41efc8590
 +
 +const rustTarget: PerfTarget = { pid: 10, runtime: "rust", source: "pid" };
 +
-+describe("P1 provider checkup wiring", () => {
++describe("provider checkup wiring", () => {
 +  beforeEach(() => {
 +    clearRuntimeProviders();
 +  });
@@ -757,14 +764,40 @@ index 0000000000000000000000000000000000000000..aa7835e72e6583431d88d5d41efc8590
 +    ).rejects.toThrow(/pprof endpoint is not reachable/);
 +  });
 +});
-diff --git a/src/perf/__tests__/p1-runner-injection.test.ts b/src/perf/__tests__/p1-runner-injection.test.ts
+diff --git a/src/perf/__tests__/remote-endpoints.test.ts b/src/perf/__tests__/remote-endpoints.test.ts
+index 6efa785cf4273607234b3f975e49670babc472a0..f11ecc2f189c52f2a41ca775a0a31f044825bd9f 100644
+--- a/src/perf/__tests__/remote-endpoints.test.ts
++++ b/src/perf/__tests__/remote-endpoints.test.ts
+@@ -52,8 +52,12 @@ describe("remote endpoints", () => {
+     expect(ssh.sshEndpoint).toBe("ssh://ops@db1:2222");
+     const jstatd = remoteTargetFromEndpoint("jstatd://db1:11999/42", "jvm");
+     expect(jstatd.jmxEndpoint).toBe("jstatd://db1:11999/42");
++    const monitor = remoteTargetFromEndpoint("dotnet-monitor://db1", "dotnet");
++    expect(monitor.runtime).toBe("dotnet");
++    expect(monitor.dotnetMonitorEndpoint).toBe("http://db1:52323");
+     expect(describeRemoteTarget(ssh).channel).toBe("ssh");
+     expect(describeRemoteTarget(jstatd).channel).toBe("jmx");
++    expect(describeRemoteTarget(monitor).channel).toBe("dotnet-monitor");
+     expect(describeRemoteTarget({ pid: 1, runtime: "jvm", source: "pid" }).channel).toBe(
+       "daemon",
+     );
+@@ -75,5 +79,8 @@ describe("remote endpoints", () => {
+     const remote = await resolver.byEndpoint("http://192.0.2.10:6060/debug/pprof/");
+     expect(remote.remote).toBe(true);
+     expect(remote.pprofEndpoint).toBe("http://192.0.2.10:6060/debug/pprof/");
++    const monitor = await resolver.byEndpoint("dotnet-monitor://db1");
++    expect(monitor.runtime).toBe("dotnet");
++    expect(monitor.dotnetMonitorEndpoint).toBe("http://db1:52323");
+   });
+ });
+diff --git a/src/perf/__tests__/runner-injection.test.ts b/src/perf/__tests__/runner-injection.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..278e9060703c44e8dcf642388ae0cd5970a29eaa
+index 0000000000000000000000000000000000000000..7214318529f153fc6ca921045b5e6bf0be78d04f
 --- /dev/null
-+++ b/src/perf/__tests__/p1-runner-injection.test.ts
++++ b/src/perf/__tests__/runner-injection.test.ts
 @@ -0,0 +1,177 @@
 +/**
-+ * Tests for runner injection into P1 language tools so daemon / SSH
++ * Tests for runner injection into language tools so daemon / SSH
 + * execution can replace the local command runner.
 + */
 +
@@ -816,7 +849,7 @@ index 0000000000000000000000000000000000000000..278e9060703c44e8dcf642388ae0cd59
 +  return runner;
 +}
 +
-+describe("P1 runner injection", () => {
++describe("runner injection", () => {
 +  it("runs rbspy dump through the injected runner", async () => {
 +    const runner = createFakeRunner("Thread 0 (id: 1) (state: Running)\n    main.rb:1\n");
 +    const result = await runRbSpyDump(123, { runner });
@@ -940,32 +973,29 @@ index 0000000000000000000000000000000000000000..278e9060703c44e8dcf642388ae0cd59
 +    expect(profile.tool).toBe("stackprof");
 +  });
 +});
-diff --git a/src/perf/__tests__/remote-endpoints.test.ts b/src/perf/__tests__/remote-endpoints.test.ts
-index 6efa785cf4273607234b3f975e49670babc472a0..f11ecc2f189c52f2a41ca775a0a31f044825bd9f 100644
---- a/src/perf/__tests__/remote-endpoints.test.ts
-+++ b/src/perf/__tests__/remote-endpoints.test.ts
-@@ -52,8 +52,12 @@ describe("remote endpoints", () => {
-     expect(ssh.sshEndpoint).toBe("ssh://ops@db1:2222");
-     const jstatd = remoteTargetFromEndpoint("jstatd://db1:11999/42", "jvm");
-     expect(jstatd.jmxEndpoint).toBe("jstatd://db1:11999/42");
-+    const monitor = remoteTargetFromEndpoint("dotnet-monitor://db1", "dotnet");
-+    expect(monitor.runtime).toBe("dotnet");
-+    expect(monitor.dotnetMonitorEndpoint).toBe("http://db1:52323");
-     expect(describeRemoteTarget(ssh).channel).toBe("ssh");
-     expect(describeRemoteTarget(jstatd).channel).toBe("jmx");
-+    expect(describeRemoteTarget(monitor).channel).toBe("dotnet-monitor");
-     expect(describeRemoteTarget({ pid: 1, runtime: "jvm", source: "pid" }).channel).toBe(
-       "daemon",
-     );
-@@ -75,5 +79,8 @@ describe("remote endpoints", () => {
-     const remote = await resolver.byEndpoint("http://192.0.2.10:6060/debug/pprof/");
-     expect(remote.remote).toBe(true);
-     expect(remote.pprofEndpoint).toBe("http://192.0.2.10:6060/debug/pprof/");
-+    const monitor = await resolver.byEndpoint("dotnet-monitor://db1");
-+    expect(monitor.runtime).toBe("dotnet");
-+    expect(monitor.dotnetMonitorEndpoint).toBe("http://db1:52323");
+diff --git a/src/perf/__tests__/p1-runtime-provider.test.ts b/src/perf/__tests__/runtime-provider.test.ts
+similarity index 97%
+rename from src/perf/__tests__/p1-runtime-provider.test.ts
+rename to src/perf/__tests__/runtime-provider.test.ts
+index 1fe68a8e74bfc62c08b215fde6d709b156440f6b..a8322747150d58d59d18bf27fd55e32f4b6ad9d7 100644
+--- a/src/perf/__tests__/p1-runtime-provider.test.ts
++++ b/src/perf/__tests__/runtime-provider.test.ts
+@@ -1,5 +1,5 @@
+ /**
+- * Unit tests for the P1 runtime provider registry and target resolution
++ * Unit tests for the runtime provider registry and target resolution
+  */
+ 
+ import { afterEach, beforeEach, describe, expect, it } from "vitest";
+@@ -84,7 +84,7 @@ describe("runtime provider registry", () => {
    });
  });
+ 
+-describe("P1 target resolution", () => {
++describe("target resolution for language runtimes", () => {
+   it("detects dotnet, ruby and php from process metadata", async () => {
+     const dotnet = await new TargetResolver({
+       proc: procFor("dotnet", ["/usr/bin/dotnet", "app.dll"]),
 diff --git a/src/perf/api/analyzer.ts b/src/perf/api/analyzer.ts
 index d8560f654f3eecb8e406e3aa75c64e974cca0d5a..f2d9f740e03c59bab3f1235e0fee51f18b03b890 100644
 --- a/src/perf/api/analyzer.ts
@@ -1681,10 +1711,20 @@ index 5a41d33c75e83f215434fb2749ce3f28c9847a3c..e86713bff3c98c2eb06987b13cddfb5f
    it("parses VM flags for config and collector", () => {
      const flags = parseVmFlags(VM_FLAGS);
      expect(flags.initialBytes).toBe(119537664);
-diff --git a/src/perf/parsers/__tests__/p1-parsers.test.ts b/src/perf/parsers/__tests__/p1-parsers.test.ts
-index 5eb10491c5093db4f3568a0f2aada223a7d8834c..b8377022e578e33a392813ed27e14b92c17622a5 100644
+diff --git a/src/perf/parsers/__tests__/p1-parsers.test.ts b/src/perf/parsers/__tests__/language-parsers.test.ts
+similarity index 78%
+rename from src/perf/parsers/__tests__/p1-parsers.test.ts
+rename to src/perf/parsers/__tests__/language-parsers.test.ts
+index 5eb10491c5093db4f3568a0f2aada223a7d8834c..06c3c2009e132caf34d27e5856527addf16f88c2 100644
 --- a/src/perf/parsers/__tests__/p1-parsers.test.ts
-+++ b/src/perf/parsers/__tests__/p1-parsers.test.ts
++++ b/src/perf/parsers/__tests__/language-parsers.test.ts
+@@ -1,5 +1,5 @@
+ /**
+- * Unit tests for P1 parsers (Rust / .NET / Ruby / PHP and shared speedscope)
++ * Unit tests for language parsers (Rust / .NET / Ruby / PHP and shared speedscope)
+  */
+ 
+ import { describe, expect, it } from "vitest";
 @@ -8,6 +8,7 @@ import { parseCachegrindFile } from "../cachegrind.js";
  import { parseCriterionBenchmarks, parseCriterionEstimate } from "../criterion.js";
  import { parseDhat } from "../dhat.js";
@@ -1693,6 +1733,15 @@ index 5eb10491c5093db4f3568a0f2aada223a7d8834c..b8377022e578e33a392813ed27e14b92
  import { parsePhpSpyFolded } from "../phpspy.js";
  import { parseRbSpyDump } from "../rbspy.js";
  import { parseSosHistogram } from "../sos-histo.js";
+@@ -17,7 +18,7 @@ import { parseSpx } from "../spx.js";
+ import { parseStackprof } from "../stackprof.js";
+ import { parseXhprof } from "../xhprof.js";
+ 
+-describe("P1 parsers", () => {
++describe("language parsers", () => {
+   it("converts speedscope samples into folded stacks and hotspots", () => {
+     const parsed = parseSpeedscope({
+       shared: { frames: [{ name: "main" }, { name: "work" }] },
 @@ -79,8 +80,41 @@ describe("P1 parsers", () => {
      expect(gc.findings.some((finding) => finding.code === "GC_FREQUENT")).toBe(true);
    });
@@ -2333,6 +2382,19 @@ index d995bfb21a529b8671357c3befd06025df424f54..868c72fab52bfe0829a4122eab6d115e
 +  }
  }
 \ No newline at end of file
+diff --git a/src/perf/runtime/index.ts b/src/perf/runtime/index.ts
+index 9edd536545a4aa8944ee477d746fb78dbc6a6008..7801815be0f54ba526adbbf12d2d3e08089ea6a6 100644
+--- a/src/perf/runtime/index.ts
++++ b/src/perf/runtime/index.ts
+@@ -1,7 +1,7 @@
+ /**
+  * Built-in runtime provider registration
+  *
+- * Importing this module registers the P1 language providers, mirroring
++ * Importing this module registers the language providers, mirroring
+  * the tool registry side effect. Compose functions import the registry
+  * directly so providers are available even when compose is used alone.
+  */
 diff --git a/src/perf/runtime/ruby.ts b/src/perf/runtime/ruby.ts
 index 31c3465252210f81b93c945a875cda6a54829c8d..733d9f8ad1394eb8821cbb0062c70f416364d9e3 100644
 --- a/src/perf/runtime/ruby.ts
@@ -3081,14 +3143,14 @@ index bef579877dee35d00d739efc9921654b1e0fa793..cef992481abc8ddfe0425dbe169e88c7
      return {
        launchPid: this.targetProcessId,
        runtime,
-diff --git a/tests/e2e/fixtures/p1-toolchain.ts b/tests/e2e/fixtures/p1-toolchain.ts
+diff --git a/tests/e2e/fixtures/language-toolchain.ts b/tests/e2e/fixtures/language-toolchain.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..4f04d08c25fbbbc2788c080918ee75c233005582
+index 0000000000000000000000000000000000000000..3a583d0726472e2c8aa011431068cc9725d146d0
 --- /dev/null
-+++ b/tests/e2e/fixtures/p1-toolchain.ts
++++ b/tests/e2e/fixtures/language-toolchain.ts
 @@ -0,0 +1,47 @@
 +/**
-+ * Shared helpers for P1 language toolchain E2E scenarios.
++ * Shared helpers for language toolchain E2E scenarios.
 + *
 + * Every helper is best-effort: scenarios probe the command first and skip
 + * when a toolchain is missing instead of failing the suite.
@@ -3136,12 +3198,12 @@ index 0000000000000000000000000000000000000000..4f04d08c25fbbbc2788c080918ee75c2
 +}
 diff --git a/tests/e2e/scenarios/perf/dotnet.test.ts b/tests/e2e/scenarios/perf/dotnet.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..7b94b82e01d309851fb989c8e20213f58c211f3b
+index 0000000000000000000000000000000000000000..e20b72ca28700e84cb768b1217f8ae607f73d202
 --- /dev/null
 +++ b/tests/e2e/scenarios/perf/dotnet.test.ts
 @@ -0,0 +1,142 @@
 +/**
-+ * Perf P1 E2E: .NET toolchain (dotnet-trace speedscope, dotnet-counters)
++ * Perf E2E: .NET toolchain (dotnet-trace speedscope, dotnet-counters)
 + *
 + * Builds a small console fixture, launches it, and profiles the live PID
 + * through EventPipe. Skips when the SDK or diagnostic tools are missing.
@@ -3157,7 +3219,7 @@ index 0000000000000000000000000000000000000000..7b94b82e01d309851fb989c8e20213f5
 +  hasCommand,
 +  sleep,
 +  stopChild,
-+} from "../../fixtures/p1-toolchain.js";
++} from "../../fixtures/language-toolchain.js";
 +
 +const CSPROJ = `<Project Sdk="Microsoft.NET.Sdk">
 +  <PropertyGroup>
@@ -3196,7 +3258,7 @@ index 0000000000000000000000000000000000000000..7b94b82e01d309851fb989c8e20213f5
 +    return;
 +  }
 +  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "dotnet-e2e-"));
-+  await fs.writeFile(path.join(dir, "P1Fixture.csproj"), CSPROJ, "utf8");
++  await fs.writeFile(path.join(dir, "PerfFixture.csproj"), CSPROJ, "utf8");
 +  await fs.writeFile(path.join(dir, "Program.cs"), PROGRAM, "utf8");
 +  const out = path.join(dir, "out");
 +  const build = spawnSync(
@@ -3208,7 +3270,7 @@ index 0000000000000000000000000000000000000000..7b94b82e01d309851fb989c8e20213f5
 +    console.log(`dotnet build failed: ${build.stderr.slice(0, 500)}`);
 +    return;
 +  }
-+  app = spawn("dotnet", [path.join(out, "P1Fixture.dll")], {
++  app = spawn("dotnet", [path.join(out, "PerfFixture.dll")], {
 +    stdio: "ignore",
 +  });
 +  appPid = app.pid;
@@ -3224,7 +3286,7 @@ index 0000000000000000000000000000000000000000..7b94b82e01d309851fb989c8e20213f5
 +  app = null;
 +});
 +
-+describe("Perf P1 .NET toolchain", () => {
++describe("Perf .NET toolchain", () => {
 +  it("detects dotnet-trace", async ({ skip }) => {
 +    if (!ready || appPid === undefined) {
 +      skip();
@@ -3296,12 +3358,12 @@ index 199d2e025040faa5dd5de05a1fc8503206077cec..73489fbf3a48c948b6f29206a6105130
 +export * from "./php.test.js";
 diff --git a/tests/e2e/scenarios/perf/php.test.ts b/tests/e2e/scenarios/perf/php.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..85d1a90a09b0ab92417a03f5bc48c458c2fe7b5f
+index 0000000000000000000000000000000000000000..52108a95dcd0447ec7b063a5d81e1db63867f195
 --- /dev/null
 +++ b/tests/e2e/scenarios/perf/php.test.ts
 @@ -0,0 +1,88 @@
 +/**
-+ * Perf P1 E2E: PHP toolchain (Xdebug cachegrind, phpspy fallback, detection)
++ * Perf E2E: PHP toolchain (Xdebug cachegrind, phpspy fallback, detection)
 + *
 + * Xdebug wraps the program and needs no attach privileges. phpspy attach is
 + * optional; when the kernel blocks process_vm_readv the CPU path must fall
@@ -3318,13 +3380,13 @@ index 0000000000000000000000000000000000000000..85d1a90a09b0ab92417a03f5bc48c458
 +  hasCommand,
 +  sleep,
 +  stopChild,
-+} from "../../fixtures/p1-toolchain.js";
++} from "../../fixtures/language-toolchain.js";
 +
 +const BUSY = "$s=0; for($i=0;$i<200000;$i++){ $s+=$i; } echo $s;";
 +
 +let phpSleeper: ChildProcess | null = null;
 +
-+describe("Perf P1 PHP toolchain", () => {
++describe("Perf PHP toolchain", () => {
 +  afterAll(() => {
 +    stopChild(phpSleeper);
 +    phpSleeper = null;
@@ -3390,12 +3452,12 @@ index 0000000000000000000000000000000000000000..85d1a90a09b0ab92417a03f5bc48c458
 +});
 diff --git a/tests/e2e/scenarios/perf/ruby.test.ts b/tests/e2e/scenarios/perf/ruby.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..5811daf601a6a9b93c066e0db22d350bf66287f2
+index 0000000000000000000000000000000000000000..46401cff83641d9342f023c08ffdd9493764fb5e
 --- /dev/null
 +++ b/tests/e2e/scenarios/perf/ruby.test.ts
 @@ -0,0 +1,117 @@
 +/**
-+ * Perf P1 E2E: Ruby toolchain (stackprof, ruby-prof, memory_profiler, rbspy)
++ * Perf E2E: Ruby toolchain (stackprof, ruby-prof, memory_profiler, rbspy)
 + *
 + * Wrappers need no attach privileges; rbspy attach cases skip when ptrace is
 + * unavailable. Each case probes the executable first and skips gracefully.
@@ -3409,7 +3471,7 @@ index 0000000000000000000000000000000000000000..5811daf601a6a9b93c066e0db22d350b
 +  sleep,
 +  stopChild,
 +  writeTempScript,
-+} from "../../fixtures/p1-toolchain.js";
++} from "../../fixtures/language-toolchain.js";
 +
 +const WORK_SCRIPT = `
 +def work
@@ -3422,7 +3484,7 @@ index 0000000000000000000000000000000000000000..5811daf601a6a9b93c066e0db22d350b
 +
 +let rubySleeper: ChildProcess | null = null;
 +
-+describe("Perf P1 Ruby toolchain", () => {
++describe("Perf Ruby toolchain", () => {
 +  afterAll(() => {
 +    stopChild(rubySleeper);
 +    rubySleeper = null;
@@ -3513,12 +3575,12 @@ index 0000000000000000000000000000000000000000..5811daf601a6a9b93c066e0db22d350b
 +});
 diff --git a/tests/e2e/scenarios/perf/rust.test.ts b/tests/e2e/scenarios/perf/rust.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..a903369f5256ae4e385a4617f643ae97f75eb4f3
+index 0000000000000000000000000000000000000000..8342325a3a7c8716b7a040ebb248be350c95b63e
 --- /dev/null
 +++ b/tests/e2e/scenarios/perf/rust.test.ts
 @@ -0,0 +1,96 @@
 +/**
-+ * Perf P1 E2E: Rust toolchain (DHAT allocations, perf CPU fallback)
++ * Perf E2E: Rust toolchain (DHAT allocations, perf CPU fallback)
 + *
 + * pprof-rs requires a cooperating target; here we verify the two local
 + * paths that do not need an embedded endpoint: valgrind DHAT and the perf
@@ -3535,7 +3597,7 @@ index 0000000000000000000000000000000000000000..a903369f5256ae4e385a4617f643ae97
 +  hasCommand,
 +  sleep,
 +  stopChild,
-+} from "../../fixtures/p1-toolchain.js";
++} from "../../fixtures/language-toolchain.js";
 +
 +const RUST_PROGRAM = `
 +fn main() {
@@ -3557,7 +3619,7 @@ index 0000000000000000000000000000000000000000..a903369f5256ae4e385a4617f643ae97
 +
 +let nodeSleeper: ChildProcess | null = null;
 +
-+describe("Perf P1 Rust toolchain", () => {
++describe("Perf Rust toolchain", () => {
 +  afterAll(() => {
 +    stopChild(nodeSleeper);
 +    nodeSleeper = null;

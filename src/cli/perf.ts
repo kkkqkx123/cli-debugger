@@ -1226,7 +1226,7 @@ export function registerPerfCommands(
       }
     });
 
-  // P1 language-specific commands
+  // Language-specific commands
 
   targetFlags(perf.command("rust-cpu").description("Rust CPU profile (pprof-rs)")).action(
     async (options: PerfTargetOptions) => {

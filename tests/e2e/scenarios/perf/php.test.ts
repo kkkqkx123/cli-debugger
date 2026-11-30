@@ -1,5 +1,5 @@
 /**
- * Perf P1 E2E: PHP toolchain (Xdebug cachegrind, phpspy fallback, detection)
+ * Perf E2E: PHP toolchain (Xdebug cachegrind, phpspy fallback, detection)
  *
  * Xdebug wraps the program and needs no attach privileges. phpspy attach is
  * optional; when the kernel blocks process_vm_readv the CPU path must fall
@@ -16,13 +16,13 @@ import {
   hasCommand,
   sleep,
   stopChild,
-} from "../../fixtures/p1-toolchain.js";
+} from "../../fixtures/language-toolchain.js";
 
 const BUSY = "$s=0; for($i=0;$i<200000;$i++){ $s+=$i; } echo $s;";
 
 let phpSleeper: ChildProcess | null = null;
 
-describe("Perf P1 PHP toolchain", () => {
+describe("Perf PHP toolchain", () => {
   afterAll(() => {
     stopChild(phpSleeper);
     phpSleeper = null;

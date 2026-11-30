@@ -1,5 +1,5 @@
 /**
- * Perf P1 E2E: Ruby toolchain (stackprof, ruby-prof, memory_profiler, rbspy)
+ * Perf E2E: Ruby toolchain (stackprof, ruby-prof, memory_profiler, rbspy)
  *
  * Wrappers need no attach privileges; rbspy attach cases skip when ptrace is
  * unavailable. Each case probes the executable first and skips gracefully.
@@ -13,7 +13,7 @@ import {
   sleep,
   stopChild,
   writeTempScript,
-} from "../../fixtures/p1-toolchain.js";
+} from "../../fixtures/language-toolchain.js";
 
 const WORK_SCRIPT = `
 def work
@@ -26,7 +26,7 @@ work
 
 let rubySleeper: ChildProcess | null = null;
 
-describe("Perf P1 Ruby toolchain", () => {
+describe("Perf Ruby toolchain", () => {
   afterAll(() => {
     stopChild(rubySleeper);
     rubySleeper = null;

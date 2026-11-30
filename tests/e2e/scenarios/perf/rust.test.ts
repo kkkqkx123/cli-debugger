@@ -1,5 +1,5 @@
 /**
- * Perf P1 E2E: Rust toolchain (DHAT allocations, perf CPU fallback)
+ * Perf E2E: Rust toolchain (DHAT allocations, perf CPU fallback)
  *
  * pprof-rs requires a cooperating target; here we verify the two local
  * paths that do not need an embedded endpoint: valgrind DHAT and the perf
@@ -16,7 +16,7 @@ import {
   hasCommand,
   sleep,
   stopChild,
-} from "../../fixtures/p1-toolchain.js";
+} from "../../fixtures/language-toolchain.js";
 
 const RUST_PROGRAM = `
 fn main() {
@@ -38,7 +38,7 @@ while (Date.now() < end) {
 
 let nodeSleeper: ChildProcess | null = null;
 
-describe("Perf P1 Rust toolchain", () => {
+describe("Perf Rust toolchain", () => {
   afterAll(() => {
     stopChild(nodeSleeper);
     nodeSleeper = null;

@@ -1,5 +1,5 @@
 /**
- * Perf P1 E2E: .NET toolchain (dotnet-trace speedscope, dotnet-counters)
+ * Perf E2E: .NET toolchain (dotnet-trace speedscope, dotnet-counters)
  *
  * Builds a small console fixture, launches it, and profiles the live PID
  * through EventPipe. Skips when the SDK or diagnostic tools are missing.
@@ -15,7 +15,7 @@ import {
   hasCommand,
   sleep,
   stopChild,
-} from "../../fixtures/p1-toolchain.js";
+} from "../../fixtures/language-toolchain.js";
 
 const CSPROJ = `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -54,7 +54,7 @@ beforeAll(async () => {
     return;
   }
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "dotnet-e2e-"));
-  await fs.writeFile(path.join(dir, "P1Fixture.csproj"), CSPROJ, "utf8");
+  await fs.writeFile(path.join(dir, "PerfFixture.csproj"), CSPROJ, "utf8");
   await fs.writeFile(path.join(dir, "Program.cs"), PROGRAM, "utf8");
   const out = path.join(dir, "out");
   const build = spawnSync(
@@ -66,7 +66,7 @@ beforeAll(async () => {
     console.log(`dotnet build failed: ${build.stderr.slice(0, 500)}`);
     return;
   }
-  app = spawn("dotnet", [path.join(out, "P1Fixture.dll")], {
+  app = spawn("dotnet", [path.join(out, "PerfFixture.dll")], {
     stdio: "ignore",
   });
   appPid = app.pid;
@@ -82,7 +82,7 @@ afterAll(() => {
   app = null;
 });
 
-describe("Perf P1 .NET toolchain", () => {
+describe("Perf .NET toolchain", () => {
   it("detects dotnet-trace", async ({ skip }) => {
     if (!ready || appPid === undefined) {
       skip();

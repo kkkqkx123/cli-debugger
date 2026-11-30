@@ -1,5 +1,5 @@
 /**
- * Shared helpers for P1 language toolchain E2E scenarios.
+ * Shared helpers for language toolchain E2E scenarios.
  *
  * Every helper is best-effort: scenarios probe the command first and skip
  * when a toolchain is missing instead of failing the suite.

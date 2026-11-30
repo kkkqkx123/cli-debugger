@@ -1,5 +1,5 @@
 /**
- * Unit tests for P1 parsers (Rust / .NET / Ruby / PHP and shared speedscope)
+ * Unit tests for language parsers (Rust / .NET / Ruby / PHP and shared speedscope)
  */
 
 import { describe, expect, it } from "vitest";
@@ -18,7 +18,7 @@ import { parseSpx } from "../spx.js";
 import { parseStackprof } from "../stackprof.js";
 import { parseXhprof } from "../xhprof.js";
 
-describe("P1 parsers", () => {
+describe("language parsers", () => {
   it("converts speedscope samples into folded stacks and hotspots", () => {
     const parsed = parseSpeedscope({
       shared: { frames: [{ name: "main" }, { name: "work" }] },
