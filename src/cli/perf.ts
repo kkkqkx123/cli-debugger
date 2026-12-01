@@ -14,6 +14,21 @@ import type { DaemonClient } from "../daemon/index.js";
 import { DaemonCommands } from "../daemon/index.js";
 import { createPerfAnalyzer } from "../perf/index.js";
 import type { PerfAnalyzer } from "../perf/index.js";
+import {
+  filterPerfCapabilities,
+  getPerfCapability,
+  suggestPerfCapabilities,
+} from "../perf/catalog.js";
+import type { PerfCapability } from "../perf/catalog.js";
+import {
+  buildAgentManifest,
+  renderAgentManifestMarkdown,
+  renderCapabilityListMarkdown,
+  renderResultMarkdown,
+} from "../perf/markdown.js";
+import { wrapPerfResult } from "../perf/schema.js";
+import { runDoctor } from "../perf/diagnostics/doctor.js";
+import type { PerfConfig } from "../types/config.js";
 import { DaemonCommandRunner } from "../perf/daemon-runner.js";
 import { SshCommandRunner, parseSshEndpoint } from "../perf/ssh-runner.js";
 import type { ExternalCommandRunner } from "../perf/runner.js";
@@ -42,6 +57,33 @@ export interface PerfTargetOptions {
   duration?: string;
   timeout?: string;
   runtime?: string;
+  envelope?: boolean;
+  interval?: string;
+  top?: string;
+  live?: boolean;
+  file?: string;
+  log?: string;
+  settings?: string;
+  event?: string;
+  cmd?: string;
+  onlyDeadlocks?: boolean;
+  samples?: string;
+  tool?: string;
+  mode?: string;
+  command?: string[];
+  capture?: string;
+  baselineFile?: string;
+  out?: string;
+  dir?: string;
+  benchTime?: string;
+  profiles?: string;
+  folded?: string;
+  pprof?: string;
+  url?: string;
+  server?: string;
+  app?: string;
+  scenario?: string;
+  group?: string;
 }
 
 interface PerfCommandContext {
@@ -64,7 +106,10 @@ function exitCodeFor(error: unknown): number {
         return 4;
       case "perf.invalid_target":
       case "perf.jmx_unreachable":
+      case "perf.invalid_input":
         return 2;
+      case "perf.not_implemented":
+        return 3;
       default:
         return 1;
     }
@@ -78,6 +123,66 @@ function toInt(value: string | undefined, fallback: number): number {
   }
   const parsed = parseInt(value, 10);
   return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/** Output format used by perf results */
+type PerfFormat = "text" | "json" | "md";
+
+let currentFormat: PerfFormat = "text";
+let currentEnvelope = false;
+
+/** Cache the PerfConfig loaded from file / environment once per process */
+let perfConfigCache: Partial<PerfConfig> = {};
+let perfConfigLoaded = false;
+
+async function ensurePerfConfig(): Promise<Partial<PerfConfig>> {
+  if (perfConfigLoaded) {
+    return perfConfigCache;
+  }
+  perfConfigLoaded = true;
+  try {
+    const { ConfigLoader } = await import("../config/loader.js");
+    const appConfig = await new ConfigLoader().load();
+    const raw = appConfig.plugins["perf"];
+    if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+      perfConfigCache = raw as Partial<PerfConfig>;
+    }
+  } catch {
+    perfConfigCache = {};
+  }
+  return perfConfigCache;
+}
+
+function formatFromOptions(options: { json?: boolean; format?: string }): PerfFormat {
+  if (options.json === true) {
+    return "json";
+  }
+  const format = options.format?.trim().toLowerCase();
+  if (format === "md" || format === "markdown") {
+    return "md";
+  }
+  if (format === "json") {
+    return "json";
+  }
+  return "text";
+}
+
+/** Parse durations such as 500ms, 5s, 2m or a plain millisecond number */
+function parseDurationMs(value: string | undefined, fallback: number): number {
+  if (value === undefined || value.trim() === "") {
+    return fallback;
+  }
+  const match = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)?$/i.exec(value.trim());
+  if (match === null) {
+    return fallback;
+  }
+  const amount = Number.parseFloat(match[1] ?? "");
+  if (!Number.isFinite(amount)) {
+    return fallback;
+  }
+  const unit = (match[2] ?? "ms").toLowerCase();
+  const factor = unit === "h" ? 3_600_000 : unit === "m" ? 60_000 : unit === "s" ? 1_000 : 1;
+  return Math.round(amount * factor);
 }
 
 const PERF_RUNTIMES = [
@@ -212,14 +317,16 @@ function createAnalyzer(
   context?: PerfCommandContext,
 ): PerfAnalyzer {
   const runner = createRunner(options, context);
+  const config: Partial<PerfConfig> = {
+    ...perfConfigCache,
+    ...(options.allowDestructive === true ? { allowDestructive: true } : {}),
+    ...(options.timeout === undefined ? {} : { timeout: toInt(options.timeout, 30000) }),
+    ...(options.outputFile !== undefined && !options.outputFile.endsWith(".json") && !options.outputFile.endsWith(".md")
+      ? { outputDir: options.outputFile }
+      : {}),
+  };
   return createPerfAnalyzer({
-    config: {
-      ...(options.allowDestructive === true ? { allowDestructive: true } : {}),
-      ...(options.timeout === undefined ? {} : { timeout: toInt(options.timeout, 30000) }),
-      ...(options.outputFile !== undefined && !options.outputFile.endsWith(".json") && !options.outputFile.endsWith(".md")
-        ? { outputDir: options.outputFile }
-        : {}),
-    },
+    config,
     ...(runner === undefined ? {} : { runner }),
   });
 }
@@ -228,7 +335,8 @@ function confirmDestructive(options: PerfTargetOptions, tool: string, outputMode
   try {
     requireDestructiveConsent({
       tool,
-      allowDestructive: options.allowDestructive,
+      allowDestructive:
+        options.allowDestructive === true || perfConfigCache.allowDestructive === true,
       confirmed: options.yes,
     });
   } catch (error) {
@@ -258,15 +366,75 @@ function outputModeOf(options: PerfTargetOptions, context: PerfCommandContext): 
 }
 
 function emitResult(label: string, value: unknown, outputMode: OutputMode): void {
-  if (outputMode === "json") {
-    process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+  const payload = currentEnvelope
+    ? wrapPerfResult(label, value)
+    : value;
+  if (outputMode === "json" || currentFormat === "json") {
+    process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
     return;
   }
-  if (typeof value === "string") {
-    writeResult(label, value, outputMode);
+  if (currentFormat === "md") {
+    process.stdout.write(renderResultMarkdown(label, payload));
     return;
   }
-  process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+  if (typeof payload === "string") {
+    writeResult(label, payload, outputMode);
+    return;
+  }
+  process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+}
+
+/** Render a table honoring the active perf format (text / json / md) */
+function emitTable(headers: string[], rows: string[][], outputMode: OutputMode): void {
+  if (currentFormat === "md") {
+    const lines = [
+      `| ${headers.join(" | ")} |`,
+      `| ${headers.map(() => "---").join(" | ")} |`,
+      ...rows.map((row) => `| ${row.map((cell) => String(cell).replace(/\|/g, "\\|")).join(" | ")} |`),
+    ];
+    process.stdout.write(`${lines.join("\n")}\n`);
+    return;
+  }
+  writeTable(headers, rows, outputMode);
+}
+
+/** Write rendered output to a file when --output-file is provided */
+async function writeOutputFile(file: string | undefined, content: string): Promise<void> {
+  if (file === undefined || file.trim() === "") {
+    return;
+  }
+  const { writeFile, mkdir } = await import("node:fs/promises");
+  const path = await import("node:path");
+  const directory = path.dirname(file);
+  if (directory !== ".") {
+    await mkdir(directory, { recursive: true });
+  }
+  await writeFile(file, content, "utf8");
+}
+
+/** Whether the user supplied any explicit target flag */
+function hasTargetFlag(options: PerfTargetOptions): boolean {
+  return (
+    options.pid !== undefined ||
+    options.port !== undefined ||
+    options.name !== undefined ||
+    options.endpoint !== undefined ||
+    options.jmx !== undefined ||
+    options.remote !== undefined ||
+    options.session !== undefined
+  );
+}
+
+/** Extract the wrapped command for launch-style capabilities */
+function requireWrappedCommand(capability: string, options: PerfTargetOptions): string[] {
+  if (options.command === undefined || options.command.length === 0) {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      `Capability '${capability}' requires --command <command...>`,
+      ["Pass the command to wrap, e.g. --command python app.py."],
+    );
+  }
+  return options.command;
 }
 
 /** Register the `dap perf` command group on the CLI program */
@@ -290,40 +458,591 @@ export function registerPerfCommands(
       .option("--timeout <ms>", "Command timeout in milliseconds")
       .option("--json", "Output in JSON format")
       .option("--output-file <path>", "Write the report to a file")
-      .option("--format <format>", "Report format: json or markdown", "json")
+      .option("--format <format>", "Output format: text, json, md or markdown")
+      .option("--envelope", "Wrap the result in a versioned result envelope")
       .option("--yes", "Confirm destructive operations")
       .option("--allow-destructive", "Allow STW / dump operations")
-      .option("--duration <ms>", "Sampling duration in milliseconds")
+      .option("--duration <ms>", "Sampling duration: 500ms, 5s, 2m or milliseconds")
       .option("--runtime <runtime>", "Runtime override: auto, rust, dotnet, ruby or php");
+
+  perf.hook("preAction", async (_thisCommand, actionCommand) => {
+    const opts = actionCommand.opts() as {
+      json?: boolean;
+      format?: string;
+      envelope?: boolean;
+    };
+    currentFormat = formatFromOptions(opts);
+    currentEnvelope = opts.envelope === true;
+    await ensurePerfConfig();
+  });
+
+  // ─── Capability discovery ───────────────────────────────────────────────
+
+  perf
+    .command("list")
+    .alias("capabilities")
+    .description("List canonical perf capabilities (use with `dap perf run`)")
+    .option("--group <group>", "Filter by group: cpu, memory, thread, gc, trace, io, system, vm, diagnostics, language, tool")
+    .option("--runtime <runtime>", "Filter by runtime")
+    .option("--json", "Output in JSON format")
+    .option("--format <format>", "Output format: text, json, md or markdown")
+    .option("--output-file <path>", "Write the listing to a file")
+    .action(async (options: PerfTargetOptions) => {
+      try {
+        const runtime = runtimeOf(options.runtime);
+        const capabilities = filterPerfCapabilities({
+          ...(options.group === undefined ? {} : { group: options.group }),
+          ...(runtime === undefined ? {} : { runtime }),
+        });
+        const json = options.json === true || currentFormat === "json";
+        const content = json
+          ? `${JSON.stringify(capabilities, null, 2)}\n`
+          : renderCapabilityListMarkdown(capabilities);
+        process.stdout.write(content);
+        await writeOutputFile(options.outputFile, content);
+      } catch (error) {
+        handleFailure(error, outputModeOf(options, context));
+      }
+    });
+
+  perf
+    .command("agent")
+    .description("Emit the machine-readable capability manifest for AI agents")
+    .argument("[capability]", "Restrict the manifest to one capability")
+    .option("--group <group>", "Filter by capability group")
+    .option("--runtime <runtime>", "Filter by runtime")
+    .option("--json", "Output the manifest as JSON")
+    .option("--format <format>", "Output format: json, md or markdown")
+    .option("--output-file <path>", "Write the manifest to a file")
+    .action(async (capability: string | undefined, options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        let capabilities = filterPerfCapabilities({
+          ...(options.group === undefined ? {} : { group: options.group }),
+          ...(options.runtime === undefined ? {} : { runtime: runtimeOf(options.runtime) }),
+        });
+        if (capability !== undefined) {
+          const entry = getPerfCapability(capability);
+          if (entry === undefined) {
+            throw new PerfError(
+              PerfErrorCode.InvalidInput,
+              `Unknown capability '${capability}'`,
+              suggestPerfCapabilities(capability).map((name) => `Did you mean '${name}'?`),
+            );
+          }
+          capabilities = [entry];
+        }
+        const manifest = buildAgentManifest(capabilities);
+        const json = options.json === true || currentFormat === "json";
+        const content = json
+          ? `${JSON.stringify(manifest, null, 2)}\n`
+          : renderAgentManifestMarkdown(manifest);
+        process.stdout.write(content);
+        await writeOutputFile(options.outputFile, content);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
+
+  targetFlags(
+    perf
+      .command("doctor")
+      .description("Check tools, permissions, config and endpoints without sampling"),
+  ).action(async (options: PerfTargetOptions) => {
+    const outputMode = outputModeOf(options, context);
+    try {
+      const analyzer = createAnalyzer(options, context);
+      const target = hasTargetFlag(options)
+        ? await resolveTarget(options, context)
+        : undefined;
+      const report = await runDoctor({
+        config: analyzer.config,
+        ...(target === undefined ? {} : { target }),
+      });
+      const json = outputMode === "json" || currentFormat === "json";
+      const content = json
+        ? `${JSON.stringify(currentEnvelope ? wrapPerfResult("doctor", report) : report, null, 2)}\n`
+        : renderResultMarkdown("doctor", report);
+      process.stdout.write(content);
+      await writeOutputFile(options.outputFile, content);
+    } catch (error) {
+      handleFailure(error, outputMode);
+    }
+  });
+
+  // ─── Canonical capability dispatcher ────────────────────────────────────
+
+  const runCapability = async (
+    capability: PerfCapability,
+    options: PerfTargetOptions,
+  ): Promise<unknown> => {
+    const analyzer = createAnalyzer(
+      capability.destructive === true ? { ...options, allowDestructive: true } : options,
+      context,
+    );
+    const needsTarget = ![
+      "doctor",
+      "flame.render",
+      "speedscope.convert",
+      "push.continuous",
+      "python.instrument",
+      "python.scalene",
+      "python.line",
+      "ruby.memory",
+      "ruby.instrument",
+      "php.memory",
+      "php.xdebug",
+      "native.cachegrind",
+      "native.helgrind",
+      "node.gc",
+    ].includes(capability.name);
+    const target = needsTarget ? await resolveTarget(options, context) : undefined;
+    const t = target as PerfTarget;
+
+    switch (capability.name) {
+      case "doctor": {
+        const report = await runDoctor({
+          config: analyzer.config,
+          ...(target === undefined ? {} : { target }),
+        });
+        return report;
+      }
+      case "cpu.profile":
+        return analyzer.compose.cpuProfile(t, { durationMs: parseDurationMs(options.duration, 8000) });
+      case "cpu.stat":
+        return analyzer.cpu.stat(t, { durationMs: parseDurationMs(options.duration, 5000) });
+      case "cpu.offcpu": {
+        const durationMs = parseDurationMs(options.duration, 5000);
+        const { resolveRuntimeProvider } = await import("../perf/index.js");
+        const provider = resolveRuntimeProvider(t.runtime);
+        if (provider?.offCpu !== undefined) {
+          const provided = await provider.offCpu(t, { durationMs }, { config: analyzer.config });
+          if (provided !== null) {
+            return provided;
+          }
+        }
+        if (t.runtime === "jvm") {
+          return analyzer.jvm.wall(t, { durationMs });
+        }
+        if (t.runtime === "go") {
+          return analyzer.goTrace.fgprof(t, { durationMs });
+        }
+        return analyzer.native.offCpu(t, { durationMs });
+      }
+      case "cpu.c2c":
+        return analyzer.native.c2c(t, { durationMs: parseDurationMs(options.duration, 5000) });
+      case "cpu.async": {
+        const event = options.event === "wall" || options.event === "alloc" || options.event === "lock"
+          ? options.event
+          : "cpu";
+        return analyzer.jvm.asyncCpu(t, { event, durationMs: parseDurationMs(options.duration, 5000) });
+      }
+      case "mem.heap":
+        return analyzer.heap.inspect(t);
+      case "mem.histo":
+        return analyzer.heap.histogram(t, {
+          live: options.live,
+          top: options.top === undefined ? undefined : toInt(options.top, 20),
+        });
+      case "mem.dump":
+        return analyzer.heap.dump(t, options.file === undefined ? {} : { file: options.file });
+      case "mem.diff":
+        return analyzer.compose.heapDiff(t, {
+          intervalMs: options.interval === undefined ? 10000 : toInt(options.interval, 10000),
+          top: options.top === undefined ? 20 : toInt(options.top, 20),
+        });
+      case "mem.profile":
+        return analyzer.compose.memoryProfile(t, {
+          durationMs: parseDurationMs(options.duration, 10000),
+          ...(options.command === undefined ? {} : { command: options.command }),
+        });
+      case "thread.dump":
+        return analyzer.threads.dump(t, { onlyDeadlocks: options.onlyDeadlocks });
+      case "thread.hang":
+        return analyzer.compose.hang(t, {
+          samples: options.samples === undefined ? 3 : toInt(options.samples, 3),
+          intervalMs: options.interval === undefined ? 3000 : toInt(options.interval, 3000),
+        });
+      case "thread.lock": {
+        const allowed = ["auto", "jstack", "async-profiler", "perf-lock", "helgrind", "drd"] as const;
+        const tool = allowed.includes(options.tool as never)
+          ? (options.tool as (typeof allowed)[number])
+          : "auto";
+        return analyzer.compose.lock(t, {
+          durationMs: parseDurationMs(options.duration, 5000),
+          tool,
+          ...(options.command === undefined ? {} : { command: options.command }),
+        });
+      }
+      case "gc.sample":
+        return analyzer.compose.gcAnalysis(t, {
+          durationMs: parseDurationMs(options.duration, 10000),
+          intervalMs: options.interval === undefined ? 1000 : toInt(options.interval, 1000),
+          ...(options.log === undefined ? {} : { traceGcLog: options.log }),
+        });
+      case "gc.jfr":
+        return analyzer.compose.jfrAnalysis(t, {
+          durationMs: parseDurationMs(options.duration, 15000),
+          ...(options.settings === undefined ? {} : { settings: options.settings }),
+          ...(options.jmxUser === undefined ? {} : { jmxUser: options.jmxUser }),
+          ...(options.jmxPassword === undefined ? {} : { jmxPassword: options.jmxPassword }),
+        });
+      case "trace.run":
+        return analyzer.compose.traceAnalysis(t, {
+          durationMs: parseDurationMs(options.duration, 5000),
+          ...(options.file === undefined ? {} : { file: options.file }),
+        });
+      case "io.profile":
+        return analyzer.compose.ioProfile(t, {
+          durationMs: parseDurationMs(options.duration, 5000),
+          top: options.top === undefined ? 20 : toInt(options.top, 20),
+        });
+      case "syscall.summary":
+        return analyzer.syscall.summary(t, { durationMs: parseDurationMs(options.duration, 5000) });
+      case "system.snapshot": {
+        const [processSnapshot, systemSnapshot, cgroup] = await Promise.all([
+          analyzer.system.snapshot(t),
+          analyzer.system.system(),
+          analyzer.system.cgroup(t),
+        ]);
+        return { process: processSnapshot, system: systemSnapshot, cgroup };
+      }
+      case "vm.jinfo":
+        return analyzer.jvm.jinfo(t);
+      case "vm.nmt":
+        return analyzer.jvm.nativeMemory(t);
+      case "vm.jattach":
+        return analyzer.jvm.jattach(t, { command: options.cmd ?? "threaddump" });
+      case "checkup":
+        return analyzer.compose.checkup(t, {
+          cpuDurationMs: parseDurationMs(options.duration, 5000),
+          ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
+          format: currentFormat === "md" ? "markdown" : "json",
+        });
+      case "baseline": {
+        const capture = options.capture === "cpu" || options.capture === "memory" || options.capture === "gc" || options.capture === "system"
+          ? options.capture
+          : "full";
+        return analyzer.compose.baseline(t, {
+          capture,
+          ...(options.baselineFile === undefined ? {} : { baselineFile: options.baselineFile }),
+          ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
+        });
+      }
+      case "go.cpu":
+        return analyzer.go.cpu(t, { durationMs: parseDurationMs(options.duration, 5000) });
+      case "go.heap":
+        return analyzer.go.heap(t);
+      case "go.goroutine":
+        return analyzer.go.goroutine(t);
+      case "go.trace":
+        return analyzer.compose.traceAnalysis(t, {
+          durationMs: parseDurationMs(options.duration, 5000),
+          ...(options.file === undefined ? {} : { file: options.file }),
+        });
+      case "python.dump":
+        return analyzer.python.dump(t);
+      case "python.record":
+        return analyzer.python.record(t, { durationMs: parseDurationMs(options.duration, 8000) });
+      case "python.instrument":
+        return analyzer.python.pyinstrument(requireWrappedCommand(capability.name, options));
+      case "python.scalene":
+        return analyzer.python.scalene(requireWrappedCommand(capability.name, options));
+      case "python.line":
+        return analyzer.python.lineProfile(requireWrappedCommand(capability.name, options));
+      case "node.cpu":
+        return analyzer.node.cdpCpuProfile(t, { durationMs: parseDurationMs(options.duration, 8000) });
+      case "node.heap":
+        return analyzer.node.cdpHeapSnapshot(t);
+      case "node.gc": {
+        if (options.log === undefined) {
+          throw new PerfError(
+            PerfErrorCode.InvalidInput,
+            "Capability 'node.gc' requires --log <path>",
+            ["Pass a Node --trace-gc log file with --log."],
+          );
+        }
+        return analyzer.node.parseGcLog(options.log);
+      }
+      case "node.report":
+        return analyzer.nodeDiagnostics.report(t);
+      case "node.loop":
+        return analyzer.nodeDiagnostics.eventLoopDelay(t, { durationMs: parseDurationMs(options.duration, 5000) });
+      case "node.snapshot":
+        return analyzer.nodeDiagnostics.heapSnapshot(t);
+      case "rust.cpu":
+        return analyzer.rust.cpu(t, { durationMs: parseDurationMs(options.duration, 5000) });
+      case "rust.heap":
+        return analyzer.rust.heap(t);
+      case "rust.flame":
+        return analyzer.rust.flamegraph(t.pid, options.out === undefined ? {} : { outputFile: options.out });
+      case "dotnet.cpu":
+        return analyzer.dotnet.cpu(t, { durationMs: parseDurationMs(options.duration, 5000) });
+      case "dotnet.heap":
+        return analyzer.dotnet.heap(t);
+      case "dotnet.gc":
+        return analyzer.dotnet.gc(t, { durationMs: parseDurationMs(options.duration, 5000) });
+      case "dotnet.threads":
+        return analyzer.dotnet.threads(t);
+      case "dotnet.counters":
+        return analyzer.dotnet.counters(t, { durationMs: parseDurationMs(options.duration, 5000) });
+      case "dotnet.dump":
+        return analyzer.dotnet.dump(t, options.outputFile === undefined ? {} : { outputFile: options.outputFile });
+      case "ruby.cpu":
+        return analyzer.ruby.cpu(t, { durationMs: parseDurationMs(options.duration, 8000) });
+      case "ruby.dump":
+        return analyzer.ruby.dump(t);
+      case "ruby.memory":
+        return analyzer.ruby.memory(requireWrappedCommand(capability.name, options));
+      case "ruby.instrument": {
+        const tool = options.tool === "ruby-prof" || options.tool === "memory_profiler"
+          ? options.tool
+          : "stackprof";
+        const mode = options.mode === "wall" || options.mode === "object" ? options.mode : "cpu";
+        return analyzer.ruby.instrument(requireWrappedCommand(capability.name, options), {
+          tool,
+          mode,
+          ...(options.out === undefined ? {} : { outputFile: options.out }),
+        });
+      }
+      case "php.cpu":
+        return analyzer.php.cpu(t, {
+          durationMs: parseDurationMs(options.duration, 5000),
+          ...(options.command === undefined ? {} : { command: options.command }),
+        });
+      case "php.dump":
+        return analyzer.php.dump(t);
+      case "php.memory":
+        return analyzer.php.memory(requireWrappedCommand(capability.name, options), {
+          ...(options.out === undefined ? {} : { outputDir: options.out }),
+        });
+      case "php.xdebug":
+        return analyzer.php.xdebug(requireWrappedCommand(capability.name, options));
+      case "native.cachegrind":
+        return analyzer.native.cachegrind(requireWrappedCommand(capability.name, options));
+      case "native.helgrind":
+        return analyzer.native.helgrind(requireWrappedCommand(capability.name, options));
+      case "native.symbols":
+        return analyzer.native.symbolQuality(t);
+      case "native.gdbstack":
+        return analyzer.native.gdbStack(t);
+      case "flame.render": {
+        if (options.folded === undefined) {
+          throw new PerfError(
+            PerfErrorCode.InvalidInput,
+            "Capability 'flame.render' requires --folded <path>",
+            ["Pass a folded-stacks file with --folded."],
+          );
+        }
+        const { readFile } = await import("node:fs/promises");
+        const { renderFlamegraphSvg } = await import("../perf/visualize.js");
+        const content = await readFile(options.folded, "utf8");
+        return renderFlamegraphSvg(content, options.out === undefined ? {} : { outFile: options.out });
+      }
+      case "speedscope.convert": {
+        if (options.folded === undefined) {
+          throw new PerfError(
+            PerfErrorCode.InvalidInput,
+            "Capability 'speedscope.convert' requires --folded <path>",
+            ["Pass a folded-stacks file with --folded."],
+          );
+        }
+        const { readFile } = await import("node:fs/promises");
+        const { saveSpeedscope } = await import("../perf/visualize.js");
+        const content = await readFile(options.folded, "utf8");
+        return saveSpeedscope(content, options.out === undefined ? {} : { outFile: options.out });
+      }
+      case "push.continuous": {
+        const { readFile } = await import("node:fs/promises");
+        const { pushFoldedStacks, pushPyroscope } = await import("../perf/continuous.js");
+        if (options.folded !== undefined) {
+          const content = await readFile(options.folded, "utf8");
+          if (options.url !== undefined) {
+            return pushFoldedStacks(content, { url: options.url, name: options.app ?? "cpu" });
+          }
+          if (options.server !== undefined) {
+            return pushPyroscope(content, { serverAddress: options.server, appName: options.app ?? "cpu" });
+          }
+          throw new PerfError(
+            PerfErrorCode.InvalidInput,
+            "Capability 'push.continuous' with --folded requires --url or --server",
+            ["Provide --url for folded text or --server for Pyroscope / Alloy."],
+          );
+        }
+        if (options.pprof !== undefined) {
+          if (options.server === undefined) {
+            throw new PerfError(
+              PerfErrorCode.InvalidInput,
+              "Capability 'push.continuous' with --pprof requires --server",
+              ["Provide --server for Pyroscope / Alloy."],
+            );
+          }
+          return pushPyroscope({ pprofFile: options.pprof }, {
+            serverAddress: options.server,
+            appName: options.app ?? "cpu",
+          });
+        }
+        throw new PerfError(
+          PerfErrorCode.InvalidInput,
+          "Capability 'push.continuous' requires --folded or --pprof",
+          ["Provide an input file with --folded or --pprof."],
+        );
+      }
+      case "go.bench":
+      case "rust.bench":
+      case "diagnose":
+        throw new PerfError(
+          PerfErrorCode.NotImplemented,
+          `Capability '${capability.name}' is not available through \`dap perf run\` yet`,
+          [
+            `Use the legacy command \`dap perf ${capability.legacy ?? capability.name}\` instead.`,
+            "This capability is planned for a later phase.",
+          ],
+        );
+      default:
+        throw new PerfError(
+          PerfErrorCode.NotImplemented,
+          `Capability '${capability.name}' has no dispatcher`,
+          [`Use the legacy command \`dap perf ${capability.legacy ?? capability.name}\`.`],
+        );
+    }
+  };
+
+  targetFlags(
+    perf
+      .command("run")
+      .description("Run a canonical capability, e.g. `dap perf run cpu.profile --pid 3421`")
+      .argument("<capability>", "Capability name from `dap perf list`")
+      .option("--interval <ms>", "Sampling interval")
+      .option("--top <n>", "Number of rows to keep")
+      .option("--live", "Trigger a full GC before a histogram (destructive)")
+      .option("--file <path>", "Input or output file")
+      .option("--log <path>", "Existing GC log")
+      .option("--settings <profile>", "JFR settings")
+      .option("--event <event>", "async-profiler event: cpu, wall, alloc or lock")
+      .option("--cmd <command>", "jattach command")
+      .option("--only-deadlocks", "Only report deadlocks")
+      .option("--samples <n>", "Number of stack dumps")
+      .option("--tool <tool>", "Tool selector")
+      .option("--mode <mode>", "Profiler mode: cpu, wall or object")
+      .option("--command <command...>", "Command to wrap for launch-style capabilities")
+      .option("--capture <scope>", "Baseline capture scope")
+      .option("--baseline-file <path>", "Existing baseline file")
+      .option("--out <path>", "Output file")
+      .option("--dir <path>", "Project directory")
+      .option("--bench-time <time>", "Benchmark time")
+      .option("--profiles <list>", "Benchmark profiles")
+      .option("--folded <path>", "Folded-stacks input file")
+      .option("--pprof <path>", "Raw pprof input file")
+      .option("--url <url>", "Ingest URL for folded text")
+      .option("--server <address>", "Pyroscope / Alloy collector address")
+      .option("--app <name>", "Application name"),
+  ).action(async (capabilityName: string, options: PerfTargetOptions) => {
+    const outputMode = outputModeOf(options, context);
+    try {
+      const capability = getPerfCapability(capabilityName);
+      if (capability === undefined) {
+        throw new PerfError(
+          PerfErrorCode.InvalidInput,
+          `Unknown capability '${capabilityName}'`,
+          [
+            ...suggestPerfCapabilities(capabilityName).map((name) => `Did you mean '${name}'?`),
+            "Run `dap perf list` to see all capabilities.",
+          ],
+        );
+      }
+      if (capability.destructive === true || (capability.name === "mem.histo" && options.live === true)) {
+        confirmDestructive(options, capability.legacy ?? capability.name, outputMode);
+      }
+      const result = await runCapability(capability, options);
+      const content = currentFormat === "md"
+        ? renderResultMarkdown(capability.name, result)
+        : `${JSON.stringify(currentEnvelope ? wrapPerfResult(capability.name, result) : result, null, 2)}\n`;
+      process.stdout.write(content);
+      await writeOutputFile(options.outputFile, content);
+    } catch (error) {
+      handleFailure(error, outputMode);
+    }
+  });
 
   targetFlags(
     perf
       .command("probe")
-      .description("List JVM processes or resolve a target")
-      .option("--jvm", "List JVM processes via jps")
-      .option("--go", "Hint Go runtime")
-      .option("--python", "Hint Python runtime")
-      .option("--node", "Hint Node runtime")
-      .option("--all", "List all matching processes"),
-  ).action(async (options: PerfTargetOptions & { jvm?: boolean }) => {
+      .description("Discover processes or resolve a target")
+      .option("--jvm", "Only list JVM processes")
+      .option("--go", "Only list Go / native candidate processes")
+      .option("--python", "Only list Python processes")
+      .option("--node", "Only list Node processes")
+      .option("--all", "List all discoverable processes"),
+  ).action(async (options: PerfTargetOptions & { jvm?: boolean; go?: boolean; python?: boolean; node?: boolean; all?: boolean }) => {
     const outputMode = outputModeOf(options, context);
     try {
       const analyzer = createAnalyzer(options, context);
-      if (options.jvm === true || (options.pid === undefined && options.port === undefined && options.name === undefined && options.endpoint === undefined)) {
-        const processes = await analyzer.probe.listJvms();
-        if (processes.length === 0) {
-          writeMessage("No JVM processes found", outputMode);
+      if (hasTargetFlag(options)) {
+        const target = await resolveTarget(options, context);
+        emitResult("target", target, outputMode);
+        return;
+      }
+
+      const wantAllProcesses =
+        options.all === true ||
+        options.go === true ||
+        options.python === true ||
+        options.node === true ||
+        (options.jvm !== true && hasTargetFlag(options) === false && options.runtime !== undefined);
+
+      if (wantAllProcesses) {
+        const runtimeOverride = runtimeOf(options.runtime);
+        const filters: string[] = [];
+        if (options.jvm === true) {
+          filters.push("jvm");
+        }
+        if (options.go === true) {
+          filters.push("go", "native");
+        }
+        if (options.python === true) {
+          filters.push("python");
+        }
+        if (options.node === true) {
+          filters.push("js");
+        }
+        if (runtimeOverride !== undefined) {
+          filters.push(runtimeOverride);
+          if (runtimeOverride === "go") {
+            filters.push("native");
+          }
+        }
+        const processes = await analyzer.probe.listProcesses();
+        const selected = filters.length === 0
+          ? processes
+          : processes.filter((entry) => filters.includes(entry.runtime));
+        if (selected.length === 0) {
+          writeMessage("No matching processes found", outputMode);
           return;
         }
-        writeTable(
-          ["PID", "Main Class", "Args"],
-          processes.map((entry) => [String(entry.pid), entry.mainClass ?? "-", entry.args.join(" ").slice(0, 80)]),
+        emitTable(
+          ["PID", "Name", "Runtime", "Command"],
+          selected.map((entry) => [
+            String(entry.pid),
+            entry.name,
+            entry.runtime,
+            entry.command.slice(0, 80),
+          ]),
           outputMode,
         );
         return;
       }
-      const target = await resolveTarget(options, context);
-      emitResult("target", target, outputMode);
+
+      const processes = await analyzer.probe.listJvms();
+      if (processes.length === 0) {
+        writeMessage("No JVM processes found", outputMode);
+        return;
+      }
+      emitTable(
+        ["PID", "Main Class", "Args"],
+        processes.map((entry) => [String(entry.pid), entry.mainClass ?? "-", entry.args.join(" ").slice(0, 80)]),
+        outputMode,
+      );
     } catch (error) {
       handleFailure(error, outputMode);
     }

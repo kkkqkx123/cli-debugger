@@ -880,3 +880,171 @@ dap perf artifacts clean --older-than 7d
     ├── diagnose --scenario io-slow
     └── strace / bpftrace / /proc/<pid>/io
 ```
+
+---
+
+## 10. 命令整合与面向 AI Agent 的输出专项分析
+
+本章回应两个新增问题：一是 68 个平铺子命令是否应整合（例如收敛为参数），二是是否应额外提供 Markdown 等供 AI Agent 使用的输出。结论先行：**应当整合，但不删除旧命令；应当提供 Markdown 与机器可读清单两条通道，而不是只加一种“人类可读”格式。**
+
+### 10.1 现状：命令面过大的具体成本
+
+| 成本 | 具体表现 |
+|------|---------|
+| 发现成本 | `dap perf --help` 一次平铺 68 行，任务导向入口（“我只是想看看 CPU 为什么高”）与原子工具（`jmap -histo`）混在一起，新用户无法判断该用哪条 |
+| 命名不一致 | 同类能力命名分裂：`cpu` / `cpu-stat` / `async-cpu` / `go-cpu` / `node-cpu` / `py-record` / `rust-cpu` / `dotnet-cpu` / `ruby-cpu` / `php-cpu`；JVM 用 `histo`，Go 用 `go-heap`，Node 用 `node-heap` |
+| 参数漂移 | 通用参数（`--format` / `--output-file` / `--duration`）在各命令中被忽略或单位不同；`probe --all/--go/--python/--node` 已声明却未生效 |
+| 脚本与 Agent 难枚举 | 没有“能力清单”接口，Agent 只能 grep 帮助文本；不知道某能力是否破坏性、需要哪些参数、输出什么结构 |
+| 帮助降噪不可行 | commander 没有原生的子命令隐藏；直接删除旧命令会破坏兼容与既有测试 |
+
+因此“命令太多”是真实问题，但解法不是简单地把语义不同的命令硬压成一个参数（例如把 `cpu` 与 `off-cpu`、`c2c` 合成一个 `--mode` 会造成参数组合爆炸、帮助更难读）。
+
+### 10.2 整合方案：规范入口 + 参数化能力 + 能力清单
+
+采用“**二级命名空间 + capability 参数**”的规范入口，旧命令原样保留为 legacy：
+
+```bash
+# 规范入口：能力名作为参数
+dap perf run <capability> [target flags] [--format text|json|md]
+
+# 发现入口
+dap perf list [--group <group>] [--runtime <runtime>] [--format table|json|md]
+dap perf capabilities            # list 的别名
+
+# Agent 入口：输出能力清单与调用契约
+dap perf agent [<capability>] [--format json|md]
+```
+
+设计原则：
+
+1. **run 只做编排，不复制采样逻辑**：每个 capability 直接调用既有 `PerfAnalyzer` 方法，保持原子命令是唯一实现。
+2. **只把“同一资源的不同视图”参数化**：CPU 的 `profile/stat/offcpu/c2c/async` 收敛到 `cpu.*`；内存的 `heap/histo/dump/diff` 收敛到 `mem.*`；线程的 `dump/hang/lock` 收敛到 `thread.*`。语义差异大的能力仍是独立 capability，而不是同一个命令的互斥参数。
+3. **旧命令保留**：`dap perf cpu`、`dap perf go-heap` 等继续可用；文档与 `--help` 把 `run` 标为推荐路径，把旧命令标注为 legacy / advanced。这样避免破坏兼容、测试与现有脚本。
+4. **help 降噪靠分组而非删除**：`perf --help` 顶部给出 Getting started / Diagnose / Delivery / Advanced 分组；`list` 提供可筛选的完整目录。
+5. **未知 capability 直接报错并给相近建议**，退出码 2，避免 Agent 猜错后静默成功。
+
+### 10.3 能力命名与旧命令映射
+
+命名统一为 `<domain>.<action>`，全小写，点号分隔。下表为规范能力与 legacy 命令、底层 API 的映射（部分）：
+
+| capability | 旧命令 | 底层 API | 说明 |
+|------------|--------|----------|------|
+| `cpu.profile` | `cpu` | `compose.cpuProfile` | 跨运行时 CPU 采样 |
+| `cpu.stat` | `cpu-stat` | `cpu.stat` | `perf stat` 计数器 |
+| `cpu.offcpu` | `off-cpu` | `jvm.wall` / `goTrace.fgprof` / `native.offCpu` | off-CPU / wall |
+| `cpu.c2c` | `c2c` | `native.c2c` | 伪共享 |
+| `cpu.async` | `async-cpu` | `jvm.asyncCpu` | JVM async-profiler |
+| `mem.heap` | `heap` | `heap.inspect` | JVM 堆概览 |
+| `mem.histo` | `histo` | `heap.histogram` | 对象直方图（`--live` 破坏性） |
+| `mem.dump` | `dump` | `heap.dump` | 堆转储（破坏性） |
+| `mem.diff` | `diff` | `compose.heapDiff` | 增长 / 泄漏 |
+| `mem.profile` | `memory` | `compose.memoryProfile` | 跨运行时内存画像 |
+| `thread.dump` | `threads` | `threads.dump` | 线程 / 栈 |
+| `thread.hang` | `hang` | `compose.hang` | 卡死 / 死锁 |
+| `thread.lock` | `lock` | `compose.lock` | 锁竞争 / 竞态 |
+| `gc.sample` | `gc` | `compose.gcAnalysis` | GC 统计 |
+| `gc.jfr` | `jfr` | `compose.jfrAnalysis` | JFR 录制 / 摘要 |
+| `trace.run` | `trace` / `go-trace` | `compose.traceAnalysis` | 执行轨迹 |
+| `io.profile` | `io` | `compose.ioProfile` | IO 画像 |
+| `syscall.summary` | `syscalls` | `syscall.summary` | 系统调用汇总 |
+| `system.snapshot` | `system` | `system.*` | 进程 / 系统 / cgroup |
+| `vm.jinfo` / `vm.nmt` / `vm.jattach` | `jinfo` / `nmt` / `jattach` | `jvm.*` | JVM 运行时信息 |
+| `checkup` | `checkup` | `compose.checkup` | 全量体检 |
+| `baseline` | `baseline` | `compose.baseline` | 基线采集 / 对比 |
+| `go.*` | `go-cpu/go-heap/go-goroutine/go-trace/go-bench` | `go.*` / `goTrace.*` | Go 专属 |
+| `python.*` | `py-dump/py-record/py-instrument/py-scalene/py-line` | `python.*` | Python 专属 |
+| `node.*` | `node-cpu/node-heap/node-gc/node-report/node-loop/node-snapshot` | `node.*` / `nodeDiagnostics.*` | Node 专属 |
+| `rust.*` / `dotnet.*` / `ruby.*` / `php.*` | 同名 `*-*` | 对应 Profiler | 运行时专属 |
+| `flame.render` / `speedscope.convert` / `push.continuous` | `flame` / `speedscope` / `push` | `visualize.*` / `continuous.*` | 可视化与持续 profiling |
+
+参数化边界：`run` 继承全部目标参数（`--pid/--port/--name/--endpoint/--jmx/--remote/--session/--runtime`），并提供与旧命令一致的通用参数（`--duration/--interval/--top/--timeout/--json/--format/--output-file/--yes/--allow-destructive`）。能力专属参数按需出现，未提供时报明确错误而不是静默忽略。
+
+### 10.4 为什么需要面向 AI Agent 的输出（而不只是人类可读）
+
+当前输出以原始 JSON 或零散文本为主，对 Agent 有三个具体障碍：
+
+1. **Token 效率低且结构不稳定**：整份 `CheckupReport` 直接打印可能上万 token，且字段随 runtime 变化；Agent 需要“结论 + Top-N + 建议”，而不是完整对象。
+2. **缺少可执行下一步**：只给 findings 不给命令，Agent 需要自己推断 `dap perf ...` 调用，容易编造不存在的参数。
+3. **缺少能力自描述**：Agent 无法知道有哪些 capability、哪些是破坏性、输出是什么，只能靠猜测。
+
+因此提供两条通道，职责分离：
+
+| 通道 | 面向 | 目标 |
+|------|------|------|
+| `--format md` | LLM 阅读 | 结论优先、结构稳定、Top-N 截断有标记、含 next actions、末尾附完整 JSON |
+| `--format json`（envelope） | 程序 / Agent 工具调用 | 稳定字段、`schemaVersion`、可直接解析 |
+| `dap perf agent --format json/md` | Agent 的“能力发现” | capability 清单、参数、示例、破坏性、输出类型、退出码 |
+
+Markdown 并不是“更花哨的 text”，而是有明确契约的 LLM 格式：
+
+- 固定区块顺序：`Summary` → `Verdict`（若有）→ `Findings` 表 → `Top-N` 表 → `Timeline`（若有）→ `Degradations` 表 → `Next actions` → `Appendix`（完整 JSON，fenced）。
+- 表格列固定，便于模型对齐：Findings 为 `severity | code | message`；Top-N 为 `# | name | value`。
+- Top-N 默认 10，超出写 `… N more (see appendix)`；**不再静默截断**（修复现有 `report.ts` 每节 4000 字符截断）。
+- 数值格式化：字节用 `MiB/GiB`，百分比 1 位小数，时间 ISO-8601；不输出 ANSI 颜色（便于管道与模型读取）。
+- 末尾 `Appendix` 保留完整（且已脱敏）的 JSON，满足“既要紧凑又要不丢数据”。
+- 首行附加 `<!-- perf schemaVersion: 1 -->`，便于解析器识别版本。
+
+纯 JSON 与 Markdown 的取舍：JSON 适合工具调用与断言，Markdown 适合模型阅读与总结；二者由同一份数据渲染，禁止各自维护逻辑，避免漂移。默认：交互终端用 text，Agent 显式用 `--format md`，程序显式用 `--format json`。
+
+### 10.5 统一结果信封与能力清单结构
+
+```ts
+export const PERF_SCHEMA_VERSION = 1;
+
+export interface PerfCapabilityManifest {
+  schemaVersion: number;
+  name: string;
+  group: string;
+  description: string;
+  runtimes: PerfRuntime[] | "all";
+  legacy?: string;
+  destructive: boolean;
+  outputKind: string;
+  options: Array<{ flag: string; description: string; value?: string }>;
+  example: string;
+}
+
+export interface PerfResultEnvelope<T> {
+  schemaVersion: number;
+  kind: string;
+  runId: string;
+  createdAt: string;
+  target?: PerfTarget;
+  result: T;
+  degradations: Degradation[];
+}
+```
+
+- 新命令（`run` / `list` / `agent` / `doctor` / `diagnose`）默认使用 envelope；旧命令通过 `--envelope` 可选启用，默认保持旧字段不变。
+- capability 清单既用于 `list` 渲染，也用于 `agent` 的机器契约；`run` 在启动时校验 capability 是否存在，并对未知名字给出相近建议。
+- 退出码沿用 4.7 契约：0 成功、1 通用失败、2 目标/参数无效、3 工具不可用、4 权限/确认、5 门禁失败、6 部分成功、130 取消。
+
+### 10.6 修订后的分阶段实施计划（与第 5 节合并）
+
+在原有 P0 / P1 / P2 基础上，插入“整合与 Agent 输出”为 **P0.5**，因为它直接决定命令面与输出契约，且是后续 diagnose / watch 的公共底座：
+
+| 阶段 | 任务 | 交付物 | 验收 |
+|------|------|--------|------|
+| P0 | 配置接入、probe 修复、报告截断修复、退出码契约、doctor | 见 5.1 | 见 5.1 |
+| **P0.5 整合与 Agent 输出** | capability 目录 + `run` 分发 + `list` / `capabilities` + `agent` + `--format md` + envelope | `src/perf/catalog.ts`、`src/perf/schema.ts`、`src/perf/markdown.ts`、`src/cli/perf.ts` | `run <capability>` 覆盖核心能力；`list --format json/md` 输出稳定清单；所有结果命令支持 `--format md`；未知 capability 返回 2 |
+| P1 | diagnose、watch、runs/compare/trend、bundle、gate | 见 5.2 | 见 5.2 |
+| P2 | TUI、OTel/Pyroscope、符号化、远程路由、daemon watch | 见 5.3 | 见 5.3 |
+
+P0.5 的落地顺序（也是本次代码修改顺序）：
+
+1. **类型与目录**：新增 `schemaVersion` / envelope、`PerfCapability` 目录（纯数据，可序列化）。
+2. **统一输出**：`emitResult` 支持 `md`；`--format` 不再默认 `json`；修复 `report.ts` 的 4000 字符截断。
+3. **CLI 入口**：注册 `run` / `list` / `capabilities` / `agent`；`run` 以表驱动方式调用既有 analyzer。
+4. **配置接入**：perf 命令组 `preAction` 懒加载 `PerfConfig`，按 `flag > env > config > default` 合并。
+5. **probe 修复**：`--all/--go/--python/--node/--runtime` 生效。
+6. **doctor**：零采样预检工具、权限、端点与配置来源。
+7. **测试与回归**：新增 catalog / markdown / schema / doctor 单测；现有测试全绿。
+
+### 10.7 兼容与迁移
+
+- **不删除任何旧命令**：`run` 是推荐入口，旧命令标记为 legacy；现有测试与脚本零改动。
+- **JSON 契约稳定**：旧命令 JSON 字段不删不改名；envelope 只用于新命令或显式 `--envelope`。
+- **`--format` 语义统一**：`text | json | md | markdown`；未指定时沿用全局输出模式，不再默认 `json`。
+- **能力命名冻结**：`<domain>.<action>` 一经发布不重命名；新增能力只追加，避免 Agent 缓存失效。
+- **未知字段容忍**：Markdown / JSON 消费者应忽略未知字段；渲染层新增区块不影响旧解析器。
+- **文档同步**：实施后更新 `docs/perf/README.md` 与 `docs/perf/roadmap.md`，把 `run` / `list` / `agent` 列为推荐入口。

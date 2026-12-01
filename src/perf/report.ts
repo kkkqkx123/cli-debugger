@@ -140,7 +140,7 @@ function renderMarkdown(report: Record<string, unknown>): string {
     for (const [name, section] of Object.entries(sections)) {
       lines.push(`## ${name}`, "");
       lines.push("```json");
-      lines.push(JSON.stringify(section, null, 2).slice(0, 4000));
+      lines.push(JSON.stringify(section, null, 2));
       lines.push("```", "");
     }
   }
