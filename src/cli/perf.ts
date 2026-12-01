@@ -28,6 +28,14 @@ import {
 } from "../perf/markdown.js";
 import { wrapPerfResult } from "../perf/schema.js";
 import { runDoctor } from "../perf/diagnostics/doctor.js";
+import { runDiagnose } from "../perf/diagnostics/diagnose.js";
+import { RunStore, readReportRef } from "../perf/store/index.js";
+import { runWatch } from "../perf/watch.js";
+import { renderHtmlReport } from "../perf/html.js";
+import { createBundle } from "../perf/bundle.js";
+import { evaluateGate, extractMetrics, parseThreshold } from "../perf/gate.js";
+import type { GateMetricName } from "../perf/gate.js";
+import { listArtifacts, cleanArtifacts } from "../perf/artifacts.js";
 import type { PerfConfig } from "../types/config.js";
 import { DaemonCommandRunner } from "../perf/daemon-runner.js";
 import { SshCommandRunner, parseSshEndpoint } from "../perf/ssh-runner.js";
@@ -84,6 +92,8 @@ export interface PerfTargetOptions {
   app?: string;
   scenario?: string;
   group?: string;
+  last?: string;
+  olderThan?: string;
 }
 
 interface PerfCommandContext {
@@ -172,7 +182,7 @@ function parseDurationMs(value: string | undefined, fallback: number): number {
   if (value === undefined || value.trim() === "") {
     return fallback;
   }
-  const match = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)?$/i.exec(value.trim());
+  const match = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)?$/i.exec(value.trim());
   if (match === null) {
     return fallback;
   }
@@ -181,7 +191,15 @@ function parseDurationMs(value: string | undefined, fallback: number): number {
     return fallback;
   }
   const unit = (match[2] ?? "ms").toLowerCase();
-  const factor = unit === "h" ? 3_600_000 : unit === "m" ? 60_000 : unit === "s" ? 1_000 : 1;
+  const factor = unit === "d"
+    ? 86_400_000
+    : unit === "h"
+      ? 3_600_000
+      : unit === "m"
+        ? 60_000
+        : unit === "s"
+          ? 1_000
+          : 1;
   return Math.round(amount * factor);
 }
 
@@ -595,6 +613,8 @@ export function registerPerfCommands(
       "native.cachegrind",
       "native.helgrind",
       "node.gc",
+      "go.bench",
+      "rust.bench",
     ].includes(capability.name);
     const target = needsTarget ? await resolveTarget(options, context) : undefined;
     const t = target as PerfTarget;
@@ -606,6 +626,14 @@ export function registerPerfCommands(
           ...(target === undefined ? {} : { target }),
         });
         return report;
+      }
+      case "diagnose": {
+        const { runDiagnose } = await import("../perf/diagnostics/diagnose.js");
+        return runDiagnose(t, {
+          ...(options.scenario === undefined ? {} : { scenario: options.scenario }),
+          ...(options.duration === undefined ? {} : { durationMs: parseDurationMs(options.duration, 3000) }),
+          config: analyzer.config,
+        });
       }
       case "cpu.profile":
         return analyzer.compose.cpuProfile(t, { durationMs: parseDurationMs(options.duration, 8000) });
@@ -729,6 +757,18 @@ export function registerPerfCommands(
           ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
         });
       }
+      case "go.bench": {
+        const packages = options.command === undefined || options.command.length === 0
+          ? ["./..."]
+          : options.command;
+        const profiles = (options.profiles ?? "cpu").split(",").map((entry) => entry.trim()) as Array<"cpu" | "mem" | "block" | "mutex">;
+        return analyzer.goTrace.bench(packages, {
+          ...(options.benchTime === undefined ? {} : { benchTime: options.benchTime }),
+          profiles,
+        });
+      }
+      case "rust.bench":
+        return analyzer.rust.bench(options.dir ?? process.cwd());
       case "go.cpu":
         return analyzer.go.cpu(t, { durationMs: parseDurationMs(options.duration, 5000) });
       case "go.heap":
@@ -888,17 +928,6 @@ export function registerPerfCommands(
           ["Provide an input file with --folded or --pprof."],
         );
       }
-      case "go.bench":
-      case "rust.bench":
-      case "diagnose":
-        throw new PerfError(
-          PerfErrorCode.NotImplemented,
-          `Capability '${capability.name}' is not available through \`dap perf run\` yet`,
-          [
-            `Use the legacy command \`dap perf ${capability.legacy ?? capability.name}\` instead.`,
-            "This capability is planned for a later phase.",
-          ],
-        );
       default:
         throw new PerfError(
           PerfErrorCode.NotImplemented,
@@ -964,6 +993,467 @@ export function registerPerfCommands(
       handleFailure(error, outputMode);
     }
   });
+
+  // ─── Diagnosis, watch, history and delivery ─────────────────────────────
+
+  const storeFor = (): RunStore =>
+    new RunStore({ rootDir: perfConfigCache.storageDir ?? ".dap/perf" });
+
+  targetFlags(
+    perf
+      .command("diagnose")
+      .description("One-shot triage: cpu, memory, gc, hang, io or startup")
+      .option("--scenario <scenario>", "auto, cpu-high, memory-leak, gc-pause, hang, io-slow or startup")
+      .option("--save", "Store the run for later comparison")
+      .option("--tag <tag>", "Tag for a stored run"),
+  ).action(async (options: PerfTargetOptions & { save?: boolean; tag?: string }) => {
+    const outputMode = outputModeOf(options, context);
+    try {
+      const analyzer = createAnalyzer(options, context);
+      const target = await resolveTarget(options, context);
+      const report = await runDiagnose(target, {
+        ...(options.scenario === undefined ? {} : { scenario: options.scenario }),
+        ...(options.duration === undefined ? {} : { durationMs: parseDurationMs(options.duration, 3000) }),
+        config: analyzer.config,
+      });
+      if (options.save === true) {
+        await storeFor().save({
+          report,
+          target,
+          scenario: report.scenario,
+          tags: options.tag === undefined ? [] : [options.tag],
+          verdict: report.verdict,
+        });
+      }
+      const json = outputMode === "json" || currentFormat === "json";
+      const payload = currentEnvelope ? wrapPerfResult("diagnose", report) : report;
+      const content = json
+        ? `${JSON.stringify(payload, null, 2)}\n`
+        : renderResultMarkdown("diagnose", payload);
+      process.stdout.write(content);
+      await writeOutputFile(options.outputFile, content);
+    } catch (error) {
+      handleFailure(error, outputMode);
+    }
+  });
+
+  targetFlags(
+    perf
+      .command("watch")
+      .description("Continuous sampling with optional alerts")
+      .option("--signals <list>", "Comma list: cpu,rss,pss,threads,gc,ioRead,ioWrite", "cpu,rss,threads")
+      .option("--interval <ms>", "Sample interval", "1000")
+      .option("--alert <expression...>", "Alert expression such as rss>2GB")
+      .option("--json-lines", "Emit one JSON object per sample")
+      .option("--record", "Store the watch result")
+      .option("--tag <tag>", "Tag for a stored run")
+      .option("--fail-on-alert", "Exit with code 6 when an alert fires"),
+  ).action(async (
+    options: PerfTargetOptions & {
+      signals?: string;
+      jsonLines?: boolean;
+      record?: boolean;
+      tag?: string;
+      alert?: string[];
+      failOnAlert?: boolean;
+    },
+  ) => {
+    const outputMode = outputModeOf(options, context);
+    const controller = new AbortController();
+    const onSigint = (): void => controller.abort();
+    process.on("SIGINT", onSigint);
+    try {
+      const target = await resolveTarget(options, context);
+      const config = await ensurePerfConfig();
+      const jsonLines = options.jsonLines === true;
+      const result = await runWatch(target, {
+        signals: (options.signals ?? "cpu,rss,threads")
+          .split(",")
+          .map((entry) => entry.trim())
+          .filter((entry) => entry !== ""),
+        intervalMs: parseDurationMs(options.interval, 1000),
+        durationMs: parseDurationMs(options.duration, 60_000),
+        alerts: options.alert ?? [],
+        config,
+        signal: controller.signal,
+        onPoint: (point) => {
+          if (jsonLines) {
+            process.stdout.write(`${JSON.stringify(point)}\n`);
+          } else {
+            process.stdout.write(
+              `t=${point.t}ms cpu=${point.cpuPercent ?? "-"} rss=${point.rssBytes ?? "-"} threads=${point.threadCount ?? "-"}\n`,
+            );
+          }
+        },
+      });
+      if (options.record === true) {
+        await storeFor().save({
+          report: result,
+          target,
+          scenario: "watch",
+          tags: options.tag === undefined ? [] : [options.tag],
+        });
+      }
+      if (!jsonLines) {
+        process.stdout.write(
+          `${JSON.stringify(
+            {
+              points: result.points.length,
+              alerts: result.alerts,
+              degradations: result.degradations,
+              cancelled: result.cancelled,
+            },
+            null,
+            2,
+          )}\n`,
+        );
+      }
+      if (result.cancelled) {
+        process.exitCode = 130;
+      } else if (result.alerts.length > 0 && options.failOnAlert === true) {
+        process.exitCode = 6;
+      }
+    } catch (error) {
+      handleFailure(error, outputMode);
+    } finally {
+      process.removeListener("SIGINT", onSigint);
+    }
+  });
+
+  const runs = perf.command("runs").description("List, show and remove stored perf runs");
+  runs
+    .command("list")
+    .description("List stored runs")
+    .option("--pid <pid>", "Filter by target PID")
+    .option("--last <n>", "Number of runs to show")
+    .option("--json", "Output in JSON format")
+    .option("--format <format>", "Output format: text, json, md or markdown")
+    .action(async (options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const records = await storeFor().list({
+          ...(options.pid === undefined ? {} : { pid: toInt(options.pid, 0) }),
+          ...(options.last === undefined ? {} : { last: toInt(options.last, 20) }),
+        });
+        const json = outputMode === "json" || currentFormat === "json";
+        if (json) {
+          process.stdout.write(`${JSON.stringify(records, null, 2)}\n`);
+          return;
+        }
+        emitTable(
+          ["ID", "Created", "PID", "Runtime", "Scenario", "Tags"],
+          records.map((record) => [
+            record.id,
+            record.createdAt,
+            String(record.target.pid),
+            record.target.runtime,
+            record.scenario,
+            record.tags.join(","),
+          ]),
+          outputMode,
+        );
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
+  runs
+    .command("show")
+    .description("Show a stored run and its report")
+    .argument("<id>", "Run id, latest or latest~N")
+    .option("--json", "Output in JSON format")
+    .option("--format <format>", "Output format: text, json, md or markdown")
+    .action(async (id: string, options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const store = storeFor();
+        const resolved = await store.resolveRef(id);
+        const { record, report } = await store.show(resolved);
+        emitResult("run", { record, report }, outputMode);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
+  runs
+    .command("rm")
+    .description("Remove a stored run or runs older than a duration")
+    .argument("[id]", "Run id")
+    .option("--older-than <time>", "Remove runs older than this duration, e.g. 30d")
+    .option("--json", "Output in JSON format")
+    .action(async (id: string | undefined, options: PerfTargetOptions) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const store = storeFor();
+        if (options.olderThan !== undefined) {
+          const removed = await store.removeOlderThan(parseDurationMs(options.olderThan, 30 * 86_400_000));
+          writeSuccess(`Removed ${removed} run(s)`, outputMode);
+          return;
+        }
+        if (id === undefined) {
+          throw new PerfError(
+            PerfErrorCode.InvalidInput,
+            "runs rm requires a run id or --older-than",
+            ["Pass a run id or use --older-than 30d."],
+          );
+        }
+        const removed = await store.remove(id);
+        writeSuccess(removed ? `Removed ${id}` : `Run ${id} was not found`, outputMode);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
+
+  perf
+    .command("compare")
+    .description("Compare metrics between two runs or report files")
+    .argument("<baseline>", "Baseline run id, latest~N or report file")
+    .argument("<current>", "Current run id, latest or report file")
+    .option("--metrics <list>", "Comma list: cpu,rss,heap,gcPause,threads", "cpu,rss,heap,gcPause,threads")
+    .option("--json", "Output in JSON format")
+    .option("--format <format>", "Output format: text, json, md or markdown")
+    .action(async (baselineRef: string, currentRef: string, options: PerfTargetOptions & { metrics?: string }) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const store = storeFor();
+        const baseline = await readReportRef(store, baselineRef);
+        const current = await readReportRef(store, currentRef);
+        const baseMetrics = extractMetrics(baseline);
+        const currentMetrics = extractMetrics(current);
+        const names = (options.metrics ?? "cpu,rss,heap,gcPause,threads")
+          .split(",")
+          .map((entry) => entry.trim())
+          .filter((entry): entry is GateMetricName =>
+            ["cpu", "rss", "heap", "gcPause", "threads"].includes(entry),
+          );
+        const rows = names.map((name) => {
+          const base = baseMetrics[name];
+          const curr = currentMetrics[name];
+          return {
+            metric: name,
+            baseline: base,
+            current: curr,
+            delta: base === undefined || curr === undefined ? undefined : curr - base,
+          };
+        });
+        const json = outputMode === "json" || currentFormat === "json";
+        if (json) {
+          process.stdout.write(`${JSON.stringify({ baseline: baselineRef, current: currentRef, rows }, null, 2)}\n`);
+          return;
+        }
+        emitTable(
+          ["Metric", "Baseline", "Current", "Delta"],
+          rows.map((row) => [
+            row.metric,
+            row.baseline === undefined ? "unavailable" : String(row.baseline),
+            row.current === undefined ? "unavailable" : String(row.current),
+            row.delta === undefined ? "unavailable" : row.delta.toFixed(2),
+          ]),
+          outputMode,
+        );
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
+
+  targetFlags(
+    perf
+      .command("trend")
+      .description("Show a metric trend across stored runs")
+      .option("--metric <metric>", "cpu, rss, heap, gcPause or threads", "rss")
+      .option("--last <n>", "Number of runs to include", "20"),
+  ).action(async (options: PerfTargetOptions & { metric?: string; last?: string }) => {
+    const outputMode = outputModeOf(options, context);
+    try {
+      const store = storeFor();
+      const metric = (options.metric ?? "rss") as GateMetricName;
+      const records = await store.list({
+        ...(options.pid === undefined ? {} : { pid: toInt(options.pid, 0) }),
+        last: toInt(options.last, 20),
+      });
+      const ordered = [...records].reverse();
+      const points: Array<{ runId: string; createdAt: string; value: number }> = [];
+      for (const record of ordered) {
+        try {
+          const report = await store.getReport(record.id);
+          const value = extractMetrics(report)[metric];
+          if (value !== undefined) {
+            points.push({ runId: record.id, createdAt: record.createdAt, value });
+          }
+        } catch {
+          // Skip unreadable runs
+        }
+      }
+      const first = points[0];
+      const last = points[points.length - 1];
+      const changeRate = first === undefined || last === undefined || first.value === 0
+        ? 0
+        : ((last.value - first.value) / Math.abs(first.value)) * 100;
+      const direction = points.length < 2 || Math.abs(changeRate) < 1
+        ? "flat"
+        : changeRate > 0
+          ? "up"
+          : "down";
+      const result = { metric, points, direction, changeRate };
+      emitResult("trend", result, outputMode);
+    } catch (error) {
+      handleFailure(error, outputMode);
+    }
+  });
+
+  perf
+    .command("report")
+    .description("Render a stored run or report file as HTML, Markdown or JSON")
+    .argument("<ref>", "Run id, latest, latest~N or report file")
+    .option("--html", "Render a single-file HTML report")
+    .option("--md", "Render Markdown")
+    .option("--json", "Render JSON")
+    .option("--out <path>", "Write the report to a file")
+    .option("--format <format>", "Output format: json, md or markdown")
+    .action(async (ref: string, options: PerfTargetOptions & { html?: boolean; md?: boolean }) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const store = storeFor();
+        const report = await readReportRef(store, ref);
+        const content = options.html === true
+          ? renderHtmlReport(report)
+          : options.md === true || outputMode === "text" && currentFormat === "md"
+            ? renderResultMarkdown("report", report)
+            : `${JSON.stringify(report, null, 2)}\n`;
+        if (options.out !== undefined) {
+          await writeOutputFile(options.out, content);
+          writeSuccess(`Report written to ${options.out}`, outputMode);
+        } else {
+          process.stdout.write(content);
+        }
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
+
+  perf
+    .command("bundle")
+    .description("Export an incident bundle for a stored run")
+    .argument("<ref>", "Run id, latest or latest~N")
+    .option("--out <path>", "Bundle directory or .tar.gz path", "incident.tar.gz")
+    .option("--include-artifacts", "Copy artifact files into the bundle")
+    .option("--no-redact", "Disable credential and path redaction")
+    .option("--json", "Output in JSON format")
+    .action(async (ref: string, options: PerfTargetOptions & { out?: string; includeArtifacts?: boolean; redact?: boolean }) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const store = storeFor();
+        const id = await store.resolveRef(ref);
+        const result = await createBundle(store, id, {
+          outPath: options.out ?? "incident.tar.gz",
+          includeArtifacts: options.includeArtifacts === true,
+          redact: options.redact !== false,
+        });
+        emitResult("bundle", result, outputMode);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
+
+  perf
+    .command("gate")
+    .description("Fail when metrics regress beyond thresholds (CI)")
+    .option("--baseline <ref>", "Baseline run id, latest~N or report file")
+    .option("--current <ref>", "Current run id, latest or report file", "latest")
+    .option("--max-cpu-regression <value>", "Allowed CPU regression, e.g. 10%")
+    .option("--max-rss-regression <value>", "Allowed RSS regression, e.g. 20MB")
+    .option("--max-gc-pause-regression <value>", "Allowed GC pause regression, e.g. 50ms")
+    .option("--json", "Output in JSON format")
+    .option("--format <format>", "Output format: text, json, md or markdown")
+    .action(async (options: PerfTargetOptions & {
+      baseline?: string;
+      current?: string;
+      maxCpuRegression?: string;
+      maxRssRegression?: string;
+      maxGcPauseRegression?: string;
+    }) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        if (options.baseline === undefined) {
+          throw new PerfError(
+            PerfErrorCode.InvalidInput,
+            "gate requires --baseline",
+            ["Pass a baseline run id, latest~N or a report file."],
+          );
+        }
+        const store = storeFor();
+        const baseline = await readReportRef(store, options.baseline);
+        const currentRef = options.current ?? "latest";
+        const current = await readReportRef(store, currentRef);
+        const thresholds = [
+          ...(options.maxCpuRegression === undefined ? [] : [parseThreshold("cpu", options.maxCpuRegression)]),
+          ...(options.maxRssRegression === undefined ? [] : [parseThreshold("rss", options.maxRssRegression)]),
+          ...(options.maxGcPauseRegression === undefined ? [] : [parseThreshold("gcPause", options.maxGcPauseRegression)]),
+        ];
+        if (thresholds.length === 0) {
+          throw new PerfError(
+            PerfErrorCode.InvalidInput,
+            "gate requires at least one regression threshold",
+            ["Use --max-cpu-regression, --max-rss-regression or --max-gc-pause-regression."],
+          );
+        }
+        const result = evaluateGate(baseline, current, thresholds, {
+          baselineRunId: options.baseline,
+          currentRunId: currentRef,
+        });
+        const json = outputMode === "json" || currentFormat === "json";
+        const content = json
+          ? `${JSON.stringify(result, null, 2)}\n`
+          : renderResultMarkdown("gate", { findings: result.violations, metrics: result.metrics, pass: result.pass });
+        process.stdout.write(content);
+        if (!result.pass) {
+          process.exitCode = 5;
+        }
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
+
+  const artifacts = perf.command("artifacts").description("List and clean local perf artifacts");
+  artifacts
+    .command("list")
+    .description("List local profiling artifacts")
+    .option("--dir <path>", "Directory to scan")
+    .option("--json", "Output in JSON format")
+    .option("--format <format>", "Output format: text, json, md or markdown")
+    .action(async (options: PerfTargetOptions & { dir?: string }) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const directory = options.dir ?? perfConfigCache.outputDir ?? ".";
+        const entries = await listArtifacts(directory);
+        const json = outputMode === "json" || currentFormat === "json";
+        if (json) {
+          process.stdout.write(`${JSON.stringify(entries, null, 2)}\n`);
+          return;
+        }
+        emitTable(
+          ["Path", "Bytes", "Modified"],
+          entries.map((entry) => [entry.path, String(entry.bytes), entry.modifiedAt]),
+          outputMode,
+        );
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
+  artifacts
+    .command("clean")
+    .description("Remove old local profiling artifacts")
+    .option("--dir <path>", "Directory to scan")
+    .option("--older-than <time>", "Minimum age, e.g. 7d", "7d")
+    .option("--json", "Output in JSON format")
+    .action(async (options: PerfTargetOptions & { dir?: string }) => {
+      const outputMode = outputModeOf(options, context);
+      try {
+        const directory = options.dir ?? perfConfigCache.outputDir ?? ".";
+        const result = await cleanArtifacts(directory, parseDurationMs(options.olderThan, 7 * 86_400_000));
+        emitResult("artifacts.clean", result, outputMode);
+      } catch (error) {
+        handleFailure(error, outputMode);
+      }
+    });
 
   targetFlags(
     perf
@@ -1048,8 +1538,13 @@ export function registerPerfCommands(
     }
   });
 
-  targetFlags(
-    perf.command("heap").description("JVM heap summary plus histogram top (jmap)"),
+  // Legacy flat commands are now covered by `dap perf run`. They stay opt-in
+  // via DEBUGGER_PERF_LEGACY=1 so help output stays focused on the canonical
+  // capability entry points.
+  const legacyEnabled = process.env["DEBUGGER_PERF_LEGACY"] === "1";
+  if (legacyEnabled) {
+    targetFlags(
+      perf.command("heap").description("JVM heap summary plus histogram top (jmap)"),
   ).action(async (options: PerfTargetOptions) => {
     const outputMode = outputModeOf(options, context);
     try {
@@ -2283,4 +2778,5 @@ export function registerPerfCommands(
       handleFailure(error, outputMode);
     }
   });
+  }
 }

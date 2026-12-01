@@ -34,9 +34,10 @@ describe("perf capability catalog", () => {
     expect(suggestPerfCapabilities("memmory")).toContain("mem.heap");
   });
 
-  it("keeps a legacy command for implemented capabilities", () => {
-    for (const entry of PERF_CAPABILITIES.filter((item) => item.implemented)) {
-      expect(entry.legacy).toBeTruthy();
+  it("keeps legacy mappings and examples for migrated capabilities", () => {
+    const withLegacy = PERF_CAPABILITIES.filter((entry) => entry.legacy !== undefined);
+    expect(withLegacy.length).toBeGreaterThan(50);
+    for (const entry of PERF_CAPABILITIES) {
       expect(entry.example.startsWith("dap perf run ")).toBe(true);
     }
   });

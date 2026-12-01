@@ -394,7 +394,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
       DURATION,
     ],
     example: "dap perf run diagnose --pid 3421 --scenario auto",
-    implemented: false,
+    implemented: true,
   },
 
   // ─── Go ─────────────────────────────────────────────────────────────────
@@ -456,7 +456,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
       { flag: "--profiles", value: "<list>", description: "cpu, mem, block, mutex" },
     ],
     example: "dap perf run go.bench --command ./... --bench-time 10s",
-    implemented: false,
+    implemented: true,
   },
 
   // ─── Python ─────────────────────────────────────────────────────────────
@@ -622,7 +622,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     outputKind: "BenchmarkResult",
     options: [{ flag: "--dir", value: "<path>", description: "Cargo project directory" }],
     example: "dap perf run rust.bench --dir .",
-    implemented: false,
+    implemented: true,
   },
 
   // ─── .NET ───────────────────────────────────────────────────────────────

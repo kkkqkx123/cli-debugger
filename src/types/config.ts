@@ -53,6 +53,8 @@ export const PerfConfigSchema = z.object({
   sampleInterval: z.number().int().positive().default(1000),
   /** Output directory for dumps, profiles and reports */
   outputDir: z.string().default("."),
+  /** Directory for stored perf runs (history, reports, bundles) */
+  storageDir: z.string().default(".dap/perf"),
   /** Allow STW / dump-style commands (requires explicit --yes in CLI) */
   allowDestructive: z.boolean().default(false),
   /** Maximum captured bytes per command stream */

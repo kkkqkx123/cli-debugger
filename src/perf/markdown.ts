@@ -114,7 +114,7 @@ function renderTarget(record: Record<string, unknown>): string[] {
   const pid = target["pid"] ?? "?";
   const runtime = target["runtime"] ?? "unknown";
   const name = typeof target["name"] === "string" ? ` (${target["name"]})` : "";
-  return [`- Target: PID ${formatCell(pid)} ${formatCell(runtime)}${name}`];
+  return [`- Target: PID ${String(pid)} ${formatCell(runtime)}${name}`];
 }
 
 function renderSummary(record: Record<string, unknown>): string[] {

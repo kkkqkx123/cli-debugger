@@ -1042,9 +1042,25 @@ P0.5 的落地顺序（也是本次代码修改顺序）：
 
 ### 10.7 兼容与迁移
 
-- **不删除任何旧命令**：`run` 是推荐入口，旧命令标记为 legacy；现有测试与脚本零改动。
+- **旧命令默认隐藏、按需启用**：`run` 覆盖全部能力后，默认不再注册旧平铺命令；设置 `DEBUGGER_PERF_LEGACY=1` 可恢复，作为兼容逃生口。帮助输出只保留规范入口，降低噪声。
 - **JSON 契约稳定**：旧命令 JSON 字段不删不改名；envelope 只用于新命令或显式 `--envelope`。
 - **`--format` 语义统一**：`text | json | md | markdown`；未指定时沿用全局输出模式，不再默认 `json`。
 - **能力命名冻结**：`<domain>.<action>` 一经发布不重命名；新增能力只追加，避免 Agent 缓存失效。
 - **未知字段容忍**：Markdown / JSON 消费者应忽略未知字段；渲染层新增区块不影响旧解析器。
 - **文档同步**：实施后更新 `docs/perf/README.md` 与 `docs/perf/roadmap.md`，把 `run` / `list` / `agent` 列为推荐入口。
+
+### 10.8 实施进展（2026-12-01）
+
+| 阶段 | 状态 | 已落地内容 |
+|------|:----:|-----------|
+| P0 | 完成 | 配置接入 CLI（`preAction` 懒加载 `PerfConfig`）、`probe --all/--go/--python/--node/--runtime` 生效、报告 Markdown 截断移除、退出码契约、`doctor` 预检 |
+| P0.5 整合与 Agent 输出 | 完成 | 67 个 capability 目录、`run` 分发器、`list`/`capabilities`、`agent`、`--format md`、`--envelope`、能力清单与示例 |
+| P1 诊断与交付 | 完成 | `diagnose`（场景化体检 + verdict + nextActions）、`watch`（时间线 + 告警）、`runs`/`compare`/`trend`（本地运行存储）、`report --html`、`bundle`（含 manifest 哈希与 tar.gz）、`gate`（回归阈值，退出码 5）、`artifacts list/clean` |
+| P2 | 暂缓 | 交互式 TUI、OTel/Pyroscope 自动导出编排、符号化流水线、远程路由自动化、daemon 持续采样 |
+
+落地细节：
+
+- **能力全量覆盖**：`run` 现已覆盖 `diagnose`、`go.bench`、`rust.bench` 等此前未实现的能力，所有目录项 `implemented: true`。
+- **旧命令默认移除**：旧的 68 个平铺命令不再默认注册；`DEBUGGER_PERF_LEGACY=1` 可恢复。`probe`、`doctor` 与交付类命令保留为规范入口。
+- **存储**：新增 `plugins.perf.storageDir`（默认 `.dap/perf`）与 `DEBUGGER_PERF_STORAGE_DIR`；运行记录写入 `runs/<id>/{meta,report}.json`，不可写时降级为内存。
+- **验证**：`npm run typecheck`、`npm run lint`、`npm run build` 通过；单元测试 1205 项中 1202 通过，3 项既有 JMX live streaming 用例因无本地 JMX 端点失败（环境依赖，与本次改动无关）。新增 store/gate/diagnostics/html/bundle/artifacts 共 20 项用例全部通过。
