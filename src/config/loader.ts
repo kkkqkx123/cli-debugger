@@ -129,6 +129,7 @@ export class ConfigLoader {
       ["DEBUGGER_PERF_DOTNET_MONITOR", "dotnetMonitorEndpoint"],
       ["DEBUGGER_PERF_RUBY_SAMPLER", "rubySampler"],
       ["DEBUGGER_PERF_OUTPUT_DIR", "outputDir"],
+      ["DEBUGGER_PERF_STORAGE_DIR", "storageDir"],
     ];
     for (const [envKey, field] of stringKeys) {
       const value = process.env[envKey];

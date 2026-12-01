@@ -112,8 +112,8 @@ describe("daemon perf IPC", () => {
     ).rejects.toThrow();
   });
 
-  it("runs dap perf system against the current process", async () => {
-    const result = await run(["perf", "system", "--pid", String(process.pid)]);
+  it("runs dap perf run system.snapshot against the current process", async () => {
+    const result = await run(["perf", "run", "system.snapshot", "--pid", String(process.pid)]);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("process");
   });
