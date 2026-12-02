@@ -45,7 +45,7 @@ interface LaunchedJVM {
   pid: number;
 }
 import { PerfError } from "../../errors.js";
-import { supportsJfrStreaming } from "../../remote.js";
+import { supportsJfrStreaming } from "../../runners/remote.js";
 import { isJmxServiceUrl } from "../registry.js";
 import { JMX_PASSWORD_ENV, JMX_USER_ENV, assertNoCredentialLeak, overheadFor, readJmxCredentials, sanitizeArgs } from "../../security.js";
 import {
@@ -65,7 +65,7 @@ let javaAvailable = false;
 let jmxLaunched = false;
 
 async function waitForPort(port: number, timeoutMs = 15000): Promise<boolean> {
-  const { probeTcpEndpoint } = await import("../../remote.js");
+  const { probeTcpEndpoint } = await import("../../runners/remote.js");
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (await probeTcpEndpoint("127.0.0.1", port, 1000)) {

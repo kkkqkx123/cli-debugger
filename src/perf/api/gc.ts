@@ -9,7 +9,7 @@
 
 import type { PerfConfig } from "../../types/config.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { parseJstatGc, summarizeGcSamples } from "../parsers/jstat.js";
+import { parseJstatGc, summarizeGcSamples } from "../parsers/jvm/jstat.js";
 import { ensureJvmTarget, runJdkTool, runJstatRemote } from "../tools/jdk.js";
 import type { GcSample, GcStats, PerfTarget } from "../types.js";
 

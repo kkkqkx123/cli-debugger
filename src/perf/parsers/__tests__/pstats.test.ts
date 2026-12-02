@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { parsePstats } from "../pstats.js";
+import { parsePstats } from "../python/pstats.js";
 
 const PSTATS = `Sun Nov 30 10:00:00 2026    profile.prof
 

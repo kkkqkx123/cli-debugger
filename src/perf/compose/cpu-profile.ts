@@ -10,7 +10,7 @@
 
 import type { PerfConfig } from "../../types/config.js";
 import type { CpuProfile, CpuProfileResult, PerfTarget } from "../types.js";
-import type { ExternalCommandRunner } from "../runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import { resolveRuntimeProvider } from "../runtime/index.js";
 
 /** Options for cpuProfile */

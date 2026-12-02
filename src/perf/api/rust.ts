@@ -8,12 +8,12 @@
 
 import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
-import { readArtifactText } from "../artifact.js";
+import { readArtifactText } from "../artifacts.js";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import type { ExternalCommandRunner } from "../runner.js";
-import { parseCriterionBenchmarks } from "../parsers/criterion.js";
-import { parseDhat } from "../parsers/dhat.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
+import { parseCriterionBenchmarks } from "../parsers/common/criterion.js";
+import { parseDhat } from "../parsers/native/dhat.js";
 import { CpuProfiler } from "./cpu.js";
 import { GoProfiler } from "./go.js";
 import { ensureRustTarget, probeRustPprof, runCargoFlamegraph, runCriterionBench, runDhat, scanCriterionFiles } from "../tools/rust.js";

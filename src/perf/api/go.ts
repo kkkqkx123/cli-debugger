@@ -9,8 +9,8 @@
 
 import type { PerfConfig } from "../../types/config.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { parseGoroutineDump } from "../parsers/goroutine.js";
-import { parsePprofTop } from "../parsers/pprof.js";
+import { parseGoroutineDump } from "../parsers/go/goroutine.js";
+import { parsePprofTop } from "../parsers/go/pprof.js";
 import {
   ensurePprofTarget,
   fetchPprofProfile,

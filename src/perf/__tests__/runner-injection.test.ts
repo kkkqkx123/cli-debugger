@@ -7,7 +7,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { AsyncCommandHandle, CommandRunOptions, ExternalCommandRunner } from "../runner.js";
+import type { AsyncCommandHandle, CommandRunOptions, ExternalCommandRunner } from "../runners/runner.js";
 import type { CommandResult } from "../types.js";
 
 vi.mock("../capability.js", async (importOriginal) => {
@@ -20,8 +20,8 @@ import { runPhpSpySnapshot } from "../tools/php.js";
 import { runRbSpyDump, runStackProf } from "../tools/ruby.js";
 import { runCargoFlamegraph } from "../tools/rust.js";
 import { PhpProfiler } from "../api/php.js";
-import { readArtifactText, removeArtifact } from "../artifact.js";
-import { DaemonCommandRunner } from "../daemon-runner.js";
+import { readArtifactText, removeArtifact } from "../artifacts.js";
+import { DaemonCommandRunner } from "../runners/daemon-runner.js";
 
 interface FakeRunner extends ExternalCommandRunner {
   calls: Array<{ executable: string; args: string[]; options?: CommandRunOptions }>;

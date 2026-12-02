@@ -10,9 +10,9 @@
 import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { parseHeaptrack } from "../parsers/heaptrack.js";
-import { parseMassif } from "../parsers/massif.js";
-import { parsePprofTop } from "../parsers/pprof.js";
+import { parseHeaptrack } from "../parsers/native/heaptrack.js";
+import { parseMassif } from "../parsers/native/massif.js";
+import { parsePprofTop } from "../parsers/go/pprof.js";
 import { runHeaptrack, runMassif, runMemcheck } from "../tools/valgrind.js";
 import type { MemoryProfile, PerfTarget } from "../types.js";
 
@@ -71,7 +71,7 @@ export class MemoryAnalyzer {
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
     });
-    const { LocalCommandRunner } = await import("../runner.js");
+    const { LocalCommandRunner } = await import("../runners/runner.js");
     const { findExecutable } = await import("../capability.js");
     const printer =
       findExecutable("heaptrack_print", {
@@ -110,7 +110,7 @@ export class MemoryAnalyzer {
       findExecutable("pprof", {
         ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
       }) ?? "pprof";
-    const { LocalCommandRunner } = await import("../runner.js");
+    const { LocalCommandRunner } = await import("../runners/runner.js");
     const runner = new LocalCommandRunner();
     const result = await runner.run(
       pprof,

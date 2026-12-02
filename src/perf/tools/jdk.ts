@@ -9,7 +9,7 @@
 
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { LocalCommandRunner } from "../runner.js";
+import { LocalCommandRunner } from "../runners/runner.js";
 import type { CommandResult, PerfTarget } from "../types.js";
 
 /** JDK tools managed by this module */

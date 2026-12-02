@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { renderHtmlReport } from "../html.js";
+import { renderHtmlReport } from "../output/html.js";
 
 describe("HTML report", () => {
   it("renders a self-contained document with findings", () => {

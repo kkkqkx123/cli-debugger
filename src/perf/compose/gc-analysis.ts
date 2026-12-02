@@ -42,7 +42,7 @@ export async function gcAnalysis(
   }
 
   if (target.remote === true && target.jmxEndpoint !== undefined) {
-    const { isJstatdEndpoint, parseJstatdEndpoint } = await import("../remote.js");
+    const { isJstatdEndpoint, parseJstatdEndpoint } = await import("../runners/remote.js");
     const { GcMonitor } = await import("../api/gc.js");
     if (isJstatdEndpoint(target.jmxEndpoint)) {
       const endpoint = parseJstatdEndpoint(target.jmxEndpoint);

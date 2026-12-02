@@ -3,8 +3,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { nodeHotSpots, parseNodeCpuProfile } from "../node-cpuprofile.js";
-import { parseNodeGcLog } from "../node-gc.js";
+import { nodeHotSpots, parseNodeCpuProfile } from "../node/node-cpuprofile.js";
+import { parseNodeGcLog } from "../node/node-gc.js";
 
 const PROFILE = JSON.stringify({
   nodes: [

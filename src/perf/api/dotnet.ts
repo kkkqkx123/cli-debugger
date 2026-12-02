@@ -8,15 +8,15 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import { readArtifactText, removeArtifact } from "../artifact.js";
+import { readArtifactText, removeArtifact } from "../artifacts.js";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import type { ExternalCommandRunner } from "../runner.js";
-import { parseDotnetCounters, dotnetCountersToGc } from "../parsers/dotnet-counters.js";
-import { parseDotnetMonitorMetrics } from "../parsers/dotnet-monitor-metrics.js";
-import { parseSosHistogram } from "../parsers/sos-histo.js";
-import { parseSosThreads } from "../parsers/sos-threads.js";
-import { parseSpeedscope } from "../parsers/speedscope.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
+import { parseDotnetCounters, dotnetCountersToGc } from "../parsers/dotnet/dotnet-counters.js";
+import { parseDotnetMonitorMetrics } from "../parsers/dotnet/dotnet-monitor-metrics.js";
+import { parseSosHistogram } from "../parsers/dotnet/sos-histo.js";
+import { parseSosThreads } from "../parsers/dotnet/sos-threads.js";
+import { parseSpeedscope } from "../parsers/common/speedscope.js";
 import {
   analyzeDotnetDump,
   collectDotnetCounters,

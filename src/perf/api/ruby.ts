@@ -6,13 +6,13 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import { readArtifactText, removeArtifact } from "../artifact.js";
+import { readArtifactText, removeArtifact } from "../artifacts.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import type { ExternalCommandRunner } from "../runner.js";
-import { parseCachegrindFile } from "../parsers/cachegrind.js";
-import { parseRbSpyDump } from "../parsers/rbspy.js";
-import { parseSpeedscope } from "../parsers/speedscope.js";
-import { parseStackprof } from "../parsers/stackprof.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
+import { parseCachegrindFile } from "../parsers/native/cachegrind.js";
+import { parseRbSpyDump } from "../parsers/ruby/rbspy.js";
+import { parseSpeedscope } from "../parsers/common/speedscope.js";
+import { parseStackprof } from "../parsers/ruby/stackprof.js";
 import {
   checkRbSpyAttach,
   ensureRubyTarget,

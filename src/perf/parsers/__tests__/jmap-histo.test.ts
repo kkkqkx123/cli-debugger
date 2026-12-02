@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { parseHisto } from "../jmap-histo.js";
+import { parseHisto } from "../jvm/jmap-histo.js";
 
 const JDK21_HISTO = ` num     #instances         #bytes  class name (module)
 -------------------------------------------------------

@@ -11,7 +11,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { probeTcpEndpoint } from "../remote.js";
+import { probeTcpEndpoint } from "../runners/remote.js";
 
 /** Parsed JMX service endpoint */
 export interface JmxServiceEndpoint {

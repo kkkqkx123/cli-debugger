@@ -3,7 +3,7 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import { countThreadStates, parseThreadDump } from "../parsers/jstack.js";
+import { countThreadStates, parseThreadDump } from "../parsers/jvm/jstack.js";
 import { ensureJvmTarget, runJdkTool } from "../tools/jdk.js";
 import type { PerfTarget, ThreadDump, ThreadState } from "../types.js";
 

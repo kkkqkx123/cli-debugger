@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { parseJps, parseJpsStrict } from "../jps.js";
+import { parseJps, parseJpsStrict } from "../jvm/jps.js";
 import { PerfError } from "../../errors.js";
 
 describe("parseJps", () => {

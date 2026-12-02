@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { parsePprofTop } from "../pprof.js";
+import { parsePprofTop } from "../go/pprof.js";
 
 const TOP = `File: pprofcpu
 Build ID: abc

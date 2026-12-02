@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { parseJstatGc, summarizeGcSamples } from "../jstat.js";
+import { parseJstatGc, summarizeGcSamples } from "../jvm/jstat.js";
 
 const WITH_TIMESTAMP = `Timestamp           S0C         S1C         S0U         S1U          EC           EU           OC           OU          MC         MU       CCSC      CCSU     YGC     YGCT     FGC    FGCT     CGC    CGCT       GCT
             3.5         0.0         0.0         0.0         0.0      13312.0       1024.0     103424.0          0.0        0.0        0.0       0.0       0.0      0     0.000     0     0.000     0     0.000     0.000

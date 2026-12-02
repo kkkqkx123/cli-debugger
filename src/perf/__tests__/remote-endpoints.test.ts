@@ -11,7 +11,7 @@ import {
   parseJmxUrl,
   probeJstatd,
   remoteTargetFromEndpoint,
-} from "../remote.js";
+} from "../runners/remote.js";
 import { PerfError } from "../errors.js";
 
 describe("remote endpoints", () => {

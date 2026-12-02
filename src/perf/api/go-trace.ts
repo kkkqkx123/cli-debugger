@@ -7,11 +7,11 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import { parseGoTrace } from "../parsers/go-trace.js";
-import { parsePerfOffCpu } from "../parsers/perf-offcpu.js";
+import { parseGoTrace } from "../parsers/go/go-trace.js";
+import { parsePerfOffCpu } from "../parsers/native/perf-offcpu.js";
 import { fetchFgprof, fetchGoTrace, runGoBench } from "../tools/go-trace.js";
 import { ensurePprofTarget, fetchPprofText, resolvePprofEndpoint } from "../tools/go-pprof.js";
-import { parseGoroutineDump } from "../parsers/goroutine.js";
+import { parseGoroutineDump } from "../parsers/go/goroutine.js";
 import type { GoProfile, GoroutineDump, OffCpuProfile, PerfTarget, TraceSummary } from "../types.js";
 
 /** Options for GoTraceProfiler */

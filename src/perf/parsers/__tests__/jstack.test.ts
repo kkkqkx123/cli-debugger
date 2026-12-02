@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { countThreadStates, parseThreadDump } from "../jstack.js";
+import { countThreadStates, parseThreadDump } from "../jvm/jstack.js";
 
 const DUMP = `2026-11-30 09:37:47
 Full thread dump OpenJDK 64-Bit Server VM (21.0.13.1+2 mixed mode, sharing)

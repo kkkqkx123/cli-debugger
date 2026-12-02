@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { parsePySpyDump } from "../pystack.js";
+import { parsePySpyDump } from "../python/pystack.js";
 
 const DUMP = `Process 1234: python3 simple.py
 Thread 1 (main): idle

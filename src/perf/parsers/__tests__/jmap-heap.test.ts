@@ -8,7 +8,7 @@ import {
   parseHeapInfo,
   parseVmFlags,
   parseVmVersion,
-} from "../jmap-heap.js";
+} from "../jvm/jmap-heap.js";
 
 const HEAP_INFO = `1234:
  garbage-first heap   total 118784K, used 2364K [0x000000008e800000, 0x0000000100000000)

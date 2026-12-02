@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { LocalCommandRunner } from "../runner.js";
+import { LocalCommandRunner } from "../runners/runner.js";
 import { sanitizeArgs } from "../security.js";
 import { JMX_JFR_HELPER_CLASS, JMX_JFR_HELPER_SOURCE } from "./helperSource.js";
 import { mapHelperError, parseHelperJsonLine } from "./serialization.js";

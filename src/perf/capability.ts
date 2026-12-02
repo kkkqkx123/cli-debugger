@@ -162,7 +162,7 @@ export async function checkPerfCapability(
       ],
     };
   }
-  const { LocalCommandRunner } = await import("./runner.js");
+  const { LocalCommandRunner } = await import("./runners/runner.js");
   try {
     const result = await new LocalCommandRunner().run(
       executable,

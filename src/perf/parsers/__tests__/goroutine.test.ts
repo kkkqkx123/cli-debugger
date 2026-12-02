@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { parseGoroutineDump } from "../goroutine.js";
+import { parseGoroutineDump } from "../go/goroutine.js";
 
 const DEBUG1 = `goroutine profile: total 3
 1 @ 0x448bf1 0x48b01d

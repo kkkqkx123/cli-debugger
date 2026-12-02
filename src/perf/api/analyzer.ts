@@ -6,7 +6,7 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import type { ExternalCommandRunner } from "../runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import { mergePerfConfig, resolvePerfConfig } from "../presets.js";
 import { TargetResolver } from "../target.js";
 import type { PerfTargetHint } from "../types.js";
@@ -69,7 +69,7 @@ import { PhpProfiler } from "./php.js";
 import { SyscallTracer } from "./syscall.js";
 import { SystemProbe } from "./system.js";
 import { ThreadDumper } from "./threads.js";
-import { PerfReporter } from "../report.js";
+import { PerfReporter } from "../output/report.js";
 
 /** Options for createPerfAnalyzer */
 export interface PerfAnalyzerOptions {

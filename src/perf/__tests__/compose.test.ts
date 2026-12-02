@@ -5,14 +5,14 @@
 import { describe, expect, it } from "vitest";
 import { cpuDiff } from "../compose/cpu-diff.js";
 import { evaluateRules } from "../compose/rules.js";
-import { DaemonCommandRunner } from "../daemon-runner.js";
+import { DaemonCommandRunner } from "../runners/daemon-runner.js";
 import { PerfError } from "../errors.js";
-import { PerfReporter, redactValue } from "../report.js";
+import { PerfReporter, redactValue } from "../output/report.js";
 import {
   describeRemoteTarget,
   parseJmxUrl,
   remoteTargetFromEndpoint,
-} from "../remote.js";
+} from "../runners/remote.js";
 import { overheadFor, requireDestructiveConsent } from "../security.js";
 import type { CpuProfile } from "../types.js";
 

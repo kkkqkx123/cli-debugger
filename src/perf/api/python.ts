@@ -9,8 +9,8 @@
 import { spawn } from "node:child_process";
 import type { PerfConfig } from "../../types/config.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { parsePstats } from "../parsers/pstats.js";
-import { parsePySpyDump } from "../parsers/pystack.js";
+import { parsePstats } from "../parsers/python/pstats.js";
+import { parsePySpyDump } from "../parsers/python/pystack.js";
 import {
   checkPySpyAttach,
   ensurePythonTarget,
@@ -18,7 +18,7 @@ import {
   runCProfileCapture,
   runPySpy,
 } from "../tools/python.js";
-import type { AsyncCommandHandle } from "../runner.js";
+import type { AsyncCommandHandle } from "../runners/runner.js";
 import type {
   HistogramResult,
   PerfTarget,
@@ -95,7 +95,7 @@ export class PythonProfiler {
     _options: PyTopOptions = {},
   ): Promise<AsyncCommandHandle> {
     ensurePythonTarget(target);
-    const { LocalCommandRunner } = await import("../runner.js");
+    const { LocalCommandRunner } = await import("../runners/runner.js");
     const { resolvePySpy } = await import("../tools/python.js");
     const executable = resolvePySpy(
       this.config.toolPaths === undefined

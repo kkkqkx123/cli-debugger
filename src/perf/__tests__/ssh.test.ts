@@ -9,7 +9,7 @@ import {
   probeSshHost,
   quoteShellArg,
   SshCommandRunner,
-} from "../ssh-runner.js";
+} from "../runners/ssh-runner.js";
 import { PerfError } from "../errors.js";
 import { runBcc } from "../tools/syscall.js";
 

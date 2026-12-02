@@ -5,7 +5,7 @@
 import process from "node:process";
 import { describe, expect, it } from "vitest";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { LocalCommandRunner } from "../runner.js";
+import { LocalCommandRunner } from "../runners/runner.js";
 
 const node = process.execPath;
 

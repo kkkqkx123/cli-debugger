@@ -12,10 +12,10 @@ import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import { findExecutable } from "../capability.js";
-import { readArtifactText } from "../artifact.js";
+import { readArtifactText } from "../artifacts.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { LocalCommandRunner } from "../runner.js";
-import type { ExternalCommandRunner } from "../runner.js";
+import { LocalCommandRunner } from "../runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { PerfTarget } from "../types.js";
 
 /** API key environment variable for dotnet-monitor */

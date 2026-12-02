@@ -15,7 +15,7 @@ import {
   parseMemInfo,
   parseProcIo,
   parseSmapsRollup,
-} from "../parsers/system.js";
+} from "../parsers/system/system.js";
 
 /** Lightweight process resource snapshot */
 export interface ProcSnapshot {

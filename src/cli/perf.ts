@@ -26,11 +26,11 @@ import {
   renderCapabilityListMarkdown,
   renderResultMarkdown,
   renderTrendMarkdown,
-} from "../perf/markdown.js";
+} from "../perf/output/markdown.js";
 import { wrapPerfResult } from "../perf/schema.js";
 import { runDoctor } from "../perf/diagnostics/doctor.js";
 import { runDiagnose } from "../perf/diagnostics/diagnose.js";
-import { RunStore, readReportRef, readUnifiedMetrics } from "../perf/store/index.js";
+import { RunStore, readReportRef, readUnifiedMetrics } from "../perf/store.js";
 import {
   checkWatchPointAlerts,
   decideWatchPresentation,
@@ -41,8 +41,8 @@ import {
   watchTuiFallbackHint,
 } from "../perf/watch.js";
 import { runWatch } from "../perf/watch.js";
-import { renderHtmlReport } from "../perf/html.js";
-import { createBundle } from "../perf/bundle.js";
+import { renderHtmlReport } from "../perf/output/html.js";
+import { createBundle } from "../perf/output/bundle.js";
 import {
   caliberNoteFor,
   computeUnifiedTrendStats,
@@ -54,9 +54,9 @@ import {
 import type { TrendMetricName, UnifiedMetric } from "../perf/gate.js";
 import { listArtifacts, cleanArtifacts } from "../perf/artifacts.js";
 import type { PerfConfig } from "../types/config.js";
-import { DaemonCommandRunner } from "../perf/daemon-runner.js";
-import { SshCommandRunner, parseSshEndpoint } from "../perf/ssh-runner.js";
-import type { ExternalCommandRunner } from "../perf/runner.js";
+import { DaemonCommandRunner } from "../perf/runners/daemon-runner.js";
+import { SshCommandRunner, parseSshEndpoint } from "../perf/runners/ssh-runner.js";
+import type { ExternalCommandRunner } from "../perf/runners/runner.js";
 import { TargetResolver } from "../perf/target.js";
 import { PerfError, PerfErrorCode } from "../perf/errors.js";
 import { requireDestructiveConsent } from "../perf/security.js";
@@ -316,7 +316,7 @@ async function resolveTarget(
     return resolver.resolve({ jmxEndpoint: options.jmx });
   }
   if (options.remote !== undefined) {
-    const { remoteTargetFromEndpoint } = await import("../perf/remote.js");
+    const { remoteTargetFromEndpoint } = await import("../perf/runners/remote.js");
     return remoteTargetFromEndpoint(options.remote, runtime ?? "unknown");
   }
   if (options.pid !== undefined) {
@@ -978,7 +978,7 @@ export function registerPerfCommands(
           );
         }
         const { readFile } = await import("node:fs/promises");
-        const { renderFlamegraphSvg } = await import("../perf/visualize.js");
+        const { renderFlamegraphSvg } = await import("../perf/output/visualize.js");
         const content = await readFile(options.folded, "utf8");
         return renderFlamegraphSvg(content, options.out === undefined ? {} : { outFile: options.out });
       }
@@ -991,7 +991,7 @@ export function registerPerfCommands(
           );
         }
         const { readFile } = await import("node:fs/promises");
-        const { saveSpeedscope } = await import("../perf/visualize.js");
+        const { saveSpeedscope } = await import("../perf/output/visualize.js");
         const content = await readFile(options.folded, "utf8");
         return saveSpeedscope(content, options.out === undefined ? {} : { outFile: options.out });
       }
@@ -2797,7 +2797,7 @@ export function registerPerfCommands(
         }
         const timeout = options.timeout === undefined ? 30000 : toInt(options.timeout, 30000);
         if (options.ssh !== undefined) {
-          const { SshCommandRunner, parseSshEndpoint } = await import("../perf/ssh-runner.js");
+          const { SshCommandRunner, parseSshEndpoint } = await import("../perf/runners/ssh-runner.js");
           const runner = new SshCommandRunner(parseSshEndpoint(options.ssh));
           emitResult("exec", await runner.run(options.tool, args, { timeout }), outputMode);
           return;
@@ -2828,7 +2828,7 @@ export function registerPerfCommands(
           process.exit(1);
         }
         const { readFile } = await import("node:fs/promises");
-        const { renderFlamegraphSvg } = await import("../perf/visualize.js");
+        const { renderFlamegraphSvg } = await import("../perf/output/visualize.js");
         const content = await readFile(options.folded, "utf8");
         emitResult("flame", await renderFlamegraphSvg(content, options.out === undefined ? {} : { outFile: options.out }), outputMode);
       } catch (error) {
@@ -2850,7 +2850,7 @@ export function registerPerfCommands(
           process.exit(1);
         }
         const { readFile } = await import("node:fs/promises");
-        const { saveSpeedscope } = await import("../perf/visualize.js");
+        const { saveSpeedscope } = await import("../perf/output/visualize.js");
         const content = await readFile(options.folded, "utf8");
         emitResult("speedscope", await saveSpeedscope(content, options.out === undefined ? {} : { outFile: options.out }), outputMode);
       } catch (error) {

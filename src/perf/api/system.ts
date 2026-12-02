@@ -9,7 +9,7 @@
 
 import os from "node:os";
 import type { PerfConfig } from "../../types/config.js";
-import { parseStraceSummary } from "../parsers/strace-summary.js";
+import { parseStraceSummary } from "../parsers/native/strace-summary.js";
 import { readCgroupMetrics, runDockerStats as readDockerStats, runPidstat, snapshotProc, snapshotSystemMemory } from "../tools/system.js";
 import { runStraceSummary } from "../tools/syscall.js";
 import type {

@@ -15,8 +15,8 @@ import {
   formatUnifiedValue,
   unitForMetric,
 } from "../gate.js";
-import { RunStore, readUnifiedMetrics } from "../store/index.js";
-import { formatTrendValue, renderTrendMarkdown } from "../markdown.js";
+import { RunStore, readUnifiedMetrics } from "../store.js";
+import { formatTrendValue, renderTrendMarkdown } from "../output/markdown.js";
 import { gcTimelineFields } from "../diagnostics/diagnose.js";
 import type { PerfTarget } from "../types.js";
 

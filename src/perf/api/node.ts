@@ -15,8 +15,8 @@ import { PerfError, PerfErrorCode } from "../errors.js";
 import {
   nodeHotSpots,
   parseNodeCpuProfile,
-} from "../parsers/node-cpuprofile.js";
-import { parseNodeGcLog } from "../parsers/node-gc.js";
+} from "../parsers/node/node-cpuprofile.js";
+import { parseNodeGcLog } from "../parsers/node/node-gc.js";
 import {
   ensureJsTarget,
   findLatestCpuProfile,

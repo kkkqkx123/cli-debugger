@@ -7,7 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { supportsPerf } from "../capability.js";
-import { parseJps } from "../parsers/jps.js";
+import { parseJps } from "../parsers/jvm/jps.js";
 import { getPerfTool } from "../registry.js";
 import type { TargetResolver } from "../target.js";
 import type { JdkProcess, PerfRuntime, PerfTarget, PerfTargetHint } from "../types.js";

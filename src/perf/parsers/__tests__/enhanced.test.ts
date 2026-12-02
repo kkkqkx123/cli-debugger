@@ -6,24 +6,24 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { parseCachegrind } from "../cachegrind.js";
-import { parseCallgrind } from "../callgrind.js";
-import { parseGoTrace } from "../go-trace.js";
-import { parseHelgrind } from "../helgrind.js";
-import { parseHeaptrack } from "../heaptrack.js";
-import { parseJfrJson } from "../jfr.js";
-import { parseNodeReport, parseTraceEvents } from "../node-report.js";
-import { parsePerfOffCpu, parsePerfLock } from "../perf-offcpu.js";
-import { parsePerfReport, parseFoldedStacks } from "../perf-report.js";
-import { parsePerfStat } from "../perf-stat.js";
-import { parseMassif } from "../massif.js";
+import { parseCachegrind } from "../native/cachegrind.js";
+import { parseCallgrind } from "../native/callgrind.js";
+import { parseGoTrace } from "../go/go-trace.js";
+import { parseHelgrind } from "../native/helgrind.js";
+import { parseHeaptrack } from "../native/heaptrack.js";
+import { parseJfrJson } from "../jvm/jfr.js";
+import { parseNodeReport, parseTraceEvents } from "../node/node-report.js";
+import { parsePerfOffCpu, parsePerfLock } from "../native/perf-offcpu.js";
+import { parsePerfReport, parseFoldedStacks } from "../native/perf-report.js";
+import { parsePerfStat } from "../native/perf-stat.js";
+import { parseMassif } from "../native/massif.js";
 import {
   parseMemInfo,
   parsePidstat,
   parseProcIo,
   parseSmapsRollup,
-} from "../system.js";
-import { parseStraceSummary } from "../strace-summary.js";
+} from "../system/system.js";
+import { parseStraceSummary } from "../native/strace-summary.js";
 
 const PERF_STAT = `Performance counter stats for 'process':
 

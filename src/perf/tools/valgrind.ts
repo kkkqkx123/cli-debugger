@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { LocalCommandRunner } from "../runner.js";
+import { LocalCommandRunner } from "../runners/runner.js";
 import type { CommandResult } from "../types.js";
 
 /** Options for valgrind-family invocations */

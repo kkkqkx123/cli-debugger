@@ -10,12 +10,12 @@
 
 import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
-import { parseCachegrind } from "../parsers/cachegrind.js";
-import { parseHelgrind } from "../parsers/helgrind.js";
-import { parsePerfOffCpu } from "../parsers/perf-offcpu.js";
+import { parseCachegrind } from "../parsers/native/cachegrind.js";
+import { parseHelgrind } from "../parsers/native/helgrind.js";
+import { parsePerfOffCpu } from "../parsers/native/perf-offcpu.js";
 import { runCachegrind, runHelgrind } from "../tools/valgrind.js";
 import { ensurePerfAvailable, runPerfRecord, runPerfReport } from "../tools/perf.js";
-import { parsePerfReport } from "../parsers/perf-report.js";
+import { parsePerfReport } from "../parsers/native/perf-report.js";
 import type {
   CallProfile,
   CpuProfile,
@@ -25,7 +25,9 @@ import type {
   SymbolQuality,
   SymbolizationSummary,
 } from "../types.js";
-import type { ExternalCommandRunner } from "../runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
+import { ADDRESS_PATTERN, countJitFrames, extractAddressesFromProfile, isUnknownSymbol, unknownRatioOfProfile, validateBinaryPath } from "./native/symbols.js";
+export * from "./native/symbols.js";
 
 /** Options for NativeProfiler */
 export interface NativeProfilerOptions {
@@ -52,83 +54,6 @@ export interface SymbolizedProfile {
   profile: CpuProfile;
   symbolization: SymbolizationSummary;
 }
-
-const ADDRESS_PATTERN = /^0x[0-9a-fA-F]+$/;
-const ADDRESS_GLOBAL = /0x[0-9a-fA-F]+/g;
-const UNKNOWN_PATTERN = /unknown|\[unknown\]|0x[0-9a-fA-F]+/i;
-const JIT_PATTERN = /jit|\[anon|\(anon|<<jit>>/i;
-const SHELL_META = /[;|&$`!*?~#(){}[\]<>\n\r\0]/;
-
-/** Whether a hotspot symbol counts as an unknown frame */
-export function isUnknownSymbol(symbol: string): boolean {
-  return UNKNOWN_PATTERN.test(symbol);
-}
-
-/** Unknown-frame ratio of a sampled CPU profile (0..1) */
-export function unknownRatioOfProfile(profile: CpuProfile): number {
-  if (profile.sampleCount <= 0) {
-    return 0;
-  }
-  const unknownSamples = profile.hotSpots
-    .filter((entry) => isUnknownSymbol(entry.symbol))
-    .reduce(
-      (sum, entry) => sum + Math.round((entry.percentage / 100) * profile.sampleCount),
-      0,
-    );
-  return unknownSamples / profile.sampleCount;
-}
-
-/** Collect unique hex addresses from folded stacks and hotspot symbols */
-export function extractAddressesFromProfile(profile: CpuProfile): string[] {
-  const seen = new Set<string>();
-  const collect = (text: string): void => {
-    const matches = text.match(ADDRESS_GLOBAL);
-    if (matches === null) {
-      return;
-    }
-    for (const match of matches) {
-      if (ADDRESS_PATTERN.test(match)) {
-        seen.add(match.toLowerCase());
-      }
-    }
-  };
-  for (const line of profile.foldedStacks) {
-    collect(line);
-  }
-  for (const entry of profile.hotSpots) {
-    collect(entry.symbol);
-  }
-  return [...seen];
-}
-
-/** Count folded-stack lines that look like JIT / generated code */
-export function countJitFrames(foldedStacks: string[]): number {
-  let count = 0;
-  for (const line of foldedStacks) {
-    const stack = line.split(/\s+/).slice(0, -1).join(" ");
-    const frames = (stack === "" ? line : stack).split(";");
-    if (frames.some((frame) => JIT_PATTERN.test(frame))) {
-      count += 1;
-    }
-  }
-  return count;
-}
-
-/** Reject shell metacharacters in external address inputs */
-export function validateSymbolAddress(address: string): void {
-  if (!ADDRESS_PATTERN.test(address)) {
-    throw new Error(`Invalid symbol address: '${address}'`);
-  }
-}
-
-/** Reject shell metacharacters in binary paths without guessing existence */
-export function validateBinaryPath(binary: string): void {
-  if (binary.trim() === "" || SHELL_META.test(binary) || binary.length > 4096) {
-    throw new Error(`Invalid binary path: '${binary}'`);
-  }
-}
-
-
 
 /** Native enhanced analysis backed by valgrind and perf */
 export class NativeProfiler {
@@ -162,7 +87,7 @@ export class NativeProfiler {
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
     });
-    const { LocalCommandRunner } = await import("../runner.js");
+    const { LocalCommandRunner } = await import("../runners/runner.js");
     const { findExecutable } = await import("../capability.js");
     const annotate =
       findExecutable("cg_annotate", {
@@ -250,7 +175,7 @@ export class NativeProfiler {
         ["Install gdb to capture stacks without a debug session.", "Use eu-stack or pstack as alternatives."],
       );
     }
-    const { LocalCommandRunner } = await import("../runner.js");
+    const { LocalCommandRunner } = await import("../runners/runner.js");
     const result = await new LocalCommandRunner().run(
       gdb,
       ["-p", String(target.pid), "-batch", "-ex", "thread apply all bt"],
@@ -302,7 +227,7 @@ export class NativeProfiler {
         ["Rebuild with -g or use debuginfod for system libraries.", "Pass binary explicitly."],
       );
     }
-    const { LocalCommandRunner } = await import("../runner.js");
+    const { LocalCommandRunner } = await import("../runners/runner.js");
     const active: ExternalCommandRunner = this.runnerFor(options.runner) ?? new LocalCommandRunner();
     const result = await active.run(
       addr2line,
@@ -537,7 +462,7 @@ export class NativeProfiler {
     const batchSize = Math.max(1, Math.min(options.maxBatchSize ?? 200, 500));
     const unresolved = new Set<string>(addresses);
     const resolved = new Map<string, string>();
-    const { LocalCommandRunner } = await import("../runner.js");
+    const { LocalCommandRunner } = await import("../runners/runner.js");
     const runner: ExternalCommandRunner = this.runnerFor(options.runner) ?? new LocalCommandRunner();
     const debuginfodUrl = this.resolveDebuginfodUrl(options.debuginfodUrl);
 

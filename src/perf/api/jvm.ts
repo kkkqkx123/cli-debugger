@@ -10,7 +10,7 @@
 import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { parseFoldedStacks } from "../parsers/perf-report.js";
+import { parseFoldedStacks } from "../parsers/native/perf-report.js";
 import {
   captureJfr,
   dumpJfrRecording,
@@ -100,7 +100,7 @@ export class JvmProfiler {
    */
   async jfr(target: PerfTarget, options: JfrCaptureOptions = {}): Promise<JfrSummary> {
     if (target.remote === true && target.jmxEndpoint !== undefined) {
-      const { isJstatdEndpoint } = await import("../remote.js");
+      const { isJstatdEndpoint } = await import("../runners/remote.js");
       if (!isJstatdEndpoint(target.jmxEndpoint)) {
         const { captureJfrRemote } = await import("../tools/jfr.js");
         return captureJfrRemote({
@@ -185,7 +185,7 @@ export class JvmProfiler {
    */
   async jfrStream(target: PerfTarget, options: JfrStreamOptions = {}): Promise<JfrStreamHandle> {
     if (target.remote === true && target.jmxEndpoint !== undefined) {
-      const { isJstatdEndpoint } = await import("../remote.js");
+      const { isJstatdEndpoint } = await import("../runners/remote.js");
       if (!isJstatdEndpoint(target.jmxEndpoint)) {
         return this.jfrStreamRemote(target, options);
       }
@@ -262,7 +262,7 @@ export class JvmProfiler {
         ["Provide a positive intervalMs in milliseconds."],
       );
     }
-    const { supportsJfrStreaming } = await import("../remote.js");
+    const { supportsJfrStreaming } = await import("../runners/remote.js");
     if (!supportsJfrStreaming(target)) {
       throw new PerfError(
         PerfErrorCode.InvalidTarget,
@@ -373,7 +373,7 @@ export class JvmProfiler {
         : { toolPaths: this.config.toolPaths }),
     });
     const lines = await readCollapsedFile(file);
-    const { parsePerfOffCpu } = await import("../parsers/perf-offcpu.js");
+    const { parsePerfOffCpu } = await import("../parsers/native/perf-offcpu.js");
     return parsePerfOffCpu(lines.join("\n"), { durationMs, tool: "async-profiler" });
   }
 
@@ -503,7 +503,7 @@ export class JvmProfiler {
         ["Install a JDK and ensure jhsdb is on PATH.", "Capture a core with gcore first."],
       );
     }
-    const { LocalCommandRunner } = await import("../runner.js");
+    const { LocalCommandRunner } = await import("../runners/runner.js");
     const result = await new LocalCommandRunner().run(
       executable,
       ["jmap", "--core", options.core, ...(options.command ?? [])],

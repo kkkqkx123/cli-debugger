@@ -7,15 +7,15 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import { readArtifactText } from "../artifact.js";
+import { readArtifactText } from "../artifacts.js";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { LocalCommandRunner } from "../runner.js";
-import type { ExternalCommandRunner } from "../runner.js";
-import { parseCachegrindFile } from "../parsers/cachegrind.js";
-import { parsePhpSpyFolded } from "../parsers/phpspy.js";
-import { parseSpx } from "../parsers/spx.js";
-import { parseXhprof } from "../parsers/xhprof.js";
+import { LocalCommandRunner } from "../runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
+import { parseCachegrindFile } from "../parsers/native/cachegrind.js";
+import { parsePhpSpyFolded } from "../parsers/php/phpspy.js";
+import { parseSpx } from "../parsers/php/spx.js";
+import { parseXhprof } from "../parsers/php/xhprof.js";
 import {
   checkPhpSpyAttach,
   ensurePhpTarget,

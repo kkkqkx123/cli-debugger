@@ -7,6 +7,32 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
+import type { ExternalCommandRunner } from "./runners/runner.js";
+
+/** Read a profiling artifact as UTF-8 text */
+export async function readArtifactText(
+  runner: ExternalCommandRunner | undefined,
+  file: string,
+): Promise<string> {
+  if (runner?.readFile !== undefined) {
+    return (await runner.readFile(file)).toString("utf8");
+  }
+  return fs.readFile(file, "utf8");
+}
+
+/** Remove a profiling artifact, locally or on the target host */
+export async function removeArtifact(
+  runner: ExternalCommandRunner | undefined,
+  file: string,
+): Promise<void> {
+  if (runner !== undefined) {
+    if (runner.removeFile !== undefined) {
+      await runner.removeFile(file).catch(() => undefined);
+    }
+    return;
+  }
+  await fs.rm(file, { force: true }).catch(() => undefined);
+}
 
 /** A local artifact file */
 export interface ArtifactEntry {

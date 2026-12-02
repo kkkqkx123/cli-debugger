@@ -10,9 +10,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { PerfConfig } from "../../types/config.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { buildHeapSummary } from "../parsers/jmap-heap.js";
-import { parseHisto } from "../parsers/jmap-histo.js";
-import { parseJstatGc } from "../parsers/jstat.js";
+import { buildHeapSummary } from "../parsers/jvm/jmap-heap.js";
+import { parseHisto } from "../parsers/jvm/jmap-histo.js";
+import { parseJstatGc } from "../parsers/jvm/jstat.js";
 import { ensureJvmTarget, runJdkTool } from "../tools/jdk.js";
 import type {
   HeapGeneration,

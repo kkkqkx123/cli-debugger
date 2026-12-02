@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { RunStore } from "../store/index.js";
+import { RunStore } from "../store.js";
 import type { PerfTarget } from "../types.js";
 
 const target: PerfTarget = { pid: 42, runtime: "jvm", source: "pid" };

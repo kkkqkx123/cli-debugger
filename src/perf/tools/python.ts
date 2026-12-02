@@ -10,7 +10,7 @@
 import fs from "node:fs/promises";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { LocalCommandRunner } from "../runner.js";
+import { LocalCommandRunner } from "../runners/runner.js";
 import { readPtraceScope } from "./proc.js";
 import type { PerfTarget } from "../types.js";
 

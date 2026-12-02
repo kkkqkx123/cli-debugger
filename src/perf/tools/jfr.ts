@@ -11,9 +11,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { parseJfrJson } from "../parsers/jfr.js";
+import { parseJfrJson } from "../parsers/jvm/jfr.js";
 import { ensureJvmTarget, resolveJdkToolPath } from "./jdk.js";
-import { LocalCommandRunner } from "../runner.js";
+import { LocalCommandRunner } from "../runners/runner.js";
 import type { JfrSummary, PerfTarget } from "../types.js";
 
 /** Options for JFR operations */
@@ -189,7 +189,7 @@ export async function stopJfrRecording(
 export async function captureJfrRemote(
   options: RemoteJfrStreamOptions & { durationMs?: number; file?: string },
 ): Promise<JfrSummary> {
-  const { isJstatdEndpoint } = await import("../remote.js");
+  const { isJstatdEndpoint } = await import("../runners/remote.js");
   if (isJstatdEndpoint(options.jmxUrl)) {
     throw new PerfError(
       PerfErrorCode.InvalidTarget,

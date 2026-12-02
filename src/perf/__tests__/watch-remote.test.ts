@@ -7,8 +7,8 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { DaemonCommandRunner, deduplicateWatchEntries } from "../daemon-runner.js";
-import type { DaemonWatchEntry } from "../daemon-runner.js";
+import { DaemonCommandRunner, deduplicateWatchEntries } from "../runners/daemon-runner.js";
+import type { DaemonWatchEntry } from "../runners/daemon-runner.js";
 import { runWatch } from "../watch.js";
 import type { TimelinePoint } from "../diagnostics/diagnose.js";
 

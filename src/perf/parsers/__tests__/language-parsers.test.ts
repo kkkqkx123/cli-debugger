@@ -4,19 +4,19 @@
 
 import { describe, expect, it } from "vitest";
 import { PerfError } from "../../errors.js";
-import { parseCachegrindFile } from "../cachegrind.js";
-import { parseCriterionBenchmarks, parseCriterionEstimate } from "../criterion.js";
-import { parseDhat } from "../dhat.js";
-import { dotnetCountersToGc, parseDotnetCounters } from "../dotnet-counters.js";
-import { parseDotnetMonitorMetrics } from "../dotnet-monitor-metrics.js";
-import { parsePhpSpyFolded } from "../phpspy.js";
-import { parseRbSpyDump } from "../rbspy.js";
-import { parseSosHistogram } from "../sos-histo.js";
-import { parseSosThreads } from "../sos-threads.js";
-import { parseSpeedscope } from "../speedscope.js";
-import { parseSpx } from "../spx.js";
-import { parseStackprof } from "../stackprof.js";
-import { parseXhprof } from "../xhprof.js";
+import { parseCachegrindFile } from "../native/cachegrind.js";
+import { parseCriterionBenchmarks, parseCriterionEstimate } from "../common/criterion.js";
+import { parseDhat } from "../native/dhat.js";
+import { dotnetCountersToGc, parseDotnetCounters } from "../dotnet/dotnet-counters.js";
+import { parseDotnetMonitorMetrics } from "../dotnet/dotnet-monitor-metrics.js";
+import { parsePhpSpyFolded } from "../php/phpspy.js";
+import { parseRbSpyDump } from "../ruby/rbspy.js";
+import { parseSosHistogram } from "../dotnet/sos-histo.js";
+import { parseSosThreads } from "../dotnet/sos-threads.js";
+import { parseSpeedscope } from "../common/speedscope.js";
+import { parseSpx } from "../php/spx.js";
+import { parseStackprof } from "../ruby/stackprof.js";
+import { parseXhprof } from "../php/xhprof.js";
 
 describe("language parsers", () => {
   it("converts speedscope samples into folded stacks and hotspots", () => {

@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import { checkPerfCapability } from "../capability.js";
-import { parseJmxUrl } from "../remote.js";
+import { parseJmxUrl } from "../runners/remote.js";
 import { ensureExecutable } from "../tools/valgrind.js";
 import { PerfError } from "../errors.js";
 

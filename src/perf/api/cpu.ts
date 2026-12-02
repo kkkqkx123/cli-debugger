@@ -7,16 +7,16 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import { parsePerfReport } from "../parsers/perf-report.js";
-import { parsePerfStat } from "../parsers/perf-stat.js";
+import { parsePerfReport } from "../parsers/native/perf-report.js";
+import { parsePerfStat } from "../parsers/native/perf-stat.js";
 import {
   checkPerfAvailable,
   runPerfRecord,
   runPerfReport,
 } from "../tools/perf.js";
 import { runPerfStat } from "../tools/perf.js";
-import type { AsyncCommandHandle } from "../runner.js";
-import { LocalCommandRunner } from "../runner.js";
+import type { AsyncCommandHandle } from "../runners/runner.js";
+import { LocalCommandRunner } from "../runners/runner.js";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import type { CpuProfile, PerfEventCounters, PerfTarget } from "../types.js";

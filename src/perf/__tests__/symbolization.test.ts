@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ExternalCommandRunner, AsyncCommandHandle, CommandRunOptions } from "../runner.js";
+import type { ExternalCommandRunner, AsyncCommandHandle, CommandRunOptions } from "../runners/runner.js";
 import type { CommandResult, CpuProfile, PerfTarget } from "../types.js";
 import { PerfError } from "../errors.js";
 
@@ -29,7 +29,7 @@ import {
 import { cpuProfile } from "../compose/cpu-profile.js";
 
 vi.mock("../api/cpu.js", async () => {
-  const { parsePerfReport } = await import("../parsers/perf-report.js");
+  const { parsePerfReport } = await import("../parsers/native/perf-report.js");
   void parsePerfReport;
   return {
     CpuProfiler: class {
