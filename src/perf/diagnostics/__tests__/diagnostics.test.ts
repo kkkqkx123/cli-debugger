@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { nextActionsFor } from "../diagnostics/actions.js";
-import { listScenarios, resolveScenario } from "../diagnostics/scenarios.js";
-import type { PerfTarget } from "../types.js";
+import { nextActionsFor } from "../actions.js";
+import { listScenarios, resolveScenario } from "../scenarios.js";
+import type { PerfTarget } from "../../types.js";
 
 const target: PerfTarget = { pid: 42, runtime: "jvm", source: "pid" };
 

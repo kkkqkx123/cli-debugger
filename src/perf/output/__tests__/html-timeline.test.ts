@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { describeTimelineSignals, renderHtmlReport, TIMELINE_SIGNAL_DEFS } from "../output/html.js";
+import { describeTimelineSignals, renderHtmlReport, TIMELINE_SIGNAL_DEFS } from "../html.js";
 
 describe("interactive HTML timeline", () => {
   it("exposes all numeric signals including threads, GC and IO", () => {

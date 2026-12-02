@@ -9,27 +9,27 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ExternalCommandRunner, AsyncCommandHandle, CommandRunOptions } from "../runners/runner.js";
-import type { CommandResult, CpuProfile, PerfTarget } from "../types.js";
-import { PerfError } from "../errors.js";
+import type { ExternalCommandRunner, AsyncCommandHandle, CommandRunOptions } from "../../runners/runner.js";
+import type { CommandResult, CpuProfile, PerfTarget } from "../../types.js";
+import { PerfError } from "../../errors.js";
 
-vi.mock("../capability.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../capability.js")>();
+vi.mock("../../capability.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../capability.js")>();
   return { ...actual, findExecutable: vi.fn(() => undefined as string | undefined) };
 });
 
-import { findExecutable } from "../capability.js";
+import { findExecutable } from "../../capability.js";
 import {
   countJitFrames,
   extractAddressesFromProfile,
   isUnknownSymbol,
   NativeProfiler,
   unknownRatioOfProfile,
-} from "../api/native.js";
-import { cpuProfile } from "../compose/cpu-profile.js";
+} from "../native.js";
+import { cpuProfile } from "../../compose/cpu-profile.js";
 
-vi.mock("../api/cpu.js", async () => {
-  const { parsePerfReport } = await import("../parsers/native/perf-report.js");
+vi.mock("../cpu.js", async () => {
+  const { parsePerfReport } = await import("../../parsers/native/perf-report.js");
   void parsePerfReport;
   return {
     CpuProfiler: class {
@@ -378,7 +378,7 @@ describe("NativeProfiler.symbolizeProfile", () => {
 
 describe("symbolization config and security", () => {
   it("accepts debuginfodUrl in PerfConfig and maps the env var", async () => {
-    const { PerfConfigSchema } = await import("../../types/config.js");
+    const { PerfConfigSchema } = await import("../../../types/config.js");
     expect(PerfConfigSchema.parse({}).debuginfodUrl).toBeUndefined();
     expect(PerfConfigSchema.parse({ debuginfodUrl: "https://example.invalid" }).debuginfodUrl).toBe(
       "https://example.invalid",
@@ -386,7 +386,7 @@ describe("symbolization config and security", () => {
     const previous = process.env["DEBUGGER_PERF_DEBUGINFOD_URL"];
     process.env["DEBUGGER_PERF_DEBUGINFOD_URL"] = "https://env.invalid";
     try {
-      const { ConfigLoader } = await import("../../config/loader.js");
+      const { ConfigLoader } = await import("../../../config/loader.js");
       const loaded = await new ConfigLoader().load();
       const perf = loaded.plugins["perf"] as { debuginfodUrl?: string };
       expect(perf.debuginfodUrl).toBe("https://env.invalid");
@@ -400,7 +400,7 @@ describe("symbolization config and security", () => {
   });
 
   it("marks symbolizer tools as low overhead", async () => {
-    const { overheadFor, requiresDestructiveConsent } = await import("../security.js");
+    const { overheadFor, requiresDestructiveConsent } = await import("../../security.js");
     expect(overheadFor("addr2line")).toBe("low");
     expect(overheadFor("llvm-symbolizer")).toBe("low");
     expect(overheadFor("debuginfod-find")).toBe("low");

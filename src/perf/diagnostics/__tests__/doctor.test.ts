@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import "../index.js";
-import { runDoctor } from "../diagnostics/doctor.js";
+import "../../index.js";
+import { runDoctor } from "../doctor.js";
 
 describe("perf doctor", () => {
   it("reports platform and tool status without sampling", async () => {

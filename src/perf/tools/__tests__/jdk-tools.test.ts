@@ -4,13 +4,13 @@
 
 import { describe, expect, it } from "vitest";
 import process from "node:process";
-import { PerfError } from "../errors.js";
+import { PerfError } from "../../errors.js";
 import {
   ensureJvmTarget,
   parseJavaVersion,
   resolveJdkTool,
-} from "../tools/jdk.js";
-import type { PerfTarget } from "../types.js";
+} from "../jdk.js";
+import type { PerfTarget } from "../../types.js";
 
 function jvmTarget(overrides: Partial<PerfTarget> = {}): PerfTarget {
   return {

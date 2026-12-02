@@ -3,11 +3,11 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GcMonitor } from "../api/gc.js";
-import { HeapAnalyzer } from "../api/heap.js";
-import { ThreadDumper } from "../api/threads.js";
-import { PerfError } from "../errors.js";
-import type { PerfTarget } from "../types.js";
+import { GcMonitor } from "../gc.js";
+import { HeapAnalyzer } from "../heap.js";
+import { ThreadDumper } from "../threads.js";
+import { PerfError } from "../../errors.js";
+import type { PerfTarget } from "../../types.js";
 
 const target: PerfTarget = {
   pid: 4242,
@@ -42,15 +42,15 @@ const JSTACK = `"main" #1 prio=5 tid=0x001 nid=101 waiting on condition
 \tat java.lang.Thread.sleep(Native Method)
 `;
 
-vi.mock("../tools/jdk.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../tools/jdk.js")>();
+vi.mock("../../tools/jdk.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../tools/jdk.js")>();
   return {
     ...actual,
     runJdkTool: vi.fn(),
   };
 });
 
-const { runJdkTool } = (await import("../tools/jdk.js")) as unknown as {
+const { runJdkTool } = (await import("../../tools/jdk.js")) as unknown as {
   runJdkTool: ReturnType<typeof vi.fn>;
 };
 

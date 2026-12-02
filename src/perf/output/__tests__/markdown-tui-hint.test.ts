@@ -7,7 +7,7 @@ import {
   renderResultMarkdown,
   renderTrendMarkdown,
   WATCH_TUI_HINT,
-} from "../output/markdown.js";
+} from "../markdown.js";
 
 describe("markdown TUI hint", () => {
   it("mentions --tui for watch-like results without changing structure", () => {

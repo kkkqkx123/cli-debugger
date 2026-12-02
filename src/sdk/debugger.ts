@@ -43,7 +43,9 @@ import { createAssert } from "./assert/index.js";
 import type { AssertModule } from "./assert/index.js";
 import { createFormat } from "./format/index.js";
 import type { FormatModule } from "./format/index.js";
-import { createPerfAnalyzer, supportsPerf } from "../perf/index.js";
+import { supportsPerf } from "../perf/index.js";
+import { createPerfClient } from "./perf/index.js";
+import type { PerfClient } from "./perf/index.js";
 import { ConfigBuilder } from "./config/builder.js";
 import {
   DaemonClient,
@@ -120,7 +122,7 @@ export class Debugger {
   private _query: QueryModule | null = null;
   private _assert: AssertModule | null = null;
   private _format: FormatModule | null = null;
-  private _perf: import("../perf/index.js").PerfAnalyzer | null = null;
+  private _perf: PerfClient | null = null;
   private _config: DebugConfig;
   private _daemon: DaemonClient | null = null;
   private _capabilities: SessionCapabilities | undefined;
@@ -234,6 +236,9 @@ export class Debugger {
       this._daemon = await DaemonClient.connect(socketPath);
     }
     this.manager.setClientFactory(remoteClientFactory(this._daemon));
+    if (this._perf !== null) {
+      this._perf.useDaemon(this._daemon);
+    }
     return this;
   }
 
@@ -761,19 +766,22 @@ export class Debugger {
   }
 
   /**
-   * Access the performance analysis module (same lazy pattern as query).
-   * The analyzer resolves its target from the current debug session hint.
+   * Access the standalone performance client.
+   * The client resolves its default target from the current debug
+   * session hint and runs through the daemon when one is attached.
    *
    * @example
    * ```ts
-   * const summary = await dbg.perf.heap.summary(await dbg.perf.probe.currentTarget() as PerfTarget);
+   * const target = await dbg.perf.resolve();
+   * const report = await dbg.perf.checkup(target);
    * ```
    */
-  get perf(): import("../perf/index.js").PerfAnalyzer {
+  get perf(): PerfClient {
     if (!this._perf) {
       const sessionId = this.manager.getCurrentSessionId() ?? undefined;
-      this._perf = createPerfAnalyzer({
+      this._perf = createPerfClient({
         ...(sessionId === undefined ? {} : { sessionId }),
+        ...(this._daemon === null ? {} : { daemonClient: this._daemon }),
         resolveTargetHint: async () => {
           const client = this.manager.getCurrentClient();
           if (!client || !supportsPerf(client)) {

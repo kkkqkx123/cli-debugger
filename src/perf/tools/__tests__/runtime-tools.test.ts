@@ -3,14 +3,14 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { ensurePprofTarget, resolvePprofEndpoint } from "../tools/go-pprof.js";
+import { ensurePprofTarget, resolvePprofEndpoint } from "../go-pprof.js";
 import {
   ensurePythonTarget,
   resolvePythonInterpreter,
-} from "../tools/python.js";
-import { ensureJsTarget, resolveCdpEndpoint } from "../tools/node.js";
-import { PerfError } from "../errors.js";
-import type { PerfTarget } from "../types.js";
+} from "../python.js";
+import { ensureJsTarget, resolveCdpEndpoint } from "../node.js";
+import { PerfError } from "../../errors.js";
+import type { PerfTarget } from "../../types.js";
 
 function target(overrides: Partial<PerfTarget> = {}): PerfTarget {
   return { pid: 4242, runtime: "go", source: "pid", ...overrides };

@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { TargetResolver } from "../target.js";
+import { TargetResolver } from "../../target.js";
 import {
   describeRemoteTarget,
   isJstatdEndpoint,
@@ -11,8 +11,8 @@ import {
   parseJmxUrl,
   probeJstatd,
   remoteTargetFromEndpoint,
-} from "../runners/remote.js";
-import { PerfError } from "../errors.js";
+} from "../remote.js";
+import { PerfError } from "../../errors.js";
 
 describe("remote endpoints", () => {
   it("parses jstatd endpoints in both forms", () => {

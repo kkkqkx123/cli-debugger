@@ -9,9 +9,9 @@ import {
   probeSshHost,
   quoteShellArg,
   SshCommandRunner,
-} from "../runners/ssh-runner.js";
-import { PerfError } from "../errors.js";
-import { runBcc } from "../tools/syscall.js";
+} from "../ssh-runner.js";
+import { PerfError } from "../../errors.js";
+import { runBcc } from "../../tools/syscall.js";
 
 describe("ssh transport", () => {
   it("quotes remote args for the remote shell", () => {

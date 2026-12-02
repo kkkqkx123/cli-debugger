@@ -3,11 +3,11 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GoProfiler } from "../api/go.js";
-import { PythonProfiler } from "../api/python.js";
-import { NodeProfiler } from "../api/node.js";
-import { PerfError } from "../errors.js";
-import type { PerfTarget } from "../types.js";
+import { GoProfiler } from "../go.js";
+import { PythonProfiler } from "../python.js";
+import { NodeProfiler } from "../node.js";
+import { PerfError } from "../../errors.js";
+import type { PerfTarget } from "../../types.js";
 
 const goTarget: PerfTarget = {
   pid: 4242,
@@ -39,8 +39,8 @@ main.main()
 \t/tmp/main.go:10
 `;
 
-vi.mock("../tools/go-pprof.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../tools/go-pprof.js")>();
+vi.mock("../../tools/go-pprof.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../tools/go-pprof.js")>();
   return {
     ...actual,
     fetchPprofProfile: vi.fn(),
@@ -50,19 +50,19 @@ vi.mock("../tools/go-pprof.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../tools/python.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../tools/python.js")>();
+vi.mock("../../tools/python.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../tools/python.js")>();
   return { ...actual, runPySpy: vi.fn(), runCProfileCapture: vi.fn() };
 });
 
-const goTools = (await import("../tools/go-pprof.js")) as unknown as {
+const goTools = (await import("../../tools/go-pprof.js")) as unknown as {
   fetchPprofProfile: ReturnType<typeof vi.fn>;
   fetchPprofText: ReturnType<typeof vi.fn>;
   renderPprofTop: ReturnType<typeof vi.fn>;
   probePprofEndpoint: ReturnType<typeof vi.fn>;
 };
 
-const pyTools = (await import("../tools/python.js")) as unknown as {
+const pyTools = (await import("../../tools/python.js")) as unknown as {
   runPySpy: ReturnType<typeof vi.fn>;
   runCProfileCapture: ReturnType<typeof vi.fn>;
 };

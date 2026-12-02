@@ -7,8 +7,8 @@ import {
   foldedToSpeedscope,
   renderFlamegraphSvg,
   saveSpeedscope,
-} from "../output/visualize.js";
-import { PerfError } from "../errors.js";
+} from "../visualize.js";
+import { PerfError } from "../../errors.js";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";

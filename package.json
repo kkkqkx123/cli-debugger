@@ -41,6 +41,10 @@
       "import": "./dist/sdk/format/index.js",
       "types": "./dist/sdk/format/index.d.ts"
     },
+    "./sdk/perf": {
+      "import": "./dist/sdk/perf/index.js",
+      "types": "./dist/sdk/perf/index.d.ts"
+    },
     "./daemon": {
       "import": "./dist/daemon/index.js",
       "types": "./dist/daemon/index.d.ts"

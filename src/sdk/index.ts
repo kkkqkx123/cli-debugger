@@ -66,6 +66,32 @@ export type { AssertModule, AssertOptions, EvalAssertOptions, TopFrameOptions } 
 export { createFormat } from "./format/index.js";
 export type { FormatModule, FormatOptions } from "./format/index.js";
 
+// ─── Perf ───
+
+export { PerfClient, createPerfClient, PerfConfigBuilder, PerfEventEmitter } from "./perf/index.js";
+export { createPerfQuery, createPerfFormat, createPerfAssert, PerfAssertionError } from "./perf/index.js";
+export { resolvePerfTarget, runnerForTarget, isPerfTarget } from "./perf/index.js";
+export type {
+  PerfClientOptions,
+  SavePerfRunInput,
+  PerfGateThresholds,
+  PerfTargetInput,
+  PidTargetInput,
+  PortTargetInput,
+  NameTargetInput,
+  EndpointTargetInput,
+  JmxTargetInput,
+  PerfPresetName,
+  PerfProfileEvent,
+  PerfAlertEvent,
+  PerfPointEvent,
+  PerfErrorEvent,
+  PerfEventMap,
+  PerfQueryModule,
+  PerfFormatModule,
+  PerfAssertModule,
+} from "./perf/index.js";
+
 // ─── Re-exported Core Types ───
 
 export type {
