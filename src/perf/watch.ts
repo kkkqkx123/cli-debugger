@@ -26,6 +26,15 @@ export interface PerfWatchResult {
   alerts: WatchAlert[];
   degradations: Degradation[];
   cancelled: boolean;
+  /** Normal end cause: duration budget, point limit, cancel or completed */
+  reason?: string;
+  /** Where sampling ran */
+  execution?: "local" | "daemon";
+}
+
+/** External sampling executor (daemon target-host sampling) */
+export interface PerfWatchExecutor {
+  watch(target: PerfTarget, options: PerfWatchOptions): Promise<PerfWatchResult>;
 }
 
 /** Options for runWatch */
@@ -38,6 +47,8 @@ export interface PerfWatchOptions {
   config?: Partial<PerfConfig>;
   signal?: AbortSignal;
   onPoint?: (point: TimelinePoint) => void;
+  /** When set, sampling runs through this executor instead of locally */
+  executor?: PerfWatchExecutor;
 }
 
 interface AlertRule {
@@ -58,6 +69,32 @@ const SIGNAL_ALIASES: Record<string, keyof TimelinePoint> = {
   ioread: "ioReadBytes",
   iowrite: "ioWriteBytes",
 };
+
+/** Signals accepted by continuous sampling (lowercase) */
+export const SUPPORTED_WATCH_SIGNALS: readonly string[] = Object.keys(SIGNAL_ALIASES);
+
+/** Normalize and validate a signal list; throws on unknown or empty */
+export function normalizeWatchSignals(signals: unknown): string[] {
+  const list = Array.isArray(signals) ? signals.map((entry) => String(entry).trim().toLowerCase()).filter((entry) => entry !== "") : ["cpu", "rss", "threads"];
+  if (list.length === 0) {
+    throw new Error("Watch signals cannot be empty");
+  }
+  for (const entry of list) {
+    if (!(entry in SIGNAL_ALIASES)) {
+      throw new Error(`Unsupported watch signal '${entry}'. Use one of: ${SUPPORTED_WATCH_SIGNALS.join(", ")}.`);
+    }
+  }
+  return list;
+}
+
+/** Validate alert expressions; throws on the first invalid entry */
+export function assertValidWatchAlerts(alerts: unknown): string[] {
+  const list = Array.isArray(alerts) ? alerts.map((entry) => String(entry)) : [];
+  for (const entry of list) {
+    parseAlert(entry);
+  }
+  return list;
+}
 
 const UNIT_FACTORS: Record<string, number> = {
   b: 1,
@@ -132,6 +169,12 @@ export async function runWatch(
   target: PerfTarget,
   options: PerfWatchOptions = {},
 ): Promise<PerfWatchResult> {
+  const signals = normalizeWatchSignals(options.signals);
+  const alertExpressions = assertValidWatchAlerts(options.alerts);
+  if (options.executor !== undefined) {
+    const { executor, ...rest } = options;
+    return executor.watch(target, { ...rest, signals, alerts: alertExpressions });
+  }
   const intervalMs = options.intervalMs ?? 1000;
   if (!Number.isFinite(intervalMs) || intervalMs < 500) {
     throw new Error("Watch interval must be at least 500ms");
@@ -141,9 +184,8 @@ export async function runWatch(
     throw new Error("Watch duration must be 10 minutes or less");
   }
   const maxPoints = options.maxPoints ?? 10_000;
-  const signals = options.signals ?? ["cpu", "rss", "threads"];
   const useGc = signals.some((entry) => entry === "gc" || entry === "gcpause");
-  const rules = (options.alerts ?? []).map(parseAlert);
+  const rules = alertExpressions.map(parseAlert);
 
   const system = new SystemProbe(options.config === undefined ? {} : { config: options.config });
   const gc = useGc && target.runtime === "jvm" ? new GcMonitor(options.config === undefined ? {} : { config: options.config }) : undefined;
@@ -216,5 +258,13 @@ export async function runWatch(
     await delay(intervalMs, options.signal);
   }
 
-  return { points, alerts, degradations, cancelled };
+  let reason = "completed";
+  if (cancelled) {
+    reason = "cancelled";
+  } else if (points.length >= maxPoints) {
+    reason = "maxPoints";
+  } else if (Date.now() - startedAt >= durationMs) {
+    reason = "duration";
+  }
+  return { points, alerts, degradations, cancelled, reason, execution: "local" };
 }

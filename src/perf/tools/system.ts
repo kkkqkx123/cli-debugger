@@ -109,17 +109,98 @@ export async function readRssBytes(pid: number): Promise<number> {
   return pages * 4096;
 }
 
+/** jiffies per second for /proc/<pid>/stat CPU accounting (Linux default) */
+const PROC_CLK_TCK = 100;
+
+interface ProcCpuBaseline {
+  utime: number;
+  stime: number;
+  wallMs: number;
+  startTime: number | undefined;
+}
+
+const procCpuBaselines = new Map<number, ProcCpuBaseline>();
+
+/** Clear cached CPU baselines (tests only) */
+export function clearProcCpuBaseline(pid?: number): void {
+  if (pid === undefined) {
+    procCpuBaselines.clear();
+    return;
+  }
+  procCpuBaselines.delete(pid);
+}
+
+/** Parse utime/stime/starttime from /proc/<pid>/stat content */
+function parseProcCpuTimes(content: string): { utime: number; stime: number; startTime: number | undefined } | undefined {
+  const end = content.lastIndexOf(")");
+  if (end === -1) {
+    return undefined;
+  }
+  const fields = content.slice(end + 2).split(/\s+/);
+  const utime = Number.parseInt(fields[11] ?? "", 10);
+  const stime = Number.parseInt(fields[12] ?? "", 10);
+  const rawStart = fields[19] ?? "";
+  if (Number.isNaN(utime) || Number.isNaN(stime)) {
+    return undefined;
+  }
+  const parsedStart = Number.parseInt(rawStart, 10);
+  return {
+    utime,
+    stime,
+    startTime: Number.isNaN(parsedStart) ? undefined : parsedStart,
+  };
+}
+
+/** Delta-based process CPU percent; first sample per PID returns 0 */
+export async function readCpuPercent(pid: number, startTime: number | undefined): Promise<number> {
+  const content = await readText(`/proc/${pid}/stat`);
+  if (content === undefined) {
+    return 0;
+  }
+  const times = parseProcCpuTimes(content);
+  if (times === undefined) {
+    return 0;
+  }
+  const now = Date.now();
+  const previous = procCpuBaselines.get(pid);
+  procCpuBaselines.set(pid, {
+    utime: times.utime,
+    stime: times.stime,
+    wallMs: now,
+    startTime: times.startTime ?? startTime,
+  });
+  if (previous === undefined) {
+    return 0;
+  }
+  const currentStart = times.startTime ?? startTime;
+  if (previous.startTime !== undefined && currentStart !== undefined && previous.startTime !== currentStart) {
+    return 0;
+  }
+  const deltaJiffies = times.utime + times.stime - previous.utime - previous.stime;
+  const deltaSec = (now - previous.wallMs) / 1000;
+  if (!(deltaSec > 0) || deltaJiffies <= 0) {
+    return 0;
+  }
+  const cpuCount = Math.max(1, os.cpus().length);
+  const percent = (deltaJiffies / PROC_CLK_TCK / deltaSec) * 100;
+  if (!Number.isFinite(percent) || percent < 0) {
+    return 0;
+  }
+  return Math.min(percent, 100 * cpuCount);
+}
+
 /** Best-effort per-process snapshot from /proc */
 export async function snapshotProc(pid: number): Promise<ProcSnapshot> {
-  const [rssBytes, smaps, io, startTime, threadCount] = await Promise.all([
+  const [rssBytes, smaps, io, startTime, threadCount, cpuPercent] = await Promise.all([
     readRssBytes(pid),
     readSmapsRollup(pid),
     readProcIo(pid),
     readProcStartTime(pid),
     countThreads(pid),
+    readCpuPercent(pid, undefined),
   ]);
   return {
-    cpuPercent: 0,
+    cpuPercent,
     rssBytes,
     ...(smaps?.pssBytes === undefined ? {} : { pssBytes: smaps.pssBytes }),
     threadCount,

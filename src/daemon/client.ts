@@ -224,6 +224,52 @@ export class DaemonClient {
     }>;
   }
 
+  /** Start continuous perf sampling on the daemon host */
+  startPerfWatch(params: Record<string, unknown>, sessionId?: string): Promise<{ watchId: string }> {
+    return this.request(DaemonCommands.perfWatchStart, params, sessionId) as Promise<{
+      watchId: string;
+    }>;
+  }
+
+  /** Poll new timeline points and alerts for a watch session */
+  pollPerfWatch(
+    watchId: string,
+    afterSeq = 0,
+    sessionId?: string,
+  ): Promise<{
+    points: Array<{ seq: number; point: Record<string, unknown> }>;
+    alerts: Array<{ expression: string; at: number; value: number }>;
+    degradations: Array<{ capability: string; reason: string }>;
+    done: boolean;
+    cancelled: boolean;
+    reason: string;
+  }> {
+    return this.request(
+      DaemonCommands.perfWatchPoll,
+      { watchId, afterSeq },
+      sessionId,
+    ) as Promise<{
+      points: Array<{ seq: number; point: Record<string, unknown> }>;
+      alerts: Array<{ expression: string; at: number; value: number }>;
+      degradations: Array<{ capability: string; reason: string }>;
+      done: boolean;
+      cancelled: boolean;
+      reason: string;
+    }>;
+  }
+
+  /** Cancel a watch session; idempotent */
+  stopPerfWatch(
+    watchId: string,
+    sessionId?: string,
+  ): Promise<{ stopped: boolean; done: boolean; cancelled: boolean }> {
+    return this.request(DaemonCommands.perfWatchStop, { watchId }, sessionId) as Promise<{
+      stopped: boolean;
+      done: boolean;
+      cancelled: boolean;
+    }>;
+  }
+
   /** Query daemon status (sessions, uptime, socket path) */
   status(): Promise<Record<string, unknown>> {
     return this.request(DaemonCommands.status) as Promise<Record<string, unknown>>;

@@ -53,6 +53,9 @@ export const DaemonCommands = {
   perfRun: "perfRun",
   perfResolveTarget: "perfResolveTarget",
   perfArtifact: "perfArtifact",
+  perfWatchStart: "perfWatchStart",
+  perfWatchPoll: "perfWatchPoll",
+  perfWatchStop: "perfWatchStop",
 } as const;
 
 /** How the await command resolves its starting sequence watermark. */

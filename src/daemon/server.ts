@@ -30,8 +30,11 @@ import {
 } from "./protocol.js";
 import { getPerfTool } from "../perf/index.js";
 import { TargetResolver } from "../perf/target.js";
+import { assertValidWatchAlerts, normalizeWatchSignals, runWatch } from "../perf/watch.js";
 import type { ToolRequest } from "../perf/interface.js";
-import type { PerfTarget, PerfTargetHint } from "../perf/types.js";
+import type { Degradation, PerfTarget, PerfTargetHint } from "../perf/types.js";
+import type { TimelinePoint } from "../perf/diagnostics/diagnose.js";
+import type { WatchAlert } from "../perf/watch.js";
 import type { AwaitMode, IpcRequest, IpcResponse } from "./protocol.js";
 
 // ─── Options ─────────────────────────────────────────────────────────────────
@@ -60,6 +63,34 @@ class CommandError extends Error {
     super(message);
   }
 }
+
+/** Server-side continuous sampling state */
+interface PerfWatchSession {
+  id: string;
+  target: PerfTarget;
+  signals: string[];
+  intervalMs: number;
+  durationMs: number;
+  maxPoints: number;
+  alerts: string[];
+  points: TimelinePoint[];
+  alertsFired: WatchAlert[];
+  degradations: Degradation[];
+  done: boolean;
+  cancelled: boolean;
+  reason: string;
+  startedAt: number;
+  lastAccessAt: number;
+  doneAt?: number;
+  abort: AbortController;
+  task: Promise<void>;
+}
+
+/** Upper bound for concurrent watch sessions so polling cannot grow memory */
+const MAX_WATCH_SESSIONS = 64;
+
+/** Completed watch sessions older than this are evicted on next access */
+const WATCH_DONE_TTL_MS = 60_000;
 
 // ─── DaemonServer ────────────────────────────────────────────────────────────
 
@@ -93,6 +124,8 @@ export class DaemonServer {
   private onStoppedCallback: (() => void) | undefined;
   /** Session explicitly bound to an IPC connection by `attach`/`debug` */
   private boundSessions = new WeakMap<IpcConnection, string>();
+  /** Continuous perf sampling sessions keyed by watch id */
+  private watchSessions = new Map<string, PerfWatchSession>();
 
   constructor(options: DaemonServerOptions = {}, manager?: SessionManager) {
     this.manager = manager ?? new SessionManager();
@@ -133,6 +166,21 @@ export class DaemonServer {
   async stop(): Promise<void> {
     if (!this.running) return;
     this.running = false;
+    for (const session of this.watchSessions.values()) {
+      try {
+        session.abort.abort();
+      } catch {
+        // Best effort watch teardown
+      }
+    }
+    for (const session of this.watchSessions.values()) {
+      try {
+        await session.task;
+      } catch {
+        // Watch tasks never reject; guard anyway
+      }
+    }
+    this.watchSessions.clear();
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
@@ -220,6 +268,9 @@ export class DaemonServer {
       // there are neither sessions nor requests. Closing the last session or
       // finishing a request re-evaluates the timer via resetIdleTimer.
       if (this.manager.getActiveSessions().length > 0) return;
+      for (const session of this.watchSessions.values()) {
+        if (!session.done) return;
+      }
       this.idleTimer = setTimeout(() => {
         void this.stop();
       }, this.idleTimeoutMs);
@@ -442,6 +493,261 @@ export class DaemonServer {
     };
   }
 
+  private sweepExpiredWatches(exceptId?: string): void {
+    const now = Date.now();
+    for (const [id, session] of this.watchSessions) {
+      if (id === exceptId || !session.done) {
+        continue;
+      }
+      const doneAt = session.doneAt ?? session.startedAt;
+      if (now - doneAt > WATCH_DONE_TTL_MS) {
+        this.watchSessions.delete(id);
+      }
+    }
+  }
+
+  private parseWatchTarget(raw: unknown): { pid?: number; port?: number; name?: string; runtime?: string; remote?: boolean; sessionId?: string } | undefined {
+    if (typeof raw !== "object" || raw === null) {
+      return undefined;
+    }
+    const candidate = raw as { pid?: unknown; port?: unknown; name?: unknown; runtime?: unknown; remote?: unknown; sessionId?: unknown };
+    const runtime = typeof candidate.runtime === "string" ? candidate.runtime : undefined;
+    const remote = typeof candidate.remote === "boolean" ? candidate.remote : undefined;
+    const sessionId = typeof candidate.sessionId === "string" ? candidate.sessionId : undefined;
+    if (typeof candidate.pid === "number" && Number.isInteger(candidate.pid)) {
+      return { pid: candidate.pid, ...(runtime === undefined ? {} : { runtime }), ...(remote === undefined ? {} : { remote }), ...(sessionId === undefined ? {} : { sessionId }) };
+    }
+    if (typeof candidate.port === "number" && Number.isInteger(candidate.port)) {
+      return { port: candidate.port, ...(runtime === undefined ? {} : { runtime }), ...(sessionId === undefined ? {} : { sessionId }) };
+    }
+    if (typeof candidate.name === "string" && candidate.name.trim() !== "") {
+      return { name: candidate.name, ...(runtime === undefined ? {} : { runtime }), ...(sessionId === undefined ? {} : { sessionId }) };
+    }
+    return undefined;
+  }
+
+  private async resolveWatchTarget(
+    params: Record<string, unknown>,
+    req: IpcRequest,
+    conn?: IpcConnection,
+  ): Promise<PerfTarget> {
+    const direct = this.parseWatchTarget(params["target"]);
+    if (direct !== undefined) {
+      const resolver = new TargetResolver();
+      const runtime = direct.runtime as PerfTarget["runtime"] | undefined;
+      const extras = { ...(runtime === undefined ? {} : { runtime }), ...(direct.sessionId === undefined ? {} : { sessionId: direct.sessionId }) };
+      try {
+        if (direct.pid !== undefined) {
+          if (direct.pid <= 0) {
+            throw new CommandError("invalid_input", "Watch target PID must be positive");
+          }
+          return await resolver.byPid(direct.pid, extras);
+        }
+        if (direct.port !== undefined) {
+          if (direct.port <= 0) {
+            throw new CommandError("invalid_input", "Watch target port must be positive");
+          }
+          return await resolver.byPort(direct.port, extras);
+        }
+        if (direct.name !== undefined) {
+          return await resolver.byName(direct.name, extras);
+        }
+      } catch (error) {
+        if (error instanceof CommandError) {
+          throw error;
+        }
+        throw new CommandError("invalid_input", error instanceof Error ? error.message : String(error));
+      }
+    }
+    if (req.sessionId !== undefined) {
+      try {
+        const { id: sid, client } = this.requireSession(req, conn);
+        const fn = (client as unknown as Record<string, unknown>)["resolvePerfTargetHint"];
+        if (typeof fn === "function") {
+          const hint = (await (fn as () => Promise<PerfTargetHint | null>).call(client)) ?? null;
+          if (hint !== null) {
+            return await new TargetResolver().resolveFromHint(hint, { sessionId: sid });
+          }
+        }
+      } catch (error) {
+        if (error instanceof CommandError) {
+          throw error;
+        }
+      }
+    }
+    throw new CommandError(
+      "invalid_input",
+      "perfWatchStart requires a target with pid, port or name, or a session with a perf hint",
+    );
+  }
+
+  private async startPerfWatch(
+    params: Record<string, unknown>,
+    req: IpcRequest,
+    conn?: IpcConnection,
+  ): Promise<{ watchId: string }> {
+    const target = await this.resolveWatchTarget(params, req, conn);
+    let signals: string[];
+    let alerts: string[];
+    try {
+      signals = normalizeWatchSignals(params["signals"]);
+      alerts = assertValidWatchAlerts(params["alerts"]);
+    } catch (error) {
+      throw new CommandError("invalid_input", error instanceof Error ? error.message : String(error));
+    }
+    const intervalMs = typeof params["intervalMs"] === "number" ? params["intervalMs"] : 1000;
+    const durationMs = typeof params["durationMs"] === "number" ? params["durationMs"] : 60_000;
+    const maxPoints = typeof params["maxPoints"] === "number" ? params["maxPoints"] : 10_000;
+    const rawConfig = params["config"];
+    const config =
+      typeof rawConfig === "object" && rawConfig !== null
+        ? (rawConfig as Record<string, unknown>)
+        : undefined;
+    if (!Number.isFinite(intervalMs) || intervalMs < 500) {
+      throw new CommandError("invalid_input", "Watch interval must be at least 500ms");
+    }
+    if (!Number.isFinite(durationMs) || durationMs <= 0 || durationMs > 10 * 60_000) {
+      throw new CommandError("invalid_input", "Watch duration must be 10 minutes or less");
+    }
+    if (!Number.isInteger(maxPoints) || maxPoints <= 0 || maxPoints > 10_000) {
+      throw new CommandError("invalid_input", "Watch maxPoints must be between 1 and 10000");
+    }
+    this.sweepExpiredWatches();
+    if (this.watchSessions.size >= MAX_WATCH_SESSIONS) {
+      for (const [id, existing] of this.watchSessions) {
+        if (existing.done) {
+          this.watchSessions.delete(id);
+          break;
+        }
+      }
+      if (this.watchSessions.size >= MAX_WATCH_SESSIONS) {
+        throw new CommandError("too_many_watches", "Too many concurrent watch sessions");
+      }
+    }
+    const watchId = crypto.randomUUID();
+    const abort = new AbortController();
+    const now = Date.now();
+    const session: PerfWatchSession = {
+      id: watchId,
+      target,
+      signals,
+      intervalMs,
+      durationMs,
+      maxPoints,
+      alerts,
+      points: [],
+      alertsFired: [],
+      degradations: [],
+      done: false,
+      cancelled: false,
+      reason: "running",
+      startedAt: now,
+      lastAccessAt: now,
+      abort,
+      task: Promise.resolve(),
+    };
+    this.watchSessions.set(watchId, session);
+    session.task = (async () => {
+      try {
+        const result = await runWatch(target, {
+          signals,
+          intervalMs,
+          durationMs,
+          maxPoints,
+          alerts,
+          ...(config === undefined ? {} : { config }),
+          signal: abort.signal,
+          onPoint: (point) => {
+            session.points.push(point);
+          },
+        });
+        session.alertsFired = result.alerts;
+        session.degradations = result.degradations;
+        session.cancelled = result.cancelled;
+        session.reason = result.reason ?? (result.cancelled ? "cancelled" : "completed");
+      } catch (error) {
+        session.degradations.push({
+          capability: "watch",
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        if (session.reason === "running") {
+          session.reason = "failed";
+        }
+      } finally {
+        session.done = true;
+        session.doneAt = Date.now();
+        session.lastAccessAt = session.doneAt;
+        if (session.cancelled && session.reason !== "cancelled") {
+          session.reason = "cancelled";
+        }
+        if (session.reason === "running") {
+          session.reason = session.cancelled ? "cancelled" : "completed";
+        }
+      }
+    })();
+    return { watchId };
+  }
+
+  private pollPerfWatch(params: Record<string, unknown>): {
+    points: Array<{ seq: number; point: TimelinePoint }>;
+    alerts: WatchAlert[];
+    degradations: Degradation[];
+    done: boolean;
+    cancelled: boolean;
+    reason: string;
+  } {
+    const watchId = String(params["watchId"] ?? "");
+    const afterSeq = Number(params["afterSeq"] ?? 0) || 0;
+    this.sweepExpiredWatches(watchId);
+    const session = this.watchSessions.get(watchId);
+    if (session === undefined) {
+      throw new CommandError("not_found", `Watch session '${watchId}' not found`);
+    }
+    session.lastAccessAt = Date.now();
+    const points: Array<{ seq: number; point: TimelinePoint }> = [];
+    for (let index = 0; index < session.points.length; index++) {
+      const seq = index + 1;
+      if (seq > afterSeq) {
+        const point = session.points[index];
+        if (point !== undefined) {
+          points.push({ seq, point });
+        }
+      }
+    }
+    return {
+      points,
+      alerts: [...session.alertsFired],
+      degradations: [...session.degradations],
+      done: session.done,
+      cancelled: session.cancelled,
+      reason: session.reason,
+    };
+  }
+
+  private stopPerfWatch(params: Record<string, unknown>): {
+    stopped: boolean;
+    done: boolean;
+    cancelled: boolean;
+  } {
+    const watchId = String(params["watchId"] ?? "");
+    this.sweepExpiredWatches(watchId);
+    const session = this.watchSessions.get(watchId);
+    if (session === undefined) {
+      throw new CommandError("not_found", `Watch session '${watchId}' not found`);
+    }
+    session.lastAccessAt = Date.now();
+    if (!session.done) {
+      session.cancelled = true;
+      session.reason = "cancelled";
+      try {
+        session.abort.abort();
+      } catch {
+        // Abort is best effort
+      }
+    }
+    return { stopped: true, done: session.done, cancelled: session.cancelled };
+  }
+
   private getEventCursor(sessionId: string, conn?: IpcConnection): number {
     if (!conn) return this.eventCursors.get(sessionId) ?? 0;
     return this.connectionEventCursors.get(conn)?.get(sessionId) ?? 0;
@@ -548,6 +854,11 @@ export class DaemonServer {
               backend.capabilities,
             ]),
           ),
+          watchSessions: {
+            count: this.watchSessions.size,
+            running: Array.from(this.watchSessions.values()).filter((entry) => !entry.done).length,
+            ids: Array.from(this.watchSessions.keys()),
+          },
         };
 
       case DaemonCommands.sessions:
@@ -857,6 +1168,18 @@ export class DaemonServer {
             ? params["maxBytes"]
             : 32 * 1024 * 1024;
         return serializeValue(await this.readPerfArtifact(remotePath, maxBytes));
+      }
+
+      case DaemonCommands.perfWatchStart: {
+        return serializeValue(await this.startPerfWatch(params, req, conn));
+      }
+
+      case DaemonCommands.perfWatchPoll: {
+        return serializeValue(this.pollPerfWatch(params));
+      }
+
+      case DaemonCommands.perfWatchStop: {
+        return serializeValue(this.stopPerfWatch(params));
       }
 
       case DaemonCommands.shutdown: {

@@ -1094,10 +1094,72 @@ export function registerPerfCommands(
     const onSigint = (): void => controller.abort();
     process.on("SIGINT", onSigint);
     try {
-      const target = await resolveTarget(options, context);
+      const daemonClient = context.isDaemonMode() ? context.getDaemonClient() : null;
+      const useDaemon = daemonClient !== null;
+      let target: PerfTarget;
+      let executor: import("../perf/watch.js").PerfWatchExecutor | undefined;
+      if (useDaemon && daemonClient !== null) {
+        if (options.session === undefined && (options.pid !== undefined || options.port !== undefined || options.name !== undefined)) {
+          const runtime = runtimeOf(options.runtime) ?? "unknown";
+          if (options.pid !== undefined) {
+            const pid = toInt(options.pid, -1);
+            if (!Number.isInteger(pid) || pid <= 0) {
+              throw new PerfError(
+                PerfErrorCode.InvalidTarget,
+                `Invalid PID: '${options.pid ?? ""}'`,
+                ["Provide a positive integer PID valid on the daemon host."],
+              );
+            }
+            target = { pid, runtime, source: "pid" };
+          } else if (options.port !== undefined) {
+            const port = toInt(options.port, -1);
+            if (!Number.isInteger(port) || port <= 0) {
+              throw new PerfError(
+                PerfErrorCode.InvalidTarget,
+                `Invalid port: '${options.port ?? ""}'`,
+                ["Provide a positive integer port listened on the daemon host."],
+              );
+            }
+            target = { runtime, source: "port", port } as unknown as PerfTarget;
+          } else {
+            const name = (options.name ?? "").trim();
+            if (name === "") {
+              throw new PerfError(PerfErrorCode.InvalidTarget, "Process name cannot be empty", ["Provide a non-empty process name."]);
+            }
+            target = { runtime, source: "name", name } as unknown as PerfTarget;
+          }
+        } else if (options.session !== undefined || hasTargetFlag(options)) {
+          if (options.endpoint !== undefined || options.jmx !== undefined || options.remote !== undefined) {
+            throw new PerfError(
+              PerfErrorCode.InvalidTarget,
+              "Continuous watch for endpoint targets must use direct endpoints, not the daemon watch",
+              [
+                "Use Go pprof or Node CDP endpoints directly without --daemon.",
+                "Use --pid, --port or --name for daemon-side sampling.",
+              ],
+            );
+          }
+          target = await resolveTarget(options, context);
+        } else {
+          target = await resolveTarget(options, context);
+        }
+        executor = new DaemonCommandRunner(daemonClient);
+      } else {
+        target = await resolveTarget(options, context);
+        if (target.remote === true || target.pid === 0) {
+          throw new PerfError(
+            PerfErrorCode.InvalidTarget,
+            "Continuous watch for a remote target must run on the daemon host",
+            [
+              "Run `dap perf watch` with the daemon enabled on the target host.",
+              "Go pprof and Node CDP endpoints support remote targets directly.",
+            ],
+          );
+        }
+      }
       const config = await ensurePerfConfig();
       const jsonLines = options.jsonLines === true;
-      const result = await runWatch(target, {
+      const watchOptions = {
         signals: (options.signals ?? "cpu,rss,threads")
           .split(",")
           .map((entry) => entry.trim())
@@ -1107,7 +1169,8 @@ export function registerPerfCommands(
         alerts: options.alert ?? [],
         config,
         signal: controller.signal,
-        onPoint: (point) => {
+        ...(executor === undefined ? {} : { executor }),
+        onPoint: (point: import("../perf/diagnostics/diagnose.js").TimelinePoint) => {
           if (jsonLines) {
             process.stdout.write(`${JSON.stringify(point)}\n`);
           } else {
@@ -1116,7 +1179,25 @@ export function registerPerfCommands(
             );
           }
         },
-      });
+      };
+      let result;
+      try {
+        result = await runWatch(target, watchOptions);
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        const message = error instanceof Error ? error.message : String(error);
+        const needsFallback =
+          useDaemon &&
+          (code === "unknown_command" ||
+            code === "tool_not_found" ||
+            /unknown command/i.test(message));
+        if (!needsFallback) {
+          throw error;
+        }
+        process.stderr.write("warning: daemon does not support perf watch, falling back to local sampling\n");
+        const { executor: _dropped, ...localOptions } = watchOptions;
+        result = await runWatch(target, localOptions);
+      }
       if (options.record === true) {
         await storeFor().save({
           report: result,
@@ -1133,6 +1214,8 @@ export function registerPerfCommands(
               alerts: result.alerts,
               degradations: result.degradations,
               cancelled: result.cancelled,
+              reason: result.reason ?? (result.cancelled ? "cancelled" : "completed"),
+              execution: result.execution ?? (useDaemon ? "daemon" : "local"),
             },
             null,
             2,
@@ -1319,7 +1402,6 @@ export function registerPerfCommands(
       .description("Show metric trends across stored runs, grouped by runtime")
       .option("--metric <metric>", "cpu, rss, heap, gcPause, gcCount or threads", "rss")
       .option("--metrics <list>", "Comma list overriding --metric, e.g. rss,heap,gcPause")
-      .option("--runtime <runtime>", "Filter to one runtime group")
       .option("--last <n>", "Number of runs to include", "20"),
   ).action(async (options: PerfTargetOptions & { metric?: string; metrics?: string; runtime?: string; last?: string }) => {
     const outputMode = outputModeOf(options, context);

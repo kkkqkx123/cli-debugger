@@ -11,15 +11,73 @@ import type {
   CommandRunOptions,
   ExternalCommandRunner,
 } from "./runner.js";
-import type { CommandResult } from "./types.js";
+import type { CommandResult, Degradation, PerfTarget } from "./types.js";
+import type { TimelinePoint } from "./diagnostics/diagnose.js";
+import type {
+  PerfWatchExecutor,
+  PerfWatchOptions,
+  PerfWatchResult,
+  WatchAlert,
+} from "./watch.js";
 
 /** Minimal IPC client contract used by the runner */
 export interface PerfIpcClient {
   request(command: string, params?: Record<string, unknown>): Promise<unknown>;
 }
 
+/** One sequenced timeline point returned by the daemon watch poll */
+export interface DaemonWatchEntry {
+  seq: number;
+  point: TimelinePoint;
+}
+
+/** Poll payload returned by the daemon watch commands */
+export interface DaemonWatchPollResult {
+  points: DaemonWatchEntry[];
+  alerts: WatchAlert[];
+  degradations: Degradation[];
+  done: boolean;
+  cancelled: boolean;
+  reason: string;
+}
+
+/** Merge polled entries: drop duplicates, sort by sequence */
+export function deduplicateWatchEntries(
+  entries: DaemonWatchEntry[],
+  seen: Set<number>,
+): DaemonWatchEntry[] {
+  const emitted = new Set<number>();
+  const fresh: DaemonWatchEntry[] = [];
+  for (const entry of entries) {
+    if (seen.has(entry.seq) || emitted.has(entry.seq)) {
+      continue;
+    }
+    emitted.add(entry.seq);
+    fresh.push(entry);
+  }
+  fresh.sort((a, b) => a.seq - b.seq);
+  return fresh;
+}
+
+function watchDelay(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    if (signal !== undefined) {
+      if (signal.aborted) {
+        clearTimeout(timer);
+        resolve();
+        return;
+      }
+      signal.addEventListener("abort", () => {
+        clearTimeout(timer);
+        resolve();
+      }, { once: true });
+    }
+  });
+}
+
 /** Command runner that proxies execution to the daemon */
-export class DaemonCommandRunner implements ExternalCommandRunner {
+export class DaemonCommandRunner implements ExternalCommandRunner, PerfWatchExecutor {
   private readonly client: PerfIpcClient;
   private readonly command: string;
 
@@ -68,6 +126,100 @@ export class DaemonCommandRunner implements ExternalCommandRunner {
         }
         return result;
       },
+    };
+  }
+
+  /** Continuous sampling on the daemon host with streaming point callback */
+  async watch(
+    target: PerfTarget,
+    options: PerfWatchOptions = {},
+  ): Promise<PerfWatchResult> {
+    const signals = options.signals ?? ["cpu", "rss", "threads"];
+    const intervalMs = options.intervalMs ?? 1000;
+    const durationMs = options.durationMs ?? 60_000;
+    const maxPoints = options.maxPoints ?? 10_000;
+    const alerts = options.alerts ?? [];
+    const started = (await this.client.request("perfWatchStart", {
+      target,
+      signals,
+      intervalMs,
+      durationMs,
+      maxPoints,
+      alerts,
+      ...(options.config === undefined ? {} : { config: options.config }),
+    })) as { watchId?: string };
+    const watchId = started.watchId;
+    if (typeof watchId !== "string" || watchId === "") {
+      throw new Error("Daemon watch start did not return a watch id");
+    }
+    const seen = new Set<number>();
+    const points: TimelinePoint[] = [];
+    const alertByKey = new Map<string, WatchAlert>();
+    let degradations: Degradation[] = [];
+    let cancelled!: boolean;
+    let reason!: string;
+    let lastSeq = 0;
+    const pollInterval = Math.max(intervalMs, 500);
+    try {
+      for (;;) {
+        if (options.signal?.aborted === true) {
+          try {
+            await this.client.request("perfWatchStop", { watchId });
+          } catch {
+            // Best effort: server timeout still ends the sampling
+          }
+          cancelled = true;
+          reason = "cancelled";
+          break;
+        }
+        const polled = (await this.client.request("perfWatchPoll", {
+          watchId,
+          afterSeq: lastSeq,
+        })) as Partial<DaemonWatchPollResult>;
+        const entries = Array.isArray(polled.points) ? polled.points : [];
+        for (const entry of deduplicateWatchEntries(entries, seen)) {
+          seen.add(entry.seq);
+          if (entry.seq > lastSeq) {
+            lastSeq = entry.seq;
+          }
+          points.push(entry.point);
+          options.onPoint?.(entry.point);
+        }
+        for (const alert of Array.isArray(polled.alerts) ? polled.alerts : []) {
+          const key = `${alert.expression}|${String(alert.at)}|${String(alert.value)}`;
+          if (!alertByKey.has(key)) {
+            alertByKey.set(key, alert);
+          }
+        }
+        if (Array.isArray(polled.degradations)) {
+          degradations = polled.degradations;
+        }
+        if (polled.done === true) {
+          cancelled = polled.cancelled === true;
+          reason =
+            typeof polled.reason === "string" && polled.reason !== ""
+              ? polled.reason
+              : cancelled
+                ? "cancelled"
+                : "completed";
+          break;
+        }
+        await watchDelay(pollInterval, options.signal);
+      }
+    } finally {
+      try {
+        await this.client.request("perfWatchStop", { watchId });
+      } catch {
+        // Stop is idempotent; ignore cleanup failures
+      }
+    }
+    return {
+      points,
+      alerts: [...alertByKey.values()],
+      degradations,
+      cancelled,
+      reason,
+      execution: "daemon",
     };
   }
 
