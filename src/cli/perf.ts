@@ -460,7 +460,26 @@ export function registerPerfCommands(
   program: Command,
   context: PerfCommandContext,
 ): void {
-  const perf = program.command("perf").description("Performance analysis (jmap/jstack/perf/pprof/...)");
+  const perf = program.command("perf").description("Performance analysis (prefer `run` with a capability; see `list`)");
+
+  perf.addHelpText(
+    "after",
+    [
+      "",
+      "Getting started:",
+      "  doctor                 Check tools, permissions, endpoints and config without sampling",
+      "  probe                  Discover processes or resolve a target (for history use `runs list`)",
+      "  list                   List sampling capabilities (for history use `runs list`)",
+      "  run <capability>       Run one capability, e.g. `dap perf run cpu.profile --pid 3421`",
+      "  diagnose               One-shot triage with verdict and next actions",
+      "  watch                  Continuous sampling with alerts",
+      "",
+      "History and delivery:",
+      "  runs / compare / trend  Stored runs, diffs and metric trends",
+      "  report / bundle / gate  HTML reports, incident bundles and CI regression gates",
+      "  artifacts              Local profiling artifacts (list / clean)",
+    ].join("\n"),
+  );
 
   const targetFlags = (command: Command): Command =>
     command
@@ -499,18 +518,20 @@ export function registerPerfCommands(
   perf
     .command("list")
     .alias("capabilities")
-    .description("List canonical perf capabilities (use with `dap perf run`)")
+    .description("List sampling capabilities for `run` (for history use `runs list`)")
     .option("--group <group>", "Filter by group: cpu, memory, thread, gc, trace, io, system, vm, diagnostics, language, tool")
+    .option("--preferred", "Only show generic entries recommended first")
     .option("--runtime <runtime>", "Filter by runtime")
     .option("--json", "Output in JSON format")
     .option("--format <format>", "Output format: text, json, md or markdown")
     .option("--output-file <path>", "Write the listing to a file")
-    .action(async (options: PerfTargetOptions) => {
+    .action(async (options: PerfTargetOptions & { preferred?: boolean }) => {
       try {
         const runtime = runtimeOf(options.runtime);
         const capabilities = filterPerfCapabilities({
           ...(options.group === undefined ? {} : { group: options.group }),
           ...(runtime === undefined ? {} : { runtime }),
+          ...(options.preferred === true ? { preferredOnly: true } : {}),
         });
         const json = options.json === true || currentFormat === "json";
         const content = json
@@ -525,19 +546,21 @@ export function registerPerfCommands(
 
   perf
     .command("agent")
-    .description("Emit the machine-readable capability manifest for AI agents")
+    .description("Emit the machine-readable capability manifest for AI agents (sampling capabilities, not run history)")
     .argument("[capability]", "Restrict the manifest to one capability")
     .option("--group <group>", "Filter by capability group")
+    .option("--preferred", "Only include generic entries recommended first")
     .option("--runtime <runtime>", "Filter by runtime")
     .option("--json", "Output the manifest as JSON")
     .option("--format <format>", "Output format: json, md or markdown")
     .option("--output-file <path>", "Write the manifest to a file")
-    .action(async (capability: string | undefined, options: PerfTargetOptions) => {
+    .action(async (capability: string | undefined, options: PerfTargetOptions & { preferred?: boolean }) => {
       const outputMode = outputModeOf(options, context);
       try {
         let capabilities = filterPerfCapabilities({
           ...(options.group === undefined ? {} : { group: options.group }),
           ...(options.runtime === undefined ? {} : { runtime: runtimeOf(options.runtime) }),
+          ...(options.preferred === true ? { preferredOnly: true } : {}),
         });
         if (capability !== undefined) {
           const entry = getPerfCapability(capability);
@@ -565,7 +588,7 @@ export function registerPerfCommands(
   targetFlags(
     perf
       .command("doctor")
-      .description("Check tools, permissions, config and endpoints without sampling"),
+      .description("Check tools, permissions, config and endpoints without sampling (preflight before `run`/`diagnose`)"),
   ).action(async (options: PerfTargetOptions) => {
     const outputMode = outputModeOf(options, context);
     try {
@@ -1204,7 +1227,7 @@ export function registerPerfCommands(
 
   perf
     .command("compare")
-    .description("Compare metrics between two runs or report files")
+    .description("Compare metrics between two stored runs or report files (for live heap growth use `run mem.diff`)")
     .argument("<baseline>", "Baseline run id, latest~N or report file")
     .argument("<current>", "Current run id, latest or report file")
     .option("--metrics <list>", "Comma list: cpu,rss,heap,gcPause,threads", "cpu,rss,heap,gcPause,threads")
@@ -1301,7 +1324,7 @@ export function registerPerfCommands(
 
   perf
     .command("report")
-    .description("Render a stored run or report file as HTML, Markdown or JSON")
+    .description("Render a stored run or report file as HTML, Markdown or JSON (delivery; sampling stays in `run`)")
     .argument("<ref>", "Run id, latest, latest~N or report file")
     .option("--html", "Render a single-file HTML report")
     .option("--md", "Render Markdown")
@@ -1458,7 +1481,7 @@ export function registerPerfCommands(
   targetFlags(
     perf
       .command("probe")
-      .description("Discover processes or resolve a target")
+      .description("Discover processes or resolve a target (process discovery; for capabilities use `list`)")
       .option("--jvm", "Only list JVM processes")
       .option("--go", "Only list Go / native candidate processes")
       .option("--python", "Only list Python processes")

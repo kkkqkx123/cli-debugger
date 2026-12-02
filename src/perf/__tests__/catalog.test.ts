@@ -34,6 +34,15 @@ describe("perf capability catalog", () => {
     expect(suggestPerfCapabilities("memmory")).toContain("mem.heap");
   });
 
+  it("marks generic entries as preferred and overlaps with replacements", () => {
+    const preferred = filterPerfCapabilities({ preferredOnly: true });
+    expect(preferred.length).toBeGreaterThan(5);
+    expect(preferred.every((entry) => entry.preferred === true)).toBe(true);
+    expect(preferred.some((entry) => entry.name === "cpu.profile")).toBe(true);
+    expect(preferred.some((entry) => entry.name === "diagnose")).toBe(true);
+    expect(getPerfCapability("go.trace")?.supersededBy).toBe("trace.run");
+  });
+
   it("keeps legacy mappings and examples for migrated capabilities", () => {
     const withLegacy = PERF_CAPABILITIES.filter((entry) => entry.legacy !== undefined);
     expect(withLegacy.length).toBeGreaterThan(50);

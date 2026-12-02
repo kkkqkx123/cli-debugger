@@ -371,8 +371,12 @@ export function renderCapabilityListMarkdown(
     }
     lines.push(`## ${group}`, "");
     const rows = entries.map((entry) => [
-      `\`${entry.name}\``,
-      entry.description,
+      entry.preferred === true ? `\`${entry.name}\` ★` : `\`${entry.name}\``,
+      entry.supersededBy === undefined
+        ? entry.preferred === true
+          ? `${entry.description} (recommended first)`
+          : entry.description
+        : `${entry.description} (prefer \`${entry.supersededBy}\`)`,
       entry.runtimes === "all" ? "all" : entry.runtimes.join(", "),
       entry.destructive === true ? "yes" : "no",
       entry.implemented ? "yes" : `legacy: ${entry.legacy ?? "-"}`,
@@ -451,9 +455,13 @@ export function renderAgentManifestMarkdown(manifest: PerfAgentManifest): string
       lines.push(`### \`${entry.name}\``, "");
       lines.push(entry.description);
       lines.push("");
-      lines.push(
-        `- Runtimes: ${entry.runtimes === "all" ? "all" : entry.runtimes.join(", ")}`,
-      );
+      lines.push(`- Runtimes: ${entry.runtimes === "all" ? "all" : entry.runtimes.join(", ")}`);
+      if (entry.preferred === true) {
+        lines.push("- Recommended: yes (generic entry, try this first)");
+      }
+      if (entry.supersededBy !== undefined) {
+        lines.push(`- Prefer instead: \`${entry.supersededBy}\``);
+      }
       lines.push(`- Destructive: ${entry.destructive === true ? "yes" : "no"}`);
       lines.push(`- Output: ${entry.outputKind}`);
       if (entry.legacy !== undefined) {

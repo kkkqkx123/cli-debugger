@@ -51,6 +51,10 @@ export interface PerfCapability {
   example: string;
   /** Whether `dap perf run` can dispatch this capability today */
   implemented: boolean;
+  /** Generic entry recommended first; language entries stay for exclusive tools */
+  preferred?: boolean;
+  /** Canonical capability to use instead when this entry overlaps it */
+  supersededBy?: string;
 }
 
 const DURATION: PerfCapabilityOption = {
@@ -70,6 +74,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   // ─── CPU ────────────────────────────────────────────────────────────────
   {
     name: "cpu.profile",
+    preferred: true,
     group: "cpu",
     description: "Cross-runtime on-CPU sampling profile",
     runtimes: "all",
@@ -166,6 +171,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   },
   {
     name: "mem.diff",
+    preferred: true,
     group: "memory",
     description: "Heap growth / leak analysis between two samples",
     runtimes: "all",
@@ -180,6 +186,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   },
   {
     name: "mem.profile",
+    preferred: true,
     group: "memory",
     description: "Cross-runtime memory profile",
     runtimes: "all",
@@ -207,6 +214,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   },
   {
     name: "thread.hang",
+    preferred: true,
     group: "thread",
     description: "Hang triage: deadlock, blocked or spinning",
     runtimes: "all",
@@ -221,6 +229,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   },
   {
     name: "thread.lock",
+    preferred: true,
     group: "thread",
     description: "Lock contention and race analysis",
     runtimes: "all",
@@ -238,6 +247,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   // ─── GC ─────────────────────────────────────────────────────────────────
   {
     name: "gc.sample",
+    preferred: true,
     group: "gc",
     description: "GC / runtime statistics",
     runtimes: "all",
@@ -269,6 +279,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   // ─── Trace / IO / system ────────────────────────────────────────────────
   {
     name: "trace.run",
+    preferred: true,
     group: "trace",
     description: "Execution trace analysis (Go runtime/trace, JFR)",
     runtimes: "all",
@@ -283,6 +294,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   },
   {
     name: "io.profile",
+    preferred: true,
     group: "io",
     description: "IO profile from /proc/<pid>/io plus syscall breakdown",
     runtimes: "all",
@@ -305,6 +317,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   },
   {
     name: "system.snapshot",
+    preferred: true,
     group: "system",
     description: "Process, system and cgroup snapshot",
     runtimes: "all",
@@ -350,6 +363,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   // ─── Diagnostics ────────────────────────────────────────────────────────
   {
     name: "doctor",
+    preferred: true,
     group: "diagnostics",
     description: "Zero-sampling preflight for tools, permissions, endpoints and config",
     runtimes: "all",
@@ -360,6 +374,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   },
   {
     name: "checkup",
+    preferred: true,
     group: "diagnostics",
     description: "Full performance checkup with findings",
     runtimes: "all",
@@ -385,6 +400,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   },
   {
     name: "diagnose",
+    preferred: true,
     group: "diagnostics",
     description: "One-shot triage across cpu, memory, gc, hang, io and startup",
     runtimes: "all",
@@ -431,8 +447,9 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   },
   {
     name: "go.trace",
+    supersededBy: "trace.run",
     group: "language",
-    description: "Go execution trace (runtime/trace)",
+    description: "Go execution trace (runtime/trace, prefer trace.run for triage)",
     runtimes: ["go"],
     legacy: "go-trace",
     outputKind: "TraceAnalysisResult",
@@ -540,7 +557,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   {
     name: "node.gc",
     group: "language",
-    description: "Parse a Node --trace-gc log",
+    description: "Parse a Node --trace-gc log (prefer gc.sample --log for unified analysis)",
     runtimes: ["js"],
     legacy: "node-gc",
     outputKind: "GcStats",
@@ -842,7 +859,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   {
     name: "flame.render",
     group: "tool",
-    description: "Render folded stacks to an SVG flame graph",
+    description: "Render folded stacks to an SVG flame graph (delivery step, not sampling)",
     runtimes: "all",
     legacy: "flame",
     outputKind: "PerfArtifact",
@@ -856,7 +873,7 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
   {
     name: "speedscope.convert",
     group: "tool",
-    description: "Convert folded stacks to speedscope JSON",
+    description: "Convert folded stacks to speedscope JSON (delivery step, not sampling)",
     runtimes: "all",
     legacy: "speedscope",
     outputKind: "PerfArtifact",
@@ -908,12 +925,16 @@ export function getPerfCapability(name: string): PerfCapability | undefined {
   return PERF_CAPABILITIES.find((entry) => entry.name === normalized);
 }
 
-/** Filter the catalog by group and runtime */
+/** Filter the catalog by group, runtime and recommendation */
 export function filterPerfCapabilities(filter: {
   group?: string;
   runtime?: PerfRuntime;
+  preferredOnly?: boolean;
 } = {}): PerfCapability[] {
   return PERF_CAPABILITIES.filter((entry) => {
+    if (filter.preferredOnly === true && entry.preferred !== true) {
+      return false;
+    }
     if (filter.group !== undefined && entry.group !== filter.group) {
       return false;
     }
