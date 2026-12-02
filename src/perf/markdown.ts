@@ -19,6 +19,9 @@ import type { Degradation, Finding } from "./types.js";
 
 const TOP_N = 10;
 
+/** Hint pointing to the interactive watch timeline (TTY only, pipes fall back to text) */
+export const WATCH_TUI_HINT = "Tip: re-run with `dap perf watch --tui` for a live multi-signal timeline (TTY only; pipes fall back to text).";
+
 /** Options for Markdown result rendering */
 export interface MarkdownRenderOptions {
   /** Maximum rows per top-N table (defaults to 10) */
@@ -348,6 +351,10 @@ export function renderResultMarkdown(
     }
   }
 
+  if (isRecord(value) && (Array.isArray(value["points"]) || Array.isArray(value["timeline"]))) {
+    lines.push(WATCH_TUI_HINT, "");
+  }
+
   const redacted = redactValue(value);
   lines.push("## Appendix", "", "```json", JSON.stringify(redacted, null, 2), "```", "");
   return `${lines.join("\n")}\n`;
@@ -536,6 +543,8 @@ export function renderTrendMarkdown(
       (row) =>
         `| ${row.runId} | ${row.createdAt} | ${row.runtime ?? "-"} | ${row.display} |`,
     ),
+    "",
+    WATCH_TUI_HINT,
     "",
   ];
   return `${lines.join("\n")}\n`;

@@ -87,6 +87,143 @@ export function normalizeWatchSignals(signals: unknown): string[] {
   return list;
 }
 
+/** Requested presentation for continuous watch output */
+export type WatchPresentation = "tui" | "text" | "json-lines";
+
+/** Inputs for deciding between interactive and fallback watch output */
+export interface WatchPresentationRequest {
+  tuiRequested: boolean;
+  jsonLines: boolean;
+  stdoutIsTTY: boolean;
+  ci?: boolean;
+}
+
+/** Decide whether the interactive timeline may be used; pipes, CI and json-lines force fallback */
+export function decideWatchPresentation(request: WatchPresentationRequest): WatchPresentation {
+  if (request.tuiRequested === true && request.jsonLines !== true && request.stdoutIsTTY === true && request.ci !== true) {
+    return "tui";
+  }
+  return request.jsonLines === true ? "json-lines" : "text";
+}
+
+/** True when the interactive timeline should be shown instead of line output */
+export function shouldUseTui(request: WatchPresentationRequest): boolean {
+  return decideWatchPresentation(request) === "tui";
+}
+
+/** Single-line stderr hint emitted when --tui falls back to line output */
+export function watchTuiFallbackHint(presentation: WatchPresentation): string {
+  return `watch --tui unavailable in non-interactive output; falling back to ${presentation} output`;
+}
+
+/** Read a single numeric signal from a point by signal name; undefined when missing */
+export function watchPointValue(point: TimelinePoint, signal: string): number | undefined {
+  const key = SIGNAL_ALIASES[signal.trim().toLowerCase()];
+  if (key === undefined) {
+    return undefined;
+  }
+  const value = point[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** Per-signal aggregate for sparkline and status rendering (read-only over cached points) */
+export interface WatchSignalSummary {
+  signal: string;
+  field: keyof TimelinePoint;
+  available: boolean;
+  count: number;
+  min: number | undefined;
+  max: number | undefined;
+  last: number | undefined;
+}
+
+/** Keep only the requested signals (plus t); never mutates the input points */
+export function filterWatchPoints(points: TimelinePoint[], signals: unknown): TimelinePoint[] {
+  const wanted = new Set(normalizeWatchSignals(signals).map((entry) => SIGNAL_ALIASES[entry] as keyof TimelinePoint));
+  return points.map((point) => {
+    const kept: TimelinePoint = { t: point.t };
+    for (const field of wanted) {
+      const value = point[field];
+      if (typeof value === "number") {
+        (kept as unknown as Record<string, unknown>)[field as string] = value;
+      }
+    }
+    if (typeof point.note === "string") {
+      kept.note = point.note;
+    }
+    return kept;
+  });
+}
+
+/** Aggregate min/max/last per requested signal without touching sampling semantics */
+export function summarizeWatchPoints(points: TimelinePoint[], signals: unknown): WatchSignalSummary[] {
+  const normalized = normalizeWatchSignals(signals);
+  return normalized.map((signal) => {
+    const field = SIGNAL_ALIASES[signal] as keyof TimelinePoint;
+    let min: number | undefined;
+    let max: number | undefined;
+    let last: number | undefined;
+    let count = 0;
+    for (const point of points) {
+      const value = point[field];
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        continue;
+      }
+      count += 1;
+      last = value;
+      min = min === undefined ? value : Math.min(min, value);
+      max = max === undefined ? value : Math.max(max, value);
+    }
+    return { signal, field, available: count > 0, count, min, max, last };
+  });
+}
+
+const SPARK_LEVELS = ["\u2581", "\u2582", "\u2583", "\u2584", "\u2585", "\u2586", "\u2587", "\u2588"];
+
+/** Render a compact sparkline with block characters; empty input yields an unavailable marker */
+export function renderWatchSparkline(values: number[], width = 30): string {
+  const finite = values.filter((value) => Number.isFinite(value));
+  if (finite.length === 0) {
+    return "(unavailable)";
+  }
+  const capped = width > 0 && finite.length > width ? finite.slice(finite.length - width) : finite;
+  const min = Math.min(...capped);
+  const max = Math.max(...capped);
+  if (max === min) {
+    return (SPARK_LEVELS[3] ?? "_").repeat(capped.length);
+  }
+  return capped.map((value) => {
+    const ratio = (value - min) / (max - min);
+    const index = Math.min(SPARK_LEVELS.length - 1, Math.max(0, Math.floor(ratio * SPARK_LEVELS.length)));
+    return SPARK_LEVELS[index] ?? "_";
+  }).join("");
+}
+
+/** One-line status for the fixed TUI header: target, elapsed/budget, points and alerts */
+export function formatWatchStatusLine(input: { targetLabel: string; elapsedMs: number; budgetMs: number; points: number; alerts: number }): string {
+  const elapsed = Math.max(0, Math.round(input.elapsedMs / 1000));
+  const budget = Math.max(0, Math.round(input.budgetMs / 1000));
+  return `${input.targetLabel} ${elapsed}s/${budget}s points=${input.points} alerts=${input.alerts}`;
+}
+
+/** Evaluate alert expressions against a single point for live TUI event display */
+export function checkWatchPointAlerts(point: TimelinePoint, alertExpressions: string[]): WatchAlert[] {
+  const fired: WatchAlert[] = [];
+  for (const expression of alertExpressions) {
+    let rule: AlertRule;
+    try {
+      rule = parseAlert(expression);
+    } catch {
+      continue;
+    }
+    const value = metricValue(point, rule.metric);
+    if (value !== undefined && violated(rule, value)) {
+      fired.push({ expression, at: point.t, value });
+    }
+  }
+  return fired;
+}
+
 /** Validate alert expressions; throws on the first invalid entry */
 export function assertValidWatchAlerts(alerts: unknown): string[] {
   const list = Array.isArray(alerts) ? alerts.map((entry) => String(entry)) : [];

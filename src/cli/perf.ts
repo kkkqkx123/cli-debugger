@@ -31,6 +31,15 @@ import { wrapPerfResult } from "../perf/schema.js";
 import { runDoctor } from "../perf/diagnostics/doctor.js";
 import { runDiagnose } from "../perf/diagnostics/diagnose.js";
 import { RunStore, readReportRef, readUnifiedMetrics } from "../perf/store/index.js";
+import {
+  checkWatchPointAlerts,
+  decideWatchPresentation,
+  formatWatchStatusLine,
+  normalizeWatchSignals,
+  renderWatchSparkline,
+  watchPointValue,
+  watchTuiFallbackHint,
+} from "../perf/watch.js";
 import { runWatch } from "../perf/watch.js";
 import { renderHtmlReport } from "../perf/html.js";
 import { createBundle } from "../perf/bundle.js";
@@ -133,6 +142,60 @@ function exitCodeFor(error: unknown): number {
     }
   }
   return 1;
+}
+
+/** Short label for the fixed TUI status line (target identity only) */
+export function formatWatchTargetLabel(target: PerfTarget): string {
+  if (typeof target.name === "string" && target.name !== "") {
+    return `pid=${target.pid} ${target.name}`;
+  }
+  return `pid=${target.pid}`;
+}
+
+/** One input row for the TUI trend area */
+export interface WatchTuiSignalRow {
+  signal: string;
+  sparkline: string;
+  last: string;
+  available: boolean;
+}
+
+/** Build TUI lines from cached points: status, one trend row per signal, recent events */
+export function buildWatchTuiLines(input: {
+  targetLabel: string;
+  elapsedMs: number;
+  budgetMs: number;
+  points: number;
+  alerts: number;
+  signals: string[];
+  valuesBySignal: Record<string, number[]>;
+  lastBySignal: Record<string, number | undefined>;
+  events: string[];
+}): string[] {
+  const lines: string[] = [];
+  lines.push(formatWatchStatusLine({
+    targetLabel: input.targetLabel,
+    elapsedMs: input.elapsedMs,
+    budgetMs: input.budgetMs,
+    points: input.points,
+    alerts: input.alerts,
+  }));
+  for (const signal of input.signals) {
+    const values = input.valuesBySignal[signal] ?? [];
+    const sparkline = renderWatchSparkline(values, 30);
+    const last = input.lastBySignal[signal];
+    const suffix = last === undefined ? "unavailable" : `last=${last}`;
+    lines.push(`${signal.padEnd(10, " ")} ${sparkline} ${suffix}`);
+  }
+  const recent = input.events.slice(-5);
+  if (recent.length === 0) {
+    lines.push("no alerts or sampling failures yet (q quit, 1-8 toggle signal)");
+  } else {
+    for (const event of recent) {
+      lines.push(event.slice(0, 200));
+    }
+  }
+  return lines;
 }
 
 function toInt(value: string | undefined, fallback: number): number {
@@ -1076,6 +1139,7 @@ export function registerPerfCommands(
       .option("--interval <ms>", "Sample interval", "1000")
       .option("--alert <expression...>", "Alert expression such as rss>2GB")
       .option("--json-lines", "Emit one JSON object per sample")
+      .option("--tui", "Show an interactive multi-signal timeline (TTY only, auto-fallback otherwise)")
       .option("--record", "Store the watch result")
       .option("--tag <tag>", "Tag for a stored run")
       .option("--fail-on-alert", "Exit with code 6 when an alert fires"),
@@ -1083,6 +1147,7 @@ export function registerPerfCommands(
     options: PerfTargetOptions & {
       signals?: string;
       jsonLines?: boolean;
+      tui?: boolean;
       record?: boolean;
       tag?: string;
       alert?: string[];
@@ -1159,14 +1224,207 @@ export function registerPerfCommands(
       }
       const config = await ensurePerfConfig();
       const jsonLines = options.jsonLines === true;
+      const tuiRequested = options.tui === true;
+      const stdoutIsTTY = process.stdout.isTTY === true;
+      const isCI = process.env["CI"] !== undefined && process.env["CI"] !== "";
+      const presentation = decideWatchPresentation({ tuiRequested, jsonLines, stdoutIsTTY, ci: isCI });
+      const useTui = presentation === "tui";
+      if (tuiRequested && !useTui) {
+        process.stderr.write(`${watchTuiFallbackHint(presentation)}\n`);
+      }
+      const rawSignals = (options.signals ?? "cpu,rss,threads")
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== "");
+      const intervalMs = parseDurationMs(options.interval, 1000);
+      const durationMs = parseDurationMs(options.duration, 60_000);
+      const alertExpressions = options.alert ?? [];
+      if (useTui) {
+        const initialSignals = normalizeWatchSignals(rawSignals.length === 0 ? ["cpu", "rss", "threads"] : rawSignals);
+        const points: import("../perf/diagnostics/diagnose.js").TimelinePoint[] = [];
+        const valuesBySignal: Record<string, number[]> = {};
+        const lastBySignal: Record<string, number | undefined> = {};
+        for (const signal of initialSignals) {
+          valuesBySignal[signal] = [];
+          lastBySignal[signal] = undefined;
+        }
+        const events: string[] = [];
+        const visible = new Set<string>(initialSignals);
+        const startedAt = Date.now();
+        const targetLabel = formatWatchTargetLabel(target);
+        let lineCount = 0;
+        let alertTotal = 0;
+        const renderTui = (): void => {
+          const visibleSignals = initialSignals.filter((signal) => visible.has(signal));
+          const lines = buildWatchTuiLines({
+            targetLabel,
+            elapsedMs: Date.now() - startedAt,
+            budgetMs: durationMs,
+            points: points.length,
+            alerts: alertTotal,
+            signals: visibleSignals,
+            valuesBySignal,
+            lastBySignal,
+            events,
+          });
+          if (lineCount > 0) {
+            process.stdout.write(`\x1B[${lineCount}A`);
+          }
+          for (const line of lines) {
+            process.stdout.write(`\r\x1B[K${line}\n`);
+          }
+          lineCount = lines.length;
+        };
+        const stdinIsTTY = process.stdin.isTTY === true;
+        let rawMode = false;
+        let keyHandler: ((chunk: Buffer) => void) | undefined;
+        const restoreTerminal = (): void => {
+          if (keyHandler !== undefined) {
+            try {
+              process.stdin.removeListener("data", keyHandler);
+            } catch {
+              // Ignore
+            }
+            keyHandler = undefined;
+          }
+          if (rawMode) {
+            try {
+              (process.stdin as unknown as { setRawMode: (mode: boolean) => void }).setRawMode(false);
+            } catch {
+              // Ignore
+            }
+            rawMode = false;
+          }
+          try {
+            process.stdout.write("\x1B[?25h");
+          } catch {
+            // Ignore
+          }
+        };
+        if (stdinIsTTY) {
+          try {
+            process.stdout.write("\x1B[?25l");
+            (process.stdin as unknown as { setRawMode: (mode: boolean) => void }).setRawMode(true);
+            rawMode = true;
+            process.stdin.resume();
+            keyHandler = (chunk: Buffer): void => {
+              const text = chunk.toString("utf8");
+              if (text === "\x03" || text.toLowerCase() === "q" || text === "\x1b") {
+                controller.abort();
+                return;
+              }
+              const digit = Number.parseInt(text, 10);
+              if (Number.isInteger(digit) && digit >= 1 && digit <= initialSignals.length) {
+                const signal = initialSignals[digit - 1];
+                if (signal !== undefined) {
+                  if (visible.has(signal)) {
+                    if (visible.size > 1) {
+                      visible.delete(signal);
+                    }
+                  } else {
+                    visible.add(signal);
+                  }
+                  renderTui();
+                }
+              }
+            };
+            process.stdin.on("data", keyHandler);
+          } catch {
+            restoreTerminal();
+          }
+        } else {
+          try {
+            process.stdout.write("\x1B[?25l");
+          } catch {
+            // Ignore
+          }
+        }
+        const watchOptions = {
+          signals: rawSignals,
+          intervalMs,
+          durationMs,
+          alerts: alertExpressions,
+          config,
+          signal: controller.signal,
+          ...(executor === undefined ? {} : { executor }),
+          onPoint: (point: import("../perf/diagnostics/diagnose.js").TimelinePoint) => {
+            points.push(point);
+            for (const signal of initialSignals) {
+              const value = watchPointValue(point, signal);
+              if (value !== undefined) {
+                valuesBySignal[signal]?.push(value);
+                lastBySignal[signal] = value;
+              }
+            }
+            const fired = checkWatchPointAlerts(point, alertExpressions);
+            for (const alert of fired) {
+              alertTotal += 1;
+              events.push(`alert ${alert.expression} t=${alert.at}ms value=${alert.value}`);
+            }
+            const hasAnySignal = initialSignals.some((signal) => watchPointValue(point, signal) !== undefined);
+            if (!hasAnySignal) {
+              events.push(`sample t=${point.t}ms incomplete (no requested signal)`);
+            }
+            renderTui();
+          },
+        };
+        let result;
+        try {
+          renderTui();
+          try {
+            result = await runWatch(target, watchOptions);
+          } catch (error) {
+            const code = (error as { code?: string }).code;
+            const message = error instanceof Error ? error.message : String(error);
+            const needsFallback =
+              useDaemon &&
+              (code === "unknown_command" ||
+                code === "tool_not_found" ||
+                /unknown command/i.test(message));
+            if (!needsFallback) {
+              throw error;
+            }
+            process.stderr.write("warning: daemon does not support perf watch, falling back to local sampling\n");
+            const { executor: _dropped, ...localOptions } = watchOptions;
+            result = await runWatch(target, localOptions);
+          }
+        } finally {
+          restoreTerminal();
+        }
+        if (options.record === true) {
+          await storeFor().save({
+            report: result,
+            target,
+            scenario: "watch",
+            tags: options.tag === undefined ? [] : [options.tag],
+          });
+        }
+        process.stdout.write(
+          `${JSON.stringify(
+            {
+              points: result.points.length,
+              alerts: result.alerts,
+              degradations: result.degradations,
+              cancelled: result.cancelled,
+              reason: result.reason ?? (result.cancelled ? "cancelled" : "completed"),
+              execution: result.execution ?? (useDaemon ? "daemon" : "local"),
+            },
+            null,
+            2,
+          )}\n`,
+        );
+        if (result.cancelled) {
+          process.exitCode = 130;
+        } else if (result.alerts.length > 0 && options.failOnAlert === true) {
+          process.exitCode = 6;
+        }
+        return;
+      }
       const watchOptions = {
-        signals: (options.signals ?? "cpu,rss,threads")
-          .split(",")
-          .map((entry) => entry.trim())
-          .filter((entry) => entry !== ""),
-        intervalMs: parseDurationMs(options.interval, 1000),
-        durationMs: parseDurationMs(options.duration, 60_000),
-        alerts: options.alert ?? [],
+        signals: rawSignals,
+        intervalMs,
+        durationMs,
+        alerts: alertExpressions,
         config,
         signal: controller.signal,
         ...(executor === undefined ? {} : { executor }),
