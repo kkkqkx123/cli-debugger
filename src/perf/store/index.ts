@@ -10,6 +10,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { PerfArtifact, PerfTarget } from "../types.js";
+import type { UnifiedMetricSnapshot } from "../gate.js";
+import { extractUnifiedMetrics } from "../gate.js";
 import { createRunId, PERF_SCHEMA_VERSION } from "../schema.js";
 
 /** Verdict summary persisted with a run */
@@ -31,6 +33,7 @@ export interface RunRecord {
   artifacts: PerfArtifact[];
   toolVersions: Record<string, string>;
   schemaVersion: number;
+  metrics?: UnifiedMetricSnapshot;
 }
 
 /** Lightweight index entry */
@@ -42,6 +45,7 @@ export interface RunIndexEntry {
   scenario: string;
   tags: string[];
   verdictKind?: string;
+  metrics?: UnifiedMetricSnapshot;
 }
 
 /** Input for saving a run */
@@ -103,6 +107,12 @@ export class RunStore {
   async save(input: SaveRunInput): Promise<RunRecord> {
     const createdAt = this.now();
     const id = createRunId(createdAt);
+    let snapshot: UnifiedMetricSnapshot | undefined;
+    try {
+      snapshot = extractUnifiedMetrics(input.report, { fallback: true });
+    } catch {
+      snapshot = undefined;
+    }
     const record: RunRecord = {
       id,
       createdAt: createdAt.toISOString(),
@@ -114,6 +124,7 @@ export class RunStore {
       toolVersions: input.toolVersions ?? {},
       schemaVersion: PERF_SCHEMA_VERSION,
       ...(input.verdict === undefined ? {} : { verdict: input.verdict }),
+      ...(snapshot === undefined ? {} : { metrics: snapshot }),
     };
     const runDir = path.join(this.runsDir, id);
     try {
@@ -135,6 +146,7 @@ export class RunStore {
         scenario: record.scenario,
         tags: record.tags,
         ...(record.verdict === undefined ? {} : { verdictKind: record.verdict.kind }),
+        ...(record.metrics === undefined ? {} : { metrics: record.metrics }),
       });
       await fs.mkdir(this.rootDir, { recursive: true });
       await fs.writeFile(this.indexPath, `${JSON.stringify(index, null, 2)}\n`, "utf8");
@@ -209,6 +221,40 @@ export class RunStore {
     return (await this.show(id)).report;
   }
 
+  /** Unified metrics for a run, preferring the stored snapshot */
+  async metricsFor(id: string): Promise<UnifiedMetricSnapshot> {
+    const { record, report } = await this.show(id);
+    if (record.metrics !== undefined) {
+      return record.metrics;
+    }
+    const index = await this.readIndex();
+    const entry = index.find((item) => item.id === id);
+    if (entry?.metrics !== undefined) {
+      return entry.metrics;
+    }
+    return extractUnifiedMetrics(report, { fallback: true });
+  }
+
+  /** Raw index entries including snapshots, without opening reports */
+  async indexEntries(): Promise<RunIndexEntry[]> {
+    const index = await this.readIndex();
+    for (const { record } of this.memory.values()) {
+      if (!index.some((entry) => entry.id === record.id)) {
+        index.push({
+          id: record.id,
+          createdAt: record.createdAt,
+          pid: record.target.pid,
+          runtime: record.target.runtime,
+          scenario: record.scenario,
+          tags: record.tags,
+          ...(record.verdict === undefined ? {} : { verdictKind: record.verdict.kind }),
+          ...(record.metrics === undefined ? {} : { metrics: record.metrics }),
+        });
+      }
+    }
+    return index;
+  }
+
   /** Resolve `latest`, `latest~N` or an explicit run id */
   async resolveRef(ref: string): Promise<string> {
     if (ref === "latest" || /^latest~\d+$/.test(ref)) {
@@ -264,6 +310,26 @@ export class RunStore {
     }
     return removed;
   }
+}
+
+/** Read unified metrics for a run reference or a JSON file path */
+export async function readUnifiedMetrics(
+  store: RunStore,
+  ref: string,
+): Promise<{ snapshot: UnifiedMetricSnapshot; runtime?: string }> {
+  try {
+    const stat = await fs.stat(ref);
+    if (stat.isFile()) {
+      const report = JSON.parse(await fs.readFile(ref, "utf8")) as unknown;
+      return { snapshot: extractUnifiedMetrics(report, { fallback: true }) };
+    }
+  } catch {
+    // Not a file; treat as a run reference
+  }
+  const id = await store.resolveRef(ref);
+  const snapshot = await store.metricsFor(id);
+  const { record } = await store.show(id);
+  return { snapshot, runtime: record.target.runtime };
 }
 
 /** Read a report from a run reference or a JSON file path */

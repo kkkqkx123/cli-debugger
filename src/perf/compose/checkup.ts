@@ -562,6 +562,18 @@ async function collectNative(
       "Use the LLDB session or gdb / eu-stack for stack capture.",
     ),
   );
+  degradations.push(
+    degradation(
+      "memory",
+      "Heap metric does not apply to native targets; use RSS for memory trend",
+    ),
+  );
+  degradations.push(
+    degradation(
+      "gc",
+      "GC metrics do not apply to native targets",
+    ),
+  );
   await collectCpu(report, degradations, target, options, config);
   const { SystemProbe } = await import("../api/system.js");
   const probe = new SystemProbe({ config });

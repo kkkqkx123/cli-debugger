@@ -25,16 +25,24 @@ import {
   renderAgentManifestMarkdown,
   renderCapabilityListMarkdown,
   renderResultMarkdown,
+  renderTrendMarkdown,
 } from "../perf/markdown.js";
 import { wrapPerfResult } from "../perf/schema.js";
 import { runDoctor } from "../perf/diagnostics/doctor.js";
 import { runDiagnose } from "../perf/diagnostics/diagnose.js";
-import { RunStore, readReportRef } from "../perf/store/index.js";
+import { RunStore, readReportRef, readUnifiedMetrics } from "../perf/store/index.js";
 import { runWatch } from "../perf/watch.js";
 import { renderHtmlReport } from "../perf/html.js";
 import { createBundle } from "../perf/bundle.js";
-import { evaluateGate, extractMetrics, parseThreshold } from "../perf/gate.js";
-import type { GateMetricName } from "../perf/gate.js";
+import {
+  caliberNoteFor,
+  computeUnifiedTrendStats,
+  evaluateGate,
+  extractUnifiedMetrics,
+  formatMetricValue,
+  parseThreshold,
+} from "../perf/gate.js";
+import type { TrendMetricName, UnifiedMetric } from "../perf/gate.js";
 import { listArtifacts, cleanArtifacts } from "../perf/artifacts.js";
 import type { PerfConfig } from "../types/config.js";
 import { DaemonCommandRunner } from "../perf/daemon-runner.js";
@@ -1230,48 +1238,76 @@ export function registerPerfCommands(
     .description("Compare metrics between two stored runs or report files (for live heap growth use `run mem.diff`)")
     .argument("<baseline>", "Baseline run id, latest~N or report file")
     .argument("<current>", "Current run id, latest or report file")
-    .option("--metrics <list>", "Comma list: cpu,rss,heap,gcPause,threads", "cpu,rss,heap,gcPause,threads")
+    .option("--metrics <list>", "Comma list: cpu,rss,heap,gcPause,gcCount,threads", "cpu,rss,heap,gcPause,threads")
     .option("--json", "Output in JSON format")
     .option("--format <format>", "Output format: text, json, md or markdown")
     .action(async (baselineRef: string, currentRef: string, options: PerfTargetOptions & { metrics?: string }) => {
       const outputMode = outputModeOf(options, context);
       try {
         const store = storeFor();
-        const baseline = await readReportRef(store, baselineRef);
-        const current = await readReportRef(store, currentRef);
-        const baseMetrics = extractMetrics(baseline);
-        const currentMetrics = extractMetrics(current);
+        const allowed: TrendMetricName[] = ["cpu", "rss", "heap", "gcPause", "gcCount", "threads"];
         const names = (options.metrics ?? "cpu,rss,heap,gcPause,threads")
           .split(",")
           .map((entry) => entry.trim())
-          .filter((entry): entry is GateMetricName =>
-            ["cpu", "rss", "heap", "gcPause", "threads"].includes(entry),
+          .filter((entry): entry is TrendMetricName =>
+            (allowed as string[]).includes(entry),
           );
+        const baselineUnified = (await readUnifiedMetrics(store, baselineRef)).snapshot;
+        const currentUnified = (await readUnifiedMetrics(store, currentRef)).snapshot;
         const rows = names.map((name) => {
-          const base = baseMetrics[name];
-          const curr = currentMetrics[name];
+          const base: UnifiedMetric = baselineUnified[name];
+          const curr: UnifiedMetric = currentUnified[name];
+          const baseValue = base.status === "ok" ? base.value : undefined;
+          const currValue = curr.status === "ok" ? curr.value : undefined;
           return {
             metric: name,
-            baseline: base,
-            current: curr,
-            delta: base === undefined || curr === undefined ? undefined : curr - base,
+            unit: base.unit,
+            baseline: baseValue,
+            current: currValue,
+            delta: baseValue === undefined || currValue === undefined ? undefined : currValue - baseValue,
+            baselineStatus: base.status,
+            currentStatus: curr.status,
+            baselineSource: base.source,
+            currentSource: curr.source,
           };
         });
+        const calibers: Record<string, string> = {};
+        for (const name of names) {
+          calibers[name] = caliberNoteFor(name);
+        }
         const json = outputMode === "json" || currentFormat === "json";
         if (json) {
-          process.stdout.write(`${JSON.stringify({ baseline: baselineRef, current: currentRef, rows }, null, 2)}\n`);
+          process.stdout.write(`${JSON.stringify({ baseline: baselineRef, current: currentRef, rows, calibers }, null, 2)}\n`);
+          return;
+        }
+        if (currentFormat === "md") {
+          const lines = [
+            `| Metric | Baseline | Current | Delta | Unit |`,
+            `| --- | --- | --- | --- | --- |`,
+            ...rows.map((row) =>
+              `| ${row.metric} | ${row.baseline === undefined ? "unavailable" : formatMetricValue(row.metric, row.baseline)} | ${row.current === undefined ? "unavailable" : formatMetricValue(row.metric, row.current)} | ${row.delta === undefined ? "unavailable" : row.delta.toFixed(2)} | ${row.unit} |`,
+            ),
+          ];
+          process.stdout.write(`${lines.join("\n")}\n`);
+          for (const [metric, note] of Object.entries(calibers)) {
+            process.stdout.write(`- ${metric}: ${note}\n`);
+          }
           return;
         }
         emitTable(
-          ["Metric", "Baseline", "Current", "Delta"],
+          ["Metric", "Baseline", "Current", "Delta", "Unit"],
           rows.map((row) => [
             row.metric,
-            row.baseline === undefined ? "unavailable" : String(row.baseline),
-            row.current === undefined ? "unavailable" : String(row.current),
+            row.baseline === undefined ? "unavailable" : formatMetricValue(row.metric, row.baseline),
+            row.current === undefined ? "unavailable" : formatMetricValue(row.metric, row.current),
             row.delta === undefined ? "unavailable" : row.delta.toFixed(2),
+            row.unit,
           ]),
           outputMode,
         );
+        for (const [metric, note] of Object.entries(calibers)) {
+          writeMessage(`caliber ${metric}: ${note}`, outputMode);
+        }
       } catch (error) {
         handleFailure(error, outputMode);
       }
@@ -1280,43 +1316,171 @@ export function registerPerfCommands(
   targetFlags(
     perf
       .command("trend")
-      .description("Show a metric trend across stored runs")
-      .option("--metric <metric>", "cpu, rss, heap, gcPause or threads", "rss")
+      .description("Show metric trends across stored runs, grouped by runtime")
+      .option("--metric <metric>", "cpu, rss, heap, gcPause, gcCount or threads", "rss")
+      .option("--metrics <list>", "Comma list overriding --metric, e.g. rss,heap,gcPause")
+      .option("--runtime <runtime>", "Filter to one runtime group")
       .option("--last <n>", "Number of runs to include", "20"),
-  ).action(async (options: PerfTargetOptions & { metric?: string; last?: string }) => {
+  ).action(async (options: PerfTargetOptions & { metric?: string; metrics?: string; runtime?: string; last?: string }) => {
     const outputMode = outputModeOf(options, context);
     try {
       const store = storeFor();
-      const metric = (options.metric ?? "rss") as GateMetricName;
+      const allowed: TrendMetricName[] = ["cpu", "rss", "heap", "gcPause", "gcCount", "threads"];
+      const requested: TrendMetricName[] = options.metrics === undefined
+        ? [((options.metric ?? "rss") as string).trim() as TrendMetricName]
+        : options.metrics.split(",").map((entry) => entry.trim() as TrendMetricName);
+      const metrics = requested.filter((entry): entry is TrendMetricName =>
+        (allowed as string[]).includes(entry),
+      );
+      if (metrics.length === 0) {
+        throw new PerfError(
+          PerfErrorCode.InvalidInput,
+          `Unknown metric '${options.metrics ?? options.metric}'`,
+          ["Use one of: cpu, rss, heap, gcPause, gcCount, threads."],
+        );
+      }
+      const runtimeFilter = options.runtime?.trim();
       const records = await store.list({
         ...(options.pid === undefined ? {} : { pid: toInt(options.pid, 0) }),
         last: toInt(options.last, 20),
       });
       const ordered = [...records].reverse();
-      const points: Array<{ runId: string; createdAt: string; value: number }> = [];
-      for (const record of ordered) {
-        try {
-          const report = await store.getReport(record.id);
-          const value = extractMetrics(report)[metric];
-          if (value !== undefined) {
-            points.push({ runId: record.id, createdAt: record.createdAt, value });
+      const filtered = runtimeFilter === undefined || runtimeFilter === "" || runtimeFilter === "all"
+        ? ordered
+        : ordered.filter((record) => record.target.runtime === runtimeFilter);
+      const perMetric: Array<{
+        metric: TrendMetricName;
+        unit: string;
+        direction: string;
+        changeRate: number;
+        first: number | undefined;
+        last: number | undefined;
+        available: number;
+        missing: number;
+        notApplicable: number;
+        caliber: string;
+        points: Array<{ runId: string; createdAt: string; runtime: string; value: number | undefined; status: string; source: string; display: string }>;
+        byRuntime: Record<string, { direction: string; changeRate: number; available: number; missing: number }>;
+      }> = [];
+      for (const metric of metrics) {
+        const snapshots: UnifiedMetric[] = [];
+        const points: Array<{ runId: string; createdAt: string; runtime: string; value: number | undefined; status: string; source: string; display: string }> = [];
+        for (const record of filtered) {
+          let snapshot: UnifiedMetric;
+          const stored = record.metrics?.[metric];
+          if (stored !== undefined) {
+            snapshot = stored;
+          } else {
+            try {
+              const fromIndex = (await store.indexEntries()).find((entry) => entry.id === record.id)?.metrics?.[metric];
+              if (fromIndex !== undefined) {
+                snapshot = fromIndex;
+              } else {
+                const report = await store.getReport(record.id);
+                snapshot = extractUnifiedMetrics(report, { fallback: true })[metric];
+              }
+            } catch {
+              snapshot = { name: metric, value: undefined, unit: "", source: "fallback" as const, status: "missing" as const };
+            }
           }
-        } catch {
-          // Skip unreadable runs
+          snapshots.push(snapshot);
+          points.push({
+            runId: record.id,
+            createdAt: record.createdAt,
+            runtime: record.target.runtime,
+            value: snapshot.status === "ok" ? snapshot.value : undefined,
+            status: snapshot.status,
+            source: snapshot.source,
+            display: snapshot.status === "ok" && snapshot.value !== undefined
+              ? formatMetricValue(metric, snapshot.value)
+              : "unavailable",
+          });
+        }
+        const stats = computeUnifiedTrendStats(snapshots);
+        const byRuntime: Record<string, { direction: string; changeRate: number; available: number; missing: number }> = {};
+        const groups = new Map<string, UnifiedMetric[]>();
+        for (let index = 0; index < filtered.length; index += 1) {
+          const runtime = filtered[index]?.target.runtime ?? "unknown";
+          const list = groups.get(runtime) ?? [];
+          const entry = snapshots[index];
+          if (entry !== undefined) {
+            list.push(entry);
+          }
+          groups.set(runtime, list);
+        }
+        for (const [runtime, list] of groups) {
+          const groupStats = computeUnifiedTrendStats(list);
+          byRuntime[runtime] = {
+            direction: groupStats.direction,
+            changeRate: groupStats.changeRate,
+            available: groupStats.available,
+            missing: groupStats.missing + groupStats.notApplicable,
+          };
+        }
+        perMetric.push({
+          metric,
+          unit: snapshots[0]?.unit ?? "",
+          direction: stats.direction,
+          changeRate: stats.changeRate,
+          first: stats.first,
+          last: stats.last,
+          available: stats.available,
+          missing: stats.missing,
+          notApplicable: stats.notApplicable,
+          caliber: caliberNoteFor(metric),
+          points,
+          byRuntime,
+        });
+      }
+      const result = { metrics: perMetric, runs: filtered.length };
+      const json = outputMode === "json" || currentFormat === "json";
+      if (json) {
+        emitResult("trend", result, outputMode);
+        return;
+      }
+      if (currentFormat === "md") {
+        for (const entry of perMetric) {
+          process.stdout.write(
+            renderTrendMarkdown(
+              entry.metric,
+              entry.points.map((point) => ({
+                runId: point.runId,
+                createdAt: point.createdAt,
+                runtime: point.runtime,
+                display: point.display,
+                raw: point.value,
+                status: point.status as "ok" | "missing" | "notApplicable",
+              })),
+              { direction: entry.direction, changeRate: entry.changeRate, missing: entry.missing + entry.notApplicable },
+            ),
+          );
+          process.stdout.write(`caliber: ${entry.caliber}\n`);
+        }
+        return;
+      }
+      for (const entry of perMetric) {
+        writeMessage(
+          `${entry.metric}: ${entry.direction} ${entry.changeRate.toFixed(2)}% available=${entry.available} missing=${entry.missing} notApplicable=${entry.notApplicable} (${entry.caliber})`,
+          outputMode,
+        );
+        emitTable(
+          ["Run", "Created", "Runtime", "Value", "Status"],
+          entry.points.map((point) => [
+            point.runId,
+            point.createdAt,
+            point.runtime,
+            point.display,
+            point.status === "ok" ? point.source : point.status,
+          ]),
+          outputMode,
+        );
+        for (const [runtime, group] of Object.entries(entry.byRuntime)) {
+          writeMessage(
+            `  ${runtime}: ${group.direction} ${group.changeRate.toFixed(2)}% available=${group.available} missing=${group.missing}`,
+            outputMode,
+          );
         }
       }
-      const first = points[0];
-      const last = points[points.length - 1];
-      const changeRate = first === undefined || last === undefined || first.value === 0
-        ? 0
-        : ((last.value - first.value) / Math.abs(first.value)) * 100;
-      const direction = points.length < 2 || Math.abs(changeRate) < 1
-        ? "flat"
-        : changeRate > 0
-          ? "up"
-          : "down";
-      const result = { metric, points, direction, changeRate };
-      emitResult("trend", result, outputMode);
     } catch (error) {
       handleFailure(error, outputMode);
     }

@@ -485,3 +485,58 @@ export function renderAgentManifestMarkdown(manifest: PerfAgentManifest): string
 export function groupLabel(group: PerfCapabilityGroup): string {
   return group;
 }
+
+/** One trend row for Markdown tables with missing-aware cells */
+export interface TrendTableRow {
+  runId: string;
+  createdAt: string;
+  runtime?: string;
+  display: string;
+  raw: number | undefined;
+  status: "ok" | "missing" | "notApplicable";
+}
+
+/** Format a trend value with unit conversion (bytes human-readable) */
+export function formatTrendValue(
+  metric: string,
+  value: number | undefined,
+  status: "ok" | "missing" | "notApplicable" = value === undefined ? "missing" : "ok",
+): string {
+  if (status === "notApplicable" || value === undefined) {
+    return "n/a";
+  }
+  if (metric === "rss" || metric === "heap") {
+    return formatBytes(value);
+  }
+  if (metric === "cpu") {
+    return `${value.toFixed(2)}%`;
+  }
+  if (metric === "gcPause") {
+    return `${value.toFixed(1)} ms`;
+  }
+  return formatNumber(value);
+}
+
+/** Render a unified trend as Markdown without changing existing render paths */
+export function renderTrendMarkdown(
+  metric: string,
+  rows: TrendTableRow[],
+  summary: { direction: string; changeRate: number; missing: number },
+): string {
+  const lines = [
+    `<!-- perf schemaVersion: ${PERF_SCHEMA_VERSION} -->`,
+    `# perf trend ${metric}`,
+    "",
+    `- Direction: ${summary.direction} (${summary.changeRate.toFixed(2)}%)`,
+    `- Missing points: ${summary.missing}`,
+    "",
+    "| run | created | runtime | value |",
+    "| --- | --- | --- | --- |",
+    ...rows.map(
+      (row) =>
+        `| ${row.runId} | ${row.createdAt} | ${row.runtime ?? "-"} | ${row.display} |`,
+    ),
+    "",
+  ];
+  return `${lines.join("\n")}\n`;
+}

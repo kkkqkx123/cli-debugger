@@ -14,6 +14,7 @@ import type {
   PerfArtifact,
   PerfTarget,
 } from "../types.js";
+import type { CheckupReport } from "../types.js";
 import { performanceCheckup } from "../compose/checkup.js";
 import { nextActionsFor, type NextAction } from "./actions.js";
 import { resolveScenario, type DiagnoseScenario } from "./scenarios.js";
@@ -64,6 +65,7 @@ export interface DiagnoseReport {
   nextActions: NextAction[];
   degradations: Degradation[];
   artifacts: PerfArtifact[];
+  sections?: CheckupReport["sections"];
 }
 
 /** Options for runDiagnose */
@@ -133,6 +135,30 @@ function verdictFor(findings: Finding[], cpuPercent: number): DiagnoseVerdict {
   };
 }
 
+/** Extract GC pause and count from checkup sections for timeline coverage */
+export function gcTimelineFields(sections: CheckupReport["sections"]): {
+  gcPauseMs?: number;
+  gcCount?: number;
+} {
+  const gc = sections.gc as
+    | { totalPauseMs?: number; totalGcTimeMs?: number; totalGcCount?: number }
+    | undefined;
+  if (gc === undefined || typeof gc !== "object") {
+    return {};
+  }
+  const pause =
+    typeof gc.totalPauseMs === "number"
+      ? gc.totalPauseMs
+      : typeof gc.totalGcTimeMs === "number"
+        ? gc.totalGcTimeMs
+        : undefined;
+  const count = typeof gc.totalGcCount === "number" ? gc.totalGcCount : undefined;
+  return {
+    ...(pause === undefined ? {} : { gcPauseMs: pause }),
+    ...(count === undefined ? {} : { gcCount: count }),
+  };
+}
+
 /** Run a one-shot diagnosis for a target */
 export async function runDiagnose(
   target: PerfTarget,
@@ -152,6 +178,7 @@ export async function runDiagnose(
   );
   const durationMs = Date.now() - startedAt.getTime();
   const process = checkup.sections.process;
+  const gcFields = gcTimelineFields(checkup.sections);
   const timeline: TimelinePoint[] = [
     {
       t: 0,
@@ -161,6 +188,7 @@ export async function runDiagnose(
       threadCount: process.threadCount,
       ...(process.ioReadBytes === undefined ? {} : { ioReadBytes: process.ioReadBytes }),
       ...(process.ioWriteBytes === undefined ? {} : { ioWriteBytes: process.ioWriteBytes }),
+      ...gcFields,
     },
   ];
   const verdict = verdictFor(checkup.findings, process.cpuPercent);
@@ -179,5 +207,6 @@ export async function runDiagnose(
     nextActions,
     degradations: checkup.degradations,
     artifacts: [],
+    sections: checkup.sections,
   };
 }
