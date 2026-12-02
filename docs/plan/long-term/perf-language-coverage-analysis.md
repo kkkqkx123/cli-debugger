@@ -220,4 +220,4 @@ export interface RuntimeProfilerProvider {
 | P2 | Erlang / Elixir | 需要分布式 RPC，模型差异较大 |
 | P3 | 长尾语言 | 先降级披露，不做专属实现 |
 
-P1 的细化设计见 `docs/plan/2026-11-30-perf-p1-language-integration-design.md`。
+P1 的细化设计见 `docs/plan/perf-p1-language-integration-design.md`。

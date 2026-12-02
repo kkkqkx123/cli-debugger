@@ -2,7 +2,7 @@
 
 日期：2026-12-01
 范围：`src/perf/` 能力域、`dap perf` CLI、`Debugger.perf` SDK、daemon / SSH / JMX 通道
-关联：`docs/perf/README.md`、`docs/perf/design.md`、`docs/perf/api-design.md`、`docs/perf/integration.md`、`docs/perf/roadmap.md`、`docs/plan/2026-11-30-perf-language-coverage-analysis.md`、`docs/plan/2026-11-30-perf-p1-language-integration-design.md`
+关联：`docs/perf/README.md`、`docs/perf/design.md`、`docs/perf/api-design.md`、`docs/perf/integration.md`、`docs/perf/roadmap.md`、`docs/plan/perf-p1-language-integration-design.md`
 
 ## 1. 结论摘要
 
