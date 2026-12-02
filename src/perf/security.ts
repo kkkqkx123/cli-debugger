@@ -51,6 +51,10 @@ export const OVERHEAD_LEVELS: Record<string, PerfOverhead> = {
   "dotnet-dump": "high",
   "dotnet-gcdump": "high",
   xdebug: "high",
+  addr2line: "low",
+  "llvm-symbolizer": "low",
+  "eu-addr2line": "low",
+  "debuginfod-find": "low",
 };
 
 /** Overhead level lookup with a safe default */

@@ -65,6 +65,8 @@ export const PerfConfigSchema = z.object({
   redact: z.boolean().default(true),
   /** JMX / JFR streaming endpoint for remote JVMs */
   jmxEndpoint: z.string().optional(),
+  /** debuginfod server URL for system-library symbols (empty disables network lookup) */
+  debuginfodUrl: z.string().optional(),
   /** dotnet-monitor HTTP endpoint for .NET targets */
   dotnetMonitorEndpoint: z.string().optional(),
   /** Ruby attach sampler preference */

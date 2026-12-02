@@ -80,8 +80,13 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     runtimes: "all",
     legacy: "cpu",
     outputKind: "CpuProfileResult",
-    options: [DURATION],
-    example: "dap perf run cpu.profile --pid 3421 --duration 8s",
+    options: [
+      DURATION,
+      { flag: "--symbolize", description: "Post-process folded stacks with the native symbolization pipeline" },
+      { flag: "--binary", value: "<path>", description: "Explicit unstripped binary for symbolization" },
+      { flag: "--debuginfod-url", value: "<url>", description: "debuginfod server URL for system-library symbols" },
+    ],
+    example: "dap perf run cpu.profile --pid 3421 --duration 8s --symbolize",
     implemented: true,
   },
   {

@@ -483,6 +483,34 @@ export interface SymbolQuality {
   hasDebugInfo: boolean;
 }
 
+/** One-shot native symbolization pipeline summary (post-processing only) */
+export interface SymbolizationSummary {
+  /** Always true when the pipeline ran, even when degraded */
+  enabled: boolean;
+  /** Unknown-frame ratio before symbolization */
+  unknownBefore: number;
+  /** Unknown-frame ratio after symbolization */
+  unknownAfter: number;
+  /** Improvement amplitude (unknownBefore - unknownAfter) */
+  improvement: number;
+  /** Number of addresses resolved to function names */
+  resolvedCount: number;
+  /** Number of addresses left unresolved */
+  unresolvedCount: number;
+  /** Number of unique addresses examined */
+  totalAddresses: number;
+  /** Symbol sources actually used, e.g. local:addr2line */
+  sourcesUsed: string[];
+  /** Binaries that were missing or stripped */
+  missingBinaries: string[];
+  /** Actionable next steps for remaining unknowns */
+  suggestions: string[];
+  /** Non-fatal failure reasons recorded during the pipeline */
+  degradations: string[];
+  /** Frames identified as JIT / generated code */
+  jitFrames: number;
+}
+
 /** Node diagnostic report summary */
 export interface NodeReportSummary {
   file: string;
@@ -535,6 +563,8 @@ export interface CpuProfileResult {
   hotSpots: Array<{ symbol: string; percentage: number }>;
   foldedFile?: string;
   reportFile?: string;
+  /** Present only when the optional symbolization pipeline ran */
+  symbolization?: SymbolizationSummary;
 }
 
 /** Result of cpuDiff composition */

@@ -180,7 +180,10 @@ export class PerfAnalyzer {
     this.node = new NodeProfiler({ config: this.config });
     this.nodeDiagnostics = new NodeDiagnostics({ config: this.config });
     this.memory = new MemoryAnalyzer({ config: this.config });
-    this.native = new NativeProfiler({ config: this.config });
+    this.native = new NativeProfiler({
+      config: this.config,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
     this.syscall = new SyscallTracer({ config: this.config });
     this.system = new SystemProbe({ config: this.config });
     this.report = new PerfReporter({ config: this.config });
@@ -191,7 +194,10 @@ export class PerfAnalyzer {
       checkup: (target, options) =>
         performanceCheckup(target, options ?? {}, { config: this.config }),
       cpuProfile: (target, options) =>
-        cpuProfile(target, options ?? {}, { config: this.config }),
+        cpuProfile(target, options ?? {}, {
+          config: this.config,
+          ...(this.runner === undefined ? {} : { runner: this.runner }),
+        }),
       cpuDiff: (baseline, current, options) =>
         Promise.resolve(cpuDiff(baseline, current, options ?? {})),
       heapDiff: (target, options) =>

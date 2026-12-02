@@ -111,6 +111,9 @@ export interface PerfTargetOptions {
   group?: string;
   last?: string;
   olderThan?: string;
+  symbolize?: boolean;
+  binary?: string;
+  debuginfodUrl?: string;
 }
 
 interface PerfCommandContext {
@@ -410,6 +413,7 @@ function createAnalyzer(
     ...perfConfigCache,
     ...(options.allowDestructive === true ? { allowDestructive: true } : {}),
     ...(options.timeout === undefined ? {} : { timeout: toInt(options.timeout, 30000) }),
+    ...(options.debuginfodUrl === undefined || options.debuginfodUrl.trim() === "" ? {} : { debuginfodUrl: options.debuginfodUrl.trim() }),
     ...(options.outputFile !== undefined && !options.outputFile.endsWith(".json") && !options.outputFile.endsWith(".md")
       ? { outputDir: options.outputFile }
       : {}),
@@ -730,7 +734,12 @@ export function registerPerfCommands(
         });
       }
       case "cpu.profile":
-        return analyzer.compose.cpuProfile(t, { durationMs: parseDurationMs(options.duration, 8000) });
+        return analyzer.compose.cpuProfile(t, {
+          durationMs: parseDurationMs(options.duration, 8000),
+          ...(options.symbolize !== true ? {} : { symbolize: true as const }),
+          ...(options.binary === undefined || options.binary.trim() === "" ? {} : { symbolBinary: options.binary.trim() }),
+          ...(options.debuginfodUrl === undefined || options.debuginfodUrl.trim() === "" ? {} : { debuginfodUrl: options.debuginfodUrl.trim() }),
+        });
       case "cpu.stat":
         return analyzer.cpu.stat(t, { durationMs: parseDurationMs(options.duration, 5000) });
       case "cpu.offcpu": {
@@ -1059,7 +1068,10 @@ export function registerPerfCommands(
       .option("--pprof <path>", "Raw pprof input file")
       .option("--url <url>", "Ingest URL for folded text")
       .option("--server <address>", "Pyroscope / Alloy collector address")
-      .option("--app <name>", "Application name"),
+      .option("--app <name>", "Application name")
+      .option("--symbolize", "Post-process folded stacks with the native symbolization pipeline")
+      .option("--binary <path>", "Explicit unstripped binary for symbolization")
+      .option("--debuginfod-url <url>", "debuginfod server URL for system-library symbols"),
   ).action(async (capabilityName: string, options: PerfTargetOptions) => {
     const outputMode = outputModeOf(options, context);
     try {
@@ -2134,14 +2146,24 @@ export function registerPerfCommands(
   });
 
   targetFlags(
-    perf.command("cpu").description("On-CPU sampling profile (perf / async-profiler / pprof / py-spy / CDP)"),
+    perf.command("cpu").description("On-CPU sampling profile (perf / async-profiler / pprof / py-spy / CDP)")
+      .option("--symbolize", "Post-process folded stacks with the native symbolization pipeline")
+      .option("--binary <path>", "Explicit unstripped binary for symbolization")
+      .option("--debuginfod-url <url>", "debuginfod server URL for system-library symbols"),
   ).action(async (options: PerfTargetOptions) => {
     const outputMode = outputModeOf(options, context);
     try {
       const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
+      const symbolize = (options as { symbolize?: boolean }).symbolize === true;
+      const binaryOpt = (options as { binary?: string }).binary;
+      const debuginfodOpt = (options as { debuginfodUrl?: string }).debuginfodUrl
+        ?? (options as Record<string, unknown>)["debuginfod-url"] as string | undefined;
       const result = await analyzer.compose.cpuProfile(target, {
         durationMs: options.duration === undefined ? 8000 : toInt(options.duration, 8000),
+        ...(symbolize ? { symbolize: true as const } : {}),
+        ...(typeof binaryOpt === "string" && binaryOpt.trim() !== "" ? { symbolBinary: binaryOpt.trim() } : {}),
+        ...(typeof debuginfodOpt === "string" && debuginfodOpt.trim() !== "" ? { debuginfodUrl: debuginfodOpt.trim() } : {}),
       });
       if (options.outputFile !== undefined) {
         const saved = await analyzer.report.save(result, {

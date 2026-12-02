@@ -130,6 +130,7 @@ export class ConfigLoader {
       ["DEBUGGER_PERF_RUBY_SAMPLER", "rubySampler"],
       ["DEBUGGER_PERF_OUTPUT_DIR", "outputDir"],
       ["DEBUGGER_PERF_STORAGE_DIR", "storageDir"],
+      ["DEBUGGER_PERF_DEBUGINFOD_URL", "debuginfodUrl"],
     ];
     for (const [envKey, field] of stringKeys) {
       const value = process.env[envKey];
