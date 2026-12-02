@@ -1,3 +1,5 @@
+> 状态说明：本文是最初的 Go → TypeScript 迁移设计稿，部分目录（如 `src/dsl/`、`src/monitor/`、`src/output/`、`src/config/`）已不再存在。当前结构以 `skills/architecture.md` 为准。
+
 # TypeScript CLI Debugger 技术方案
 
 > 本文档描述 CLI Debugger 从 Go 迁移到 TypeScript 的完整技术方案，采用单包结构，提供可编程的调试 API 和 DSL。
@@ -893,8 +895,8 @@ await dsl.run(async (debug) => {
 | `ref/internal/api/jdwp/variable.go`   | `src/protocol/jdwp/variable.ts`   | 变量检查           |
 | `ref/internal/api/jdwp/event.go`      | `src/protocol/jdwp/event.ts`      | 事件处理           |
 | `ref/cmd/*.go`                        | `src/cli/commands/*.ts`           | CLI 命令           |
-| `ref/internal/output/*.go`            | `src/cli/utils/formatter.ts`      | 输出格式化         |
-| `ref/internal/monitor/*.go`           | `src/monitor/*.ts`                | 监控模式           |
+| `ref/internal/output/*.go`            | `src/cli/formatter.ts`      | 输出格式化         |
+| `ref/internal/monitor/*.go`           | `src/perf/watch.ts*.ts`                | 监控模式           |
 
 ### 6.3 技术栈配置
 

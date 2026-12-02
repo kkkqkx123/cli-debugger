@@ -14,11 +14,11 @@ import {
   formatMetricValue,
   formatUnifiedValue,
   unitForMetric,
-} from "../gate.js";
+} from "../gate/index.js";
 import { RunStore, readUnifiedMetrics } from "../store.js";
-import { formatTrendValue, renderTrendMarkdown } from "../output/markdown.js";
+import { formatTrendValue, renderTrendMarkdown } from "../output/markdown/index.js";
 import { gcTimelineFields } from "../diagnostics/diagnose.js";
-import type { PerfTarget } from "../types.js";
+import type { PerfTarget } from "../types/index.js";
 
 const jvmTarget: PerfTarget = { pid: 100, runtime: "jvm", source: "pid" };
 const nativeTarget: PerfTarget = { pid: 200, runtime: "native", source: "pid" };

@@ -5,7 +5,7 @@
  * humans and agents never have to invent flags.
  */
 
-import type { Finding, PerfTarget } from "../types.js";
+import type { Finding, PerfTarget } from "../types/index.js";
 
 /** A recommended next step */
 export interface NextAction {

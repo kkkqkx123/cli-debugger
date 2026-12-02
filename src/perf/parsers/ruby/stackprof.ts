@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { CpuHotSpot, CpuProfile } from "../../types.js";
+import type { CpuHotSpot, CpuProfile } from "../../types/index.js";
 
 interface StackprofFrame {
   name?: string;

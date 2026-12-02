@@ -13,16 +13,16 @@ import {
   getPerfCapability,
   filterPerfCapabilities,
   suggestPerfCapabilities,
-} from "../../perf/catalog.js";
-import type { PerfCapability } from "../../perf/catalog.js";
+} from "../../perf/catalog/index.js";
+import type { PerfCapability } from "../../perf/catalog/index.js";
 import { runDoctor } from "../../perf/diagnostics/doctor.js";
 import type { DoctorOptions, DoctorReport } from "../../perf/diagnostics/doctor.js";
 import { runDiagnose } from "../../perf/diagnostics/diagnose.js";
 import type { DiagnoseOptions, DiagnoseReport } from "../../perf/diagnostics/diagnose.js";
-import { evaluateGate, parseThreshold } from "../../perf/gate.js";
-import type { GateMetricName, GateResult } from "../../perf/gate.js";
-import { computeUnifiedTrendStats } from "../../perf/gate.js";
-import type { TrendMetricName, TrendStats } from "../../perf/gate.js";
+import { evaluateGate, parseThreshold } from "../../perf/gate/index.js";
+import type { GateMetricName, GateResult } from "../../perf/gate/index.js";
+import { computeUnifiedTrendStats } from "../../perf/gate/index.js";
+import type { TrendMetricName, TrendStats } from "../../perf/gate/index.js";
 import { runWatch } from "../../perf/watch.js";
 import type { PerfWatchOptions, PerfWatchResult, PerfWatchExecutor } from "../../perf/watch.js";
 import { pushFoldedStacks, pushPyroscope, pushPprofFile } from "../../perf/continuous.js";
@@ -31,8 +31,8 @@ import { createBundle } from "../../perf/output/bundle.js";
 import type { BundleOptions, BundleResult } from "../../perf/output/bundle.js";
 import { renderHtmlReport } from "../../perf/output/html.js";
 import type { HtmlReportOptions } from "../../perf/output/html.js";
-import { renderResultMarkdown, renderCapabilityListMarkdown } from "../../perf/output/markdown.js";
-import { TargetResolver } from "../../perf/target.js";
+import { renderResultMarkdown, renderCapabilityListMarkdown } from "../../perf/output/markdown/index.js";
+import { TargetResolver } from "../../perf/target/index.js";
 import { DaemonCommandRunner } from "../../perf/runners/daemon-runner.js";
 import type { PerfIpcClient } from "../../perf/runners/daemon-runner.js";
 import { SshCommandRunner, parseSshEndpoint } from "../../perf/runners/ssh-runner.js";
@@ -55,9 +55,9 @@ import type {
   PerfTarget,
   PerfTargetHint,
   TraceAnalysisResult,
-} from "../../perf/types.js";
+} from "../../perf/types/index.js";
 import type { BaselineComposeOptions } from "../../perf/compose/baseline.js";
-import type { CheckupOptions } from "../../perf/compose/checkup.js";
+import type { CheckupOptions } from "../../perf/compose/checkup/index.js";
 import type { CpuDiffOptions } from "../../perf/compose/cpu-diff.js";
 import type { CpuProfileComposeOptions } from "../../perf/compose/cpu-profile.js";
 import type { GcAnalysisComposeOptions } from "../../perf/compose/gc-analysis.js";

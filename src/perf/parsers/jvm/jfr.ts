@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { JfrSummary } from "../../types.js";
+import type { JfrSummary } from "../../types/index.js";
 
 interface JfrEvent {
   type?: string;

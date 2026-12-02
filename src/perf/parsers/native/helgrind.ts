@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { LockProfile } from "../../types.js";
+import type { LockProfile } from "../../types/index.js";
 
 const RACE_HEADER = /Possible data race/i;
 const PID_PREFIX = /^==\d+==\s*/;

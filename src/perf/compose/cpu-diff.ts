@@ -5,7 +5,7 @@
  * removed and shifted hot spots plus a CPU_REGRESSION finding.
  */
 
-import type { CpuDiffResult, CpuProfile, Finding } from "../types.js";
+import type { CpuDiffResult, CpuProfile, Finding } from "../types/index.js";
 
 /** Options for cpuDiff */
 export interface CpuDiffOptions {

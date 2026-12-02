@@ -6,7 +6,7 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import type { Finding, IoProfileResult, PerfTarget } from "../types.js";
+import type { Finding, IoProfileResult, PerfTarget } from "../types/index.js";
 
 /** Options for ioProfile */
 export interface IoProfileComposeOptions {
@@ -22,7 +22,7 @@ export async function ioProfile(
   deps: { config?: Partial<PerfConfig> } = {},
 ): Promise<IoProfileResult> {
   const config = deps.config ?? {};
-  const { SystemProbe } = await import("../api/system.js");
+  const { SystemProbe } = await import("../analysis/system.js");
   const probe = new SystemProbe({ config });
   const profile = await probe.io(target, {
     durationMs: options.durationMs ?? 5000,

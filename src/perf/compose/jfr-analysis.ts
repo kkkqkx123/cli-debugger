@@ -3,7 +3,7 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import type { Finding, JfrAnalysisResult, PerfTarget } from "../types.js";
+import type { Finding, JfrAnalysisResult, PerfTarget } from "../types/index.js";
 
 /** Options for jfrAnalysis */
 export interface JfrAnalysisComposeOptions {
@@ -23,7 +23,7 @@ export async function jfrAnalysis(
   deps: { config?: Partial<PerfConfig> } = {},
 ): Promise<JfrAnalysisResult> {
   const config = deps.config ?? {};
-  const { JvmProfiler } = await import("../api/jvm.js");
+  const { JvmProfiler } = await import("../profilers/jvm.js");
   const profiler = new JvmProfiler({ config });
   const summary =
     options.file !== undefined

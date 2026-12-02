@@ -8,7 +8,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { GcSample, GcStats } from "../../types.js";
+import type { GcSample, GcStats } from "../../types/index.js";
 
 const EXPECTED_COLUMNS = [
   "S0C",

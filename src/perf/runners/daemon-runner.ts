@@ -11,7 +11,7 @@ import type {
   CommandRunOptions,
   ExternalCommandRunner,
 } from "./runner.js";
-import type { CommandResult, Degradation, PerfTarget } from "../types.js";
+import type { CommandResult, Degradation, PerfTarget } from "../types/index.js";
 import type { TimelinePoint } from "../diagnostics/diagnose.js";
 import type {
   PerfWatchExecutor,

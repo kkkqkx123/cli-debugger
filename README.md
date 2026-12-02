@@ -13,21 +13,29 @@
 ```
 cli-debugger/
 ├── src/
-│   ├── index.ts                   # 主入口（汇出全部公开 API）
+│   ├── index.ts                   # 库入口（types + session + SDK，并注册内置协议）
+│   ├── types/                     # 跨层数据契约
 │   ├── protocol/                  # 协议层（dap/dlv/jdwp/lldb/py-debug/js-debug）
+│   ├── cdp/                       # 共享 CDP 传输
 │   ├── session/                   # 会话管理（SessionManager）
-│   ├── sdk/                       # SDK facade（Debugger/查询/断言/格式化）
-│   ├── daemon/                    # Daemon 持久会话（服务端/客户端/事件缓冲）
+│   ├── daemon/                    # Daemon 持久会话（服务端/客户端/事件缓冲/目标启动）
 │   ├── ipc/                       # IPC 传输（length-prefixed JSON 帧）
-│   ├── cli/                       # CLI 入口（dap 命令）
-│   ├── config/                    # 配置加载与校验
-│   ├── output/                    # 输出格式化
-│   ├── monitor/                   # 进程监控
-│   ├── platform/                  # 平台进程操作
-│   ├── perf/                      # 性能分析能力域（工具/解析/API/组合/报告）
-│   └── types/                     # 类型定义
-├── docs/                          # 设计文档（plans/perf）
-├── tests/                         # e2e 测试
+│   ├── sdk/                       # SDK facade（Debugger/查询/断言/格式化/配置）
+│   │   └── config/                # 配置加载与校验
+│   ├── cli/
+│   │   ├── index.ts               # 命令程序装配与 daemon preAction
+│   │   ├── context.ts             # CliContext（命令共享状态与会话辅助）
+│   │   └── commands/              # 按命令域拆分的命令实现
+│   ├── platform/                  # 平台进程发现（供 perf target 解析）
+│   ├── perf/                      # 性能分析能力域
+│   │   ├── analysis/              # 通用分析器与符号化
+│   │   ├── profilers/             # 按语言划分的 profiler
+│   │   ├── parsers/ tools/ runners/ compose/ diagnostics/
+│   │   └── types/ catalog/ gate/ target/ output/ jmx/ runtime/
+│   └── ...
+├── docs/                          # 设计文档（design/plan/spec/perf）
+├── skills/                        # Agent 开发指南
+├── tests/                         # e2e 与 daemon-e2e 测试
 ├── package.json
 ├── tsconfig.json
 └── vitest.config.ts
@@ -84,7 +92,7 @@ interface DebugProtocol {
 ### 注册协议
 
 ```typescript
-import { registerProtocol, createClient } from "cli-debugger";
+import { registerProtocol, createClient } from "cli-debugger/protocol";
 
 // 注册自定义协议
 registerProtocol("my-protocol", (config) => new MyProtocolClient(config));

@@ -2,7 +2,7 @@
  * Python runtime provider
  */
 
-import { PythonProfiler } from "../api/python.js";
+import { PythonProfiler } from "../profilers/python.js";
 import type { RuntimeProfilerProvider } from "./provider.js";
 
 /** Python provider backed by py-spy */

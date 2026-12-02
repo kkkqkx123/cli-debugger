@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { Finding, GcAnalysisResult, PerfRuntime } from "../../types.js";
+import type { Finding, GcAnalysisResult, PerfRuntime } from "../../types/index.js";
 
 /** One counter sample */
 export interface DotnetCounterSample {

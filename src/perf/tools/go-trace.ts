@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { fetchPprofProfile } from "./go-pprof.js";
-import type { PerfTarget } from "../types.js";
+import type { PerfTarget } from "../types/index.js";
 
 /** Options for Go trace operations */
 export interface RunGoTraceOptions {

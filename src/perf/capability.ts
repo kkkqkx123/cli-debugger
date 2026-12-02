@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import type { PerfTargetHint } from "./types.js";
+import type { PerfTargetHint } from "./types/index.js";
 
 /** Optional capability exposed by a protocol client */
 export interface PerfCapable {

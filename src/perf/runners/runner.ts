@@ -10,7 +10,7 @@ import fs from "node:fs/promises";
 import type { ChildProcess } from "node:child_process";
 import process from "node:process";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import type { CommandResult } from "../types.js";
+import type { CommandResult } from "../types/index.js";
 
 /** Options for a single command execution */
 export interface CommandRunOptions {

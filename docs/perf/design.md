@@ -25,7 +25,7 @@
 | LLDB Python bridge 的 `spawn` 子进程管理 | `ExternalCommandRunner` 借鉴其生命周期/超时管理 |
 | `daemon/launch.ts` 的进程组、`targetPid` 上报与信号清理 | 长采样命令（perf record / jstat）复用其进程组终止与 PID 校验经验 |
 | output text/json/table 格式化 | 新增 report 模式复用 |
-| `src/output/Formatter` 与 `src/cli/formatter.ts` 两套输出 | CLI 侧复用后者，SDK / 报告侧复用前者；report 渲染器独立，避免第三套实现 |
+| `src/sdk/format/` 与 `src/cli/formatter.ts` 两套输出 | CLI 侧复用后者，SDK / 报告侧复用前者；report 渲染器独立，避免第三套实现 |
 
 ### 1.3 能力分级（feature-gating）
 
@@ -114,22 +114,27 @@ src/perf/
 │   ├── syscall.ts           # strace / ltrace / bpftrace / bcc 封装
 │   ├── system.ts            # pidstat / sar / iostat / /proc/<pid>/io / smaps_rollup / cgroup
 │   └── proc.ts              # ps / /proc 轻量探测与 PID 复用校验
-├── api/
+├── analysis/              # 通用分析器
 │   ├── prober.ts            # PerfProber：进程发现（JVM / Go / Python / Node / 原生）
 │   ├── cpu.ts               # CpuProfiler：perf 采样画像（原生/跨语言）
 │   ├── heap.ts              # HeapAnalyzer：jmap 堆分析（JVM）
 │   ├── threads.ts           # ThreadDumper：jstack 线程转储（JVM）
 │   ├── gc.ts                # GcMonitor：jstat 连续采样（JVM）
-│   ├── jvm.ts               # JvmProfiler：JFR（jcmd/jfr）+ async-profiler（wall/alloc/lock）
-│   ├── go.ts                # GoProfiler：go tool pprof CPU/heap/goroutine/block/mutex
-│   ├── go-trace.ts          # GoTraceProfiler：runtime/trace 执行轨迹与 goroutine 调度
-│   ├── python.ts            # PythonProfiler：py-spy / cProfile / tracemalloc / pyinstrument / scalene
-│   ├── node.ts              # NodeProfiler：--cpu-prof / --heap-prof / --trace-gc / CDP
-│   ├── node-report.ts       # NodeDiagnostics：诊断报告 / trace_events / perf_hooks
 │   ├── memory.ts            # MemoryAnalyzer：valgrind massif / heaptrack / gperftools
-│   ├── native.ts            # NativeProfiler：cachegrind / helgrind / drd / off-cpu / 符号质量
+│   ├── native/              # NativeProfiler：cachegrind / helgrind / drd / off-cpu / 符号质量
 │   ├── system.ts            # SystemProbe：pidstat / IO / smaps_rollup / cgroup / 容器
 │   └── syscall.ts           # SyscallTracer：strace 汇总 / bpftrace 动态追踪
+├── profilers/             # 按语言划分的 profiler
+│   ├── jvm.ts               # JvmProfiler：JFR + async-profiler
+│   ├── go.ts                # GoProfiler：pprof CPU/heap/goroutine/block/mutex
+│   ├── go-trace.ts          # GoTraceProfiler：runtime/trace
+│   ├── python.ts            # PythonProfiler：py-spy / cProfile / tracemalloc / pyinstrument / scalene
+│   ├── node.ts              # NodeProfiler：--cpu-prof / --heap-prof / CDP
+│   ├── node-report.ts       # NodeDiagnostics：诊断报告 / trace_events / perf_hooks
+│   ├── rust.ts              # RustProfiler
+│   ├── dotnet.ts            # DotnetProfiler
+│   ├── ruby.ts              # RubyProfiler
+│   └── php.ts               # PhpProfiler
 ├── compose/
 │   ├── checkup.ts           # performanceCheckup 组合 API（按 runtime 分发工具链）
 │   ├── cpu-profile.ts       # cpuProfile 组合 API（按 runtime 选择采样器）

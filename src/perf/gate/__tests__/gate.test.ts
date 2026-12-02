@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { evaluateGate, extractMetrics, parseThreshold } from "../../gate.js";
+import { evaluateGate, extractMetrics, parseThreshold } from "../index.js";
 
 describe("perf gate", () => {
   it("parses percent, byte and time thresholds", () => {

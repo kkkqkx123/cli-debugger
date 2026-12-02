@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { RunStore } from "../store.js";
-import type { PerfTarget } from "../types.js";
+import type { PerfTarget } from "../types/index.js";
 
 const target: PerfTarget = { pid: 42, runtime: "jvm", source: "pid" };
 

@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { CpuHotSpot } from "../../types.js";
+import type { CpuHotSpot } from "../../types/index.js";
 
 /** One frame in the speedscope shared frame table */
 export interface SpeedscopeFrame {

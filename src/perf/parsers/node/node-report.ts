@@ -7,7 +7,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { NodeReportSummary } from "../../types.js";
+import type { NodeReportSummary } from "../../types/index.js";
 
 interface NodeReport {
   header?: {

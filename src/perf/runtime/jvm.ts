@@ -2,9 +2,9 @@
  * JVM runtime provider
  */
 
-import { GcMonitor } from "../api/gc.js";
-import { JvmProfiler } from "../api/jvm.js";
-import { ThreadDumper } from "../api/threads.js";
+import { GcMonitor } from "../analysis/gc.js";
+import { JvmProfiler } from "../profilers/jvm.js";
+import { ThreadDumper } from "../analysis/threads.js";
 import type { RuntimeProfilerProvider } from "./provider.js";
 
 /** JVM provider backed by async-profiler and jstat */

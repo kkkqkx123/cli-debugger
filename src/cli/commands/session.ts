@@ -1,0 +1,271 @@
+import process from "node:process";
+import type { Command } from "commander";
+import { DaemonCommands } from "../../daemon/index.js";
+import { detectProtocol } from "../../sdk/config/index.js";
+import type { DebugConfig } from "../../types/config.js";
+import type { BreakpointInfo } from "../../types/debug.js";
+import type { SessionInfo } from "../../session/manager.js";
+import { context } from "../context.js";
+import { writeError, writeMessage, writeResult, writeSuccess, writeTable } from "../formatter.js";
+
+export function registerSessionCommands(program: Command): void {
+// ─── debug - Start a debug session ──────────────────────────────────────────
+
+program
+  .command("debug")
+  .description("Start a new debug session")
+  .argument("[protocol]", "Debug protocol (dlv, jdwp, lldb, py-debug, js-debug) - auto-detected if not specified based on program extension")
+  .option("-H, --host <host>", "Debug adapter host", "127.0.0.1")
+  .option("-p, --port <port>", "Debug adapter port", "5005")
+  .option("-t, --timeout <ms>", "Connection timeout", "30000")
+  .option("-e, --break-on-exception", "Set breakpoint on exception")
+  .option("--program <path>", "Program/binary path to debug (launched by the daemon)")
+  .option("--launch-command <cmd>", "Custom target/adapter launch command")
+  .option("--no-launch", "Attach without launching a target")
+  .option("--attach <host:port>", "Remote attach to existing debug adapter")
+  .option("--pid <pid>", "Attach to running process by PID (requires lldb/dlv)")
+  .argument("[args...]", "Program arguments (passed after --)")
+  .action(async (protocol: string | undefined, args: string[], options: { host: string; port: string; timeout: string; breakOnException?: boolean; program?: string; launchCommand?: string; launch?: boolean; attach?: string; pid?: string }, command: Command) => {
+    try {
+      const programArgs = args ?? [];
+
+      // Detect protocol from program path if not specified
+      let resolvedProtocol = protocol;
+      if (!resolvedProtocol && options.program) {
+        resolvedProtocol = detectProtocol(options.program);
+        writeMessage(`Auto-detected protocol: ${resolvedProtocol}`, context.outputMode);
+      }
+      if (!resolvedProtocol) {
+        writeError("Protocol is required. Specify it or use --program for auto-detection.", context.outputMode);
+        process.exit(1);
+      }
+
+      // Handle --attach option (format: host:port)
+      if (options.attach) {
+        const match = options.attach.match(/^(.+):(\d+)$/);
+        const host = match?.[1];
+        const port = match?.[2];
+        if (host !== undefined && port !== undefined) {
+          options.host = host;
+          options.port = port;
+          writeMessage(`Remote attach mode: connecting to ${options.attach}`, context.outputMode);
+        } else {
+          writeError("Invalid --attach format. Use host:port (e.g., 192.168.1.100:5005)", context.outputMode);
+          process.exit(1);
+        }
+      }
+
+      const protocolDefaultPorts: Record<string, number> = {
+        jdwp: 5005,
+        dlv: 2345,
+        lldb: 12345,
+        "py-debug": 5678,
+        debugpy: 5678,
+        "js-debug": 9229,
+      };
+      const protocolDefaultPort = protocolDefaultPorts[resolvedProtocol] ?? 5005;
+      const portSource = command.getOptionValueSource("port");
+      const resolvedPort =
+        options.attach || portSource === "cli"
+          ? parseInt(options.port, 10) || protocolDefaultPort
+          : protocolDefaultPort;
+
+      const config: Record<string, unknown> = {
+        protocol: resolvedProtocol,
+        host: options.host,
+        port: resolvedPort,
+        timeout: parseInt(options.timeout, 10) || 30000,
+      };
+
+      // Handle --pid option
+      if (options.pid) {
+        const pid = parseInt(options.pid, 10);
+        if (isNaN(pid) || pid <= 0) {
+          writeError("Invalid PID value", context.outputMode);
+          process.exit(1);
+        }
+        config["attachPid"] = pid;
+        if (resolvedProtocol === "lldb") {
+          config["target"] = options.program ?? "";
+        }
+        writeMessage(`Attach to PID mode: ${pid}`, context.outputMode);
+      }
+
+      // For LLDB, pass program as target (the bridge owns launch)
+      if (resolvedProtocol === "lldb" && options.program && !options.pid) {
+        config["target"] = options.program;
+      }
+
+      if (options.program) config["program"] = options.program;
+      if (programArgs.length > 0) config["launchArgs"] = programArgs;
+      if (options.launchCommand) config["launchCommand"] = options.launchCommand;
+      config["launch"] = options.launch !== false && !options.attach && !options.pid;
+
+      const sessionId = await context.sessionManager.createSession(config as DebugConfig);
+      const targetInfo = options.program ?? `${config["host"]}:${config["port"]}`;
+      writeSuccess(`Debug session started: ${sessionId} (${resolvedProtocol}://${targetInfo})`, context.outputMode);
+
+      if (programArgs.length > 0) {
+        writeResult("Program Args", programArgs.join(" "), context.outputMode);
+      }
+
+      const client = context.sessionManager.getCurrentClient();
+      if (client) {
+        // Show version info
+        try {
+          const ver = await client.version();
+          writeResult("Protocol Version", ver.protocolVersion, context.outputMode);
+          writeResult("Runtime", `${ver.runtimeName} ${ver.runtimeVersion}`, context.outputMode);
+        } catch {
+          // Version info is optional
+        }
+
+        // Set exception breakpoint if requested
+        if (options.breakOnException) {
+          try {
+            const bpId = await client.setBreakpoint("exception", undefined, "exception");
+            writeSuccess(`Exception breakpoint set (${bpId})`, context.outputMode);
+          } catch {
+            writeMessage("Exception breakpoints not supported by this protocol", context.outputMode);
+          }
+        }
+      }
+
+      await context.emitAutoContext();
+    } catch (err) {
+      writeError(`Failed to start debug session: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      process.exit(1);
+    }
+  });
+
+// ─── stop - Stop a debug session ────────────────────────────────────────────
+
+program
+  .command("stop")
+  .description("Stop the current debug session")
+  .argument("[session-id]", "Session ID to stop (defaults to current)")
+  .action(async (sessionId?: string) => {
+    try {
+      const sid = sessionId ?? context.sessionManager.getCurrentSessionId();
+      if (!sid) {
+        writeError("No active session to stop", context.outputMode);
+        return;
+      }
+      if (context.daemonMode && context.daemonClient) {
+        await context.daemonClient.request(DaemonCommands.stop, {}, sid);
+        writeSuccess(`Session ${sid} stopped`, context.outputMode);
+        return;
+      }
+      await context.sessionManager.closeSession(sid);
+      writeSuccess(`Session ${sid} stopped`, context.outputMode);
+    } catch (err) {
+      writeError(`Failed to stop session: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+    }
+  });
+
+// ─── restart - Restart a debug session ──────────────────────────────────────
+
+program
+  .command("restart")
+  .description("Restart the current debug session (preserves breakpoints)")
+  .argument("[session-id]", "Session ID to restart (defaults to current)")
+  .action(async (sessionId?: string) => {
+    try {
+      const session = context.sessionManager.getSession(sessionId);
+      if (!session) {
+        writeError("No active session to restart", context.outputMode);
+        return;
+      }
+
+      const sid = sessionId ?? context.sessionManager.getCurrentSessionId() ?? "";
+      const client = session.client;
+
+      // Save breakpoints before restart
+      let savedBreakpoints: BreakpointInfo[] = [];
+      try {
+        savedBreakpoints = await client.breakpoints();
+      } catch {
+        // Ignore
+      }
+
+      // Close old session
+      await context.sessionManager.closeSession(sid);
+
+      // Create new session with same config
+      const newSessionId = await context.sessionManager.createSession(session.config);
+      const newClient = context.sessionManager.getCurrentClient();
+
+      // Restore breakpoints
+      if (newClient && savedBreakpoints.length > 0) {
+        for (const bp of savedBreakpoints) {
+          try {
+            await newClient.setBreakpoint(bp.location, bp.condition);
+          } catch {
+            // Ignore individual breakpoint restore failures
+          }
+        }
+        writeMessage(`Restored ${savedBreakpoints.length} breakpoints`, context.outputMode);
+      }
+
+      writeSuccess(`Session restarted: ${sid} -> ${newSessionId}`, context.outputMode);
+      await context.emitAutoContext();
+    } catch (err) {
+      writeError(`Failed to restart session: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+    }
+  });
+
+// ─── sessions - List sessions ───────────────────────────────────────────────
+
+program
+  .command("sessions")
+  .description("List all active debug sessions")
+  .action(async () => {
+    try {
+      if (context.daemonMode && context.daemonClient) {
+        const status = (await context.daemonClient.status()) as {
+          sessions?: SessionInfo[];
+          currentSessionId?: string;
+        };
+        const sessions = status.sessions ?? [];
+        if (sessions.length === 0) {
+          writeMessage("No active sessions", context.outputMode);
+          return;
+        }
+        const currentId = status.currentSessionId;
+        writeTable(
+          ["ID", "Protocol", "Target", "Status", "Thread"],
+          sessions.map((s) => [
+            s.id === currentId ? `${s.id} *` : s.id,
+            s.protocol,
+            s.target,
+            s.status,
+            s.activeThreadId ?? "-",
+          ]),
+          context.outputMode,
+        );
+        return;
+      }
+
+      const sessions = context.sessionManager.listSessions();
+      if (sessions.length === 0) {
+        writeMessage("No active sessions", context.outputMode);
+        return;
+      }
+
+      const currentId = context.sessionManager.getCurrentSessionId();
+      writeTable(
+        ["ID", "Protocol", "Target", "Status", "Thread"],
+        sessions.map((s) => [
+          s.id === currentId ? `${s.id} *` : s.id,
+          s.protocol,
+          s.target,
+          s.status,
+          s.activeThreadId ?? "-",
+        ]),
+        context.outputMode,
+      );
+    } catch (err) {
+      writeError(`List sessions failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+    }
+  });
+}

@@ -19,7 +19,7 @@ import type {
   PerfTarget,
   PyStackTrace,
   ThreadDump,
-} from "../types.js";
+} from "../types/index.js";
 
 /** Thread data accepted by checkup for a provider */
 export type RuntimeThreadDump = ThreadDump | GoroutineDump | PyStackTrace[];

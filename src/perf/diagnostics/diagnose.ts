@@ -13,9 +13,9 @@ import type {
   Finding,
   PerfArtifact,
   PerfTarget,
-} from "../types.js";
-import type { CheckupReport } from "../types.js";
-import { performanceCheckup } from "../compose/checkup.js";
+} from "../types/index.js";
+import type { CheckupReport } from "../types/index.js";
+import { performanceCheckup } from "../compose/checkup/index.js";
 import { nextActionsFor, type NextAction } from "./actions.js";
 import { resolveScenario, type DiagnoseScenario } from "./scenarios.js";
 

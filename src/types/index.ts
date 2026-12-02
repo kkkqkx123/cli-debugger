@@ -34,3 +34,10 @@ export {
   GlobalConfigSchema,
   createDefaultConfig,
 } from "./config.js";
+
+// Cross-domain perf target contract
+export type {
+  PerfRuntime,
+  PerfTargetSource,
+  PerfTargetHint,
+} from "./perf.js";

@@ -4,8 +4,8 @@ import {
   renderAgentManifestMarkdown,
   renderCapabilityListMarkdown,
   renderResultMarkdown,
-} from "../markdown.js";
-import { PERF_CAPABILITIES } from "../../catalog.js";
+} from "../markdown/index.js";
+import { PERF_CAPABILITIES } from "../../catalog/index.js";
 import { PerfReporter } from "../report.js";
 
 describe("perf markdown rendering", () => {

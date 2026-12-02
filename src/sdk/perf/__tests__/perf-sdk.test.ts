@@ -10,8 +10,8 @@ import { createPerfQuery } from "../query.js";
 import { createPerfFormat } from "../format.js";
 import { createPerfAssert, PerfAssertionError } from "../assert.js";
 import { PerfEventEmitter } from "../events.js";
-import type { PerfTarget, CpuProfile } from "../../../perf/types.js";
-import { TargetResolver } from "../../../perf/target.js";
+import type { PerfTarget, CpuProfile } from "../../../perf/types/index.js";
+import { TargetResolver } from "../../../perf/target/index.js";
 
 const TARGET: PerfTarget = { pid: 4242, runtime: "jvm", source: "pid" };
 

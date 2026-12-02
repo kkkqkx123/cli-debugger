@@ -10,10 +10,10 @@
 | SDK `src/sdk/` | `Debugger` 增加 `perf` 访问器；新增 `createPerfAnalyzer` 工厂导出 | 低 |
 | CLI `src/cli/` | 新增 `perf` 命令组；注册进 commander | 低 |
 | 会话 `src/session/` | 扩展 `PerfTarget` 携带 `sessionId` 关联；不改造 SessionManager 核心 | 极低 |
-| 监控 `src/monitor/` | GcMonitor 复用 Poller 语义（interval/timeout/abort） | 低（复用，不修改） |
+| 监控 `src/perf/watch.ts` | GcMonitor 复用 Poller 语义（interval/timeout/abort） | 低（复用，不修改） |
 | 平台 `src/platform/` | TargetResolver 复用 `ProcessDiscoverer`；新增平台探测（`/proc`、perf 能力） | 低 |
 | 配置 `src/types/config.ts` | 新增 `PerfConfigSchema`，挂入 `AppConfig` | 低 |
-| 输出 `src/output/` | 复用 text/json/table；新增 report 渲染器 | 低 |
+| 输出 `src/cli/formatter.ts` + `src/sdk/format/` | CLI 使用 write* 辅助；SDK 使用字符串渲染；perf 报告独立 | 低 |
 | 错误 `src/protocol/errors.ts` | 新增 `PerfError`（独立域，字符串错误码；不复用 number code） | 低 |
 | daemon `src/daemon/` | 新增 `perf.run` / `perf.resolveTarget` IPC 命令与 `DaemonCommandRunner` | 中 |
 | IPC `src/ipc/` | 复用 length-prefixed JSON 帧；产物以路径 + 大小回传 | 低 |
@@ -250,7 +250,7 @@ CLI 统一处理 `--pid` / `--port`（等价 `--attach host:port`，仅本机）
 
 ### 4.3 输出与错误
 
-- **两套输出体系需明确**：CLI 命令复用 `src/cli/formatter.ts` 的 `writeTable` / `writeResult` / `writeError`；SDK / 报告侧使用 `src/output/` 的 `Formatter`（`TextFormatter` / `JsonFormatter` / `TableFormatter`）。report 渲染器独立，避免第三套实现。
+- **两套输出体系需明确**：CLI 命令复用 `src/cli/formatter.ts` 的 `writeTable` / `writeResult` / `writeError`；SDK 使用 `src/sdk/format/` 的字符串渲染；perf 报告由 `src/perf/output/` 渲染。report 渲染器独立，避免第三套实现。
 - `--json` 全局参数对 perf 生效；`checkup` / `cpu` / `diff` / `hang` / `jfr` / `trace` / `lock` / `io` 支持 `--output-file`，落盘 markdown / json 报告。
 - `PerfError` 的 `suggestions` 渲染为友好提示（英文文案）；退出码与现有 CLI 对齐：`0` 成功、`1` 常规错误、`2` 目标不可达 / daemon 连接失败、`3` 工具不可用、`4` 权限不足。
 - 高风险命令（`dump`、`histo --live`、`checkup --include-stw`）必须同时满足 `allowDestructive=true` 与显式 `--yes`，否则拒绝执行并说明原因。
@@ -321,7 +321,7 @@ CLI 统一处理 `--pid` / `--port`（等价 `--attach host:port`，仅本机）
 **v2 修正**：
 
 - `src/types/config.ts` 的 `plugins` 是 `z.record(z.string(), z.unknown())`，直接挂 `PerfConfigSchema` 不会获得校验；需在 `config/loader.ts` 加载后对 `plugins.perf` 单独 `PerfConfigSchema.parse()`。
-- `src/config/loader.ts` 的环境变量映射是固定白名单，`DEBUGGER_PERF_*` 当前不会生效；需新增专用解析。
+- `src/sdk/config/loader.ts` 的环境变量映射是固定白名单，`DEBUGGER_PERF_*` 当前不会生效；需新增专用解析。
 
 示例配置（`configs/example.yaml`）：
 

@@ -8,7 +8,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { HistogramResult, HistogramRow } from "../../types.js";
+import type { HistogramResult, HistogramRow } from "../../types/index.js";
 
 const ROW = /^\s*([0-9a-fA-F]+)\s+(\d+)\s+(\d+)\s+(.+?)\s*$/;
 

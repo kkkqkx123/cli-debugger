@@ -8,7 +8,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { PerfEventCounters } from "../../types.js";
+import type { PerfEventCounters } from "../../types/index.js";
 
 const TASK_CLOCK = /task-clock/i;
 const CONTEXT_SWITCHES = /context-switches/i;

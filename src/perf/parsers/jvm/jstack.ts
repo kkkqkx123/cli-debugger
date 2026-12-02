@@ -11,7 +11,7 @@ import type {
   ThreadEntry,
   ThreadFrame,
   ThreadState,
-} from "../../types.js";
+} from "../../types/index.js";
 
 const THREAD_HEADER_PATTERN =
   /^"(.+)"\s+#(\d+)(?:\s+\[([^\]]+)\])?.*?(?:nid=(\S+))?/;

@@ -14,7 +14,7 @@ import {
   remoteTargetFromEndpoint,
 } from "../runners/remote.js";
 import { overheadFor, requireDestructiveConsent } from "../security.js";
-import type { CpuProfile } from "../types.js";
+import type { CpuProfile } from "../types/index.js";
 
 function profile(symbols: Array<[string, number]>): CpuProfile {
   return {

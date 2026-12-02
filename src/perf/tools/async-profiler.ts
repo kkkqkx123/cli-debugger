@@ -12,7 +12,7 @@ import path from "node:path";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
-import type { PerfTarget } from "../types.js";
+import type { PerfTarget } from "../types/index.js";
 
 /** async-profiler sampling events */
 export type AsyncProfilerEvent = "cpu" | "wall" | "alloc" | "lock";

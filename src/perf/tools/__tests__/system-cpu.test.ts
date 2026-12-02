@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 import { clearProcCpuBaseline, snapshotProc } from "../system.js";
 
 describe("snapshotProc CPU", () => {
-  it("returns zero on first sample and a valid percent afterwards", async () => {
+  it.skipIf(process.platform !== "linux")("returns zero on first sample and a valid percent afterwards", async () => {
     clearProcCpuBaseline(process.pid);
     const first = await snapshotProc(process.pid);
     expect(first.cpuPercent).toBe(0);

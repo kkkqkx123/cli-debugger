@@ -12,7 +12,7 @@ import path from "node:path";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
-import type { CommandResult } from "../types.js";
+import type { CommandResult } from "../types/index.js";
 
 /** Options for valgrind-family invocations */
 export interface RunValgrindOptions {

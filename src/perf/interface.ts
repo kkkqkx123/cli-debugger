@@ -2,7 +2,7 @@
  * Perf tool plugin contract
  */
 
-import type { CommandResult, PerfOverhead, PerfTarget } from "./types.js";
+import type { CommandResult, PerfOverhead, PerfTarget } from "./types/index.js";
 
 /** Options passed to a tool availability check */
 export interface ToolCheckOptions {

@@ -13,10 +13,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { findExecutable } from "../../../../src/perf/capability.js";
-import { NativeProfiler } from "../../../../src/perf/api/native.js";
-import type { CpuProfile, PerfTarget } from "../../../../src/perf/types.js";
+import { NativeProfiler } from "../../../../src/perf/analysis/native/index.js";
+import type { CpuProfile, PerfTarget } from "../../../../src/perf/types/index.js";
 import type { AsyncCommandHandle, CommandRunOptions, ExternalCommandRunner } from "../../../../src/perf/runner.js";
-import type { CommandResult } from "../../../../src/perf/types.js";
+import type { CommandResult } from "../../../../src/perf/types/index.js";
 
 function runnable(command: string, args: string[]): Promise<boolean> {
   return new Promise((resolve) => {

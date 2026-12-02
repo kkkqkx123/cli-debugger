@@ -5,7 +5,7 @@
 
 import type { ExtendedDebugProtocol, EvalOptions, EvalResult, ExtendedBreakpointInfo, TypeInfo, SymbolInfo, TargetMetadata, ThreadBatchInfo, ExpandedVariable, FeatureName } from "../extended.js";
 import type { DebugConfig } from "../../types/config.js";
-import type { PerfTargetHint } from "../../perf/types.js";
+import type { PerfTargetHint } from "../../types/perf.js";
 import { DebugConfigSchema } from "../../types/config.js";
 import type { VersionInfo, Capabilities } from "../../types/metadata.js";
 import type {

@@ -2,7 +2,7 @@
  * Compose barrel — all combination workflows
  */
 
-export * from "./checkup.js";
+export * from "./checkup/index.js";
 export * from "./rules.js";
 export * from "./cpu-profile.js";
 export * from "./cpu-diff.js";

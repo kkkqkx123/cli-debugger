@@ -6,7 +6,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import type { Degradation, PerfTarget } from "./types.js";
+import type { Degradation, PerfTarget } from "./types/index.js";
 
 /** Current perf result schema version */
 export const PERF_SCHEMA_VERSION = 1;

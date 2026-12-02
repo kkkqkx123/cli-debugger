@@ -1,114 +1,52 @@
 /**
  * Perf domain entry point
  *
- * Importing this module registers the built-in tool definitions, mirroring
- * the protocol registry side effect in src/protocol/index.ts.
+ * Importing this module registers the built-in tool and runtime provider
+ * definitions, mirroring the protocol registry side effect in
+ * src/protocol/index.ts.
+ *
+ * The public surface is curated: parsers and per-language profiler
+ * implementations are internal and imported through their own modules.
  */
 
-export * from "./types.js";
+export * from "./types/index.js";
 export * from "./errors.js";
 export * from "./interface.js";
 export * from "./capability.js";
-export * from "./catalog.js";
+export * from "./catalog/index.js";
 export * from "./schema.js";
-export * from "./output/markdown.js";
+export * from "./store.js";
+export * from "./gate/index.js";
+export * from "./watch.js";
+export * from "./artifacts.js";
+export * from "./registry.js";
+export * from "./target/index.js";
+export * from "./presets.js";
+export * from "./security.js";
+export * from "./continuous.js";
+
+// Diagnostics and delivery
 export * from "./diagnostics/doctor.js";
 export * from "./diagnostics/scenarios.js";
 export * from "./diagnostics/actions.js";
 export * from "./diagnostics/diagnose.js";
-export * from "./store.js";
-export * from "./gate.js";
-export * from "./watch.js";
+export * from "./output/markdown/index.js";
 export * from "./output/html.js";
 export * from "./output/bundle.js";
-export * from "./artifacts.js";
-export * from "./registry.js";
+export * from "./output/report.js";
+export * from "./output/visualize.js";
+
+// Runners and composition
 export * from "./runners/runner.js";
 export * from "./runners/daemon-runner.js";
-export * from "./target.js";
-export * from "./presets.js";
-export * from "./tools/proc.js";
-export * from "./tools/command-tool.js";
-export * from "./tools/jdk.js";
-export * from "./tools/go-pprof.js";
-export * from "./tools/python.js";
-export * from "./tools/node.js";
-export * from "./parsers/jvm/jps.js";
-export * from "./parsers/jvm/jmap-heap.js";
-export * from "./parsers/jvm/jmap-histo.js";
-export * from "./parsers/jvm/jstack.js";
-export * from "./parsers/jvm/jstat.js";
-export * from "./parsers/go/pprof.js";
-export * from "./parsers/go/goroutine.js";
-export * from "./parsers/python/pystack.js";
-export * from "./parsers/python/pstats.js";
-export * from "./parsers/node/node-cpuprofile.js";
-export * from "./parsers/node/node-gc.js";
-export * from "./parsers/native/perf-stat.js";
-export * from "./parsers/native/perf-report.js";
-export * from "./parsers/native/callgrind.js";
-export * from "./parsers/native/cachegrind.js";
-export * from "./parsers/native/helgrind.js";
-export * from "./parsers/native/massif.js";
-export * from "./parsers/native/heaptrack.js";
-export * from "./parsers/native/perf-offcpu.js";
-export * from "./parsers/system/system.js";
-export * from "./parsers/native/strace-summary.js";
-export * from "./parsers/jvm/jfr.js";
-export * from "./parsers/go/go-trace.js";
-export * from "./parsers/node/node-report.js";
-export * from "./tools/perf.js";
-export * from "./tools/valgrind.js";
-export * from "./tools/syscall.js";
-export * from "./tools/system.js";
-export * from "./tools/jfr.js";
-export * from "./tools/async-profiler.js";
-export * from "./tools/go-trace.js";
-export * from "./tools/node-report.js";
-export * from "./tools/ptrace.js";
-export * from "./tools/rust.js";
-export * from "./tools/dotnet.js";
-export * from "./tools/ruby.js";
-export * from "./tools/php.js";
-export * from "./parsers/common/speedscope.js";
-export * from "./parsers/common/criterion.js";
-export * from "./parsers/native/dhat.js";
-export * from "./parsers/dotnet/dotnet-counters.js";
-export * from "./parsers/dotnet/dotnet-monitor-metrics.js";
-export * from "./parsers/dotnet/sos-histo.js";
-export * from "./parsers/dotnet/sos-threads.js";
-export * from "./parsers/ruby/rbspy.js";
-export * from "./parsers/ruby/stackprof.js";
-export * from "./parsers/php/phpspy.js";
-export * from "./parsers/php/spx.js";
-export * from "./parsers/php/xhprof.js";
-export * from "./api/prober.js";
-export * from "./api/analyzer.js";
-export * from "./api/heap.js";
-export * from "./api/threads.js";
-export * from "./api/gc.js";
-export * from "./api/go.js";
-export * from "./api/python.js";
-export * from "./api/node.js";
-export * from "./api/cpu.js";
-export * from "./api/memory.js";
-export * from "./api/syscall.js";
-export * from "./api/jvm.js";
-export * from "./api/go-trace.js";
-export * from "./api/node-report.js";
-export * from "./api/native.js";
-export * from "./api/system.js";
-export * from "./api/rust.js";
-export * from "./api/dotnet.js";
-export * from "./api/ruby.js";
-export * from "./api/php.js";
+export * from "./runners/remote.js";
+export * from "./runners/ssh-runner.js";
 export * from "./runtime/index.js";
 export * from "./compose/index.js";
-export * from "./output/report.js";
-export * from "./security.js";
-export * from "./runners/remote.js";
 export * from "./jmx/index.js";
-export * from "./runners/ssh-runner.js";
-export * from "./continuous.js";
-export * from "./output/visualize.js";
-export * from "./tools/registration.js";
+
+// Aggregate analyzer (the profilers and parsers it uses stay internal)
+export * from "./analysis/analyzer.js";
+
+// Side-effect registration of built-in tools
+import "./tools/registration.js";

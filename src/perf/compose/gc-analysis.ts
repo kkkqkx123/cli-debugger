@@ -6,7 +6,7 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import type { Finding, GcAnalysisResult, PerfTarget } from "../types.js";
+import type { Finding, GcAnalysisResult, PerfTarget } from "../types/index.js";
 import { resolveRuntimeProvider } from "../runtime/index.js";
 
 /** Options for gcAnalysis */
@@ -43,7 +43,7 @@ export async function gcAnalysis(
 
   if (target.remote === true && target.jmxEndpoint !== undefined) {
     const { isJstatdEndpoint, parseJstatdEndpoint } = await import("../runners/remote.js");
-    const { GcMonitor } = await import("../api/gc.js");
+    const { GcMonitor } = await import("../analysis/gc.js");
     if (isJstatdEndpoint(target.jmxEndpoint)) {
       const endpoint = parseJstatdEndpoint(target.jmxEndpoint);
       const stats = await new GcMonitor({ config }).sampleRemote(
@@ -65,7 +65,7 @@ export async function gcAnalysis(
   }
 
   if (target.runtime === "jvm") {
-    const { GcMonitor } = await import("../api/gc.js");
+    const { GcMonitor } = await import("../analysis/gc.js");
     const stats = await new GcMonitor({ config }).sample(target, {
       intervalMs: options.intervalMs ?? 1000,
       durationMs: options.durationMs ?? 10000,
@@ -81,7 +81,7 @@ export async function gcAnalysis(
         ["Run node with --trace-gc and pass traceGcLog explicitly."],
       );
     }
-    const { NodeProfiler } = await import("../api/node.js");
+    const { NodeProfiler } = await import("../profilers/node.js");
     const events = await new NodeProfiler({ config }).parseGcLog(options.traceGcLog);
     const totalPauseMs = events.reduce((sum, event) => sum + event.pauseMs, 0);
     const maxPauseMs = events.reduce((max, event) => Math.max(max, event.pauseMs), 0);
@@ -102,7 +102,7 @@ export async function gcAnalysis(
   }
 
   if (target.runtime === "go") {
-    const { GoProfiler } = await import("../api/go.js");
+    const { GoProfiler } = await import("../profilers/go.js");
     const detected = await new GoProfiler({ config }).detect(target);
     if (!detected.enabled) {
       throw new (await import("../errors.js")).PerfError(
@@ -148,7 +148,7 @@ export async function gcAnalysis(
 /** Shared pause statistics for local and jstatd GC samples */
 function toResult(
   runtime: PerfTarget["runtime"],
-  stats: import("../types.js").GcStats,
+  stats: import("../types/index.js").GcStats,
   durationMs: number,
   findings: Finding[],
 ): GcAnalysisResult {

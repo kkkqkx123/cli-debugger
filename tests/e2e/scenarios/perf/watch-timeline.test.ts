@@ -16,7 +16,7 @@ import {
   summarizeWatchPoints,
 } from "../../../../src/perf/watch.js";
 import { describeTimelineSignals, renderHtmlReport } from "../../../../src/perf/html.js";
-import { buildWatchTuiLines } from "../../../../src/cli/perf.js";
+import { buildWatchTuiLines } from "../../../../src/cli/commands/perf/shared.js";
 
 describe("perf interactive timeline e2e", () => {
   it("samples short, falls back from --tui and keeps JSON Lines parseable", async () => {

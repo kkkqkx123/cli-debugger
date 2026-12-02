@@ -7,7 +7,7 @@
 
 import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
-import type { BaselineResult, CheckupReport, PerfTarget } from "../types.js";
+import type { BaselineResult, CheckupReport, PerfTarget } from "../types/index.js";
 import { cpuDiff } from "./cpu-diff.js";
 
 /** Options for baselineCompare */
@@ -25,7 +25,7 @@ export async function baselineCompare(
   deps: { config?: Partial<PerfConfig> } = {},
 ): Promise<BaselineResult> {
   const config = deps.config ?? {};
-  const { performanceCheckup } = await import("./checkup.js");
+  const { performanceCheckup } = await import("./checkup/index.js");
   const current = (
     await performanceCheckup(
       target,

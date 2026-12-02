@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { CpuProfile } from "../../types.js";
+import type { CpuProfile } from "../../types/index.js";
 
 const REPORT_ROW =
   /^\s*([\d.]+)%\s+([\d.]+)%\s+\S+\s+\S+\s+\[[a-z.]\]\s+(.+?)\s*$/;

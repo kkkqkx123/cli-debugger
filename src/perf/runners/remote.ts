@@ -9,7 +9,7 @@
 
 import net from "node:net";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import type { PerfTarget } from "../types.js";
+import type { PerfTarget } from "../types/index.js";
 
 /** Remote execution channels */
 export type RemoteChannel =

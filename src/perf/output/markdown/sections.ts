@@ -4,7 +4,7 @@
  * Target, summary, findings and named-array rendering.
  */
 
-import type { Degradation, Finding } from "../../types.js";
+import type { Degradation, Finding } from "../../types/index.js";
 import { isRecord, asArray, formatBytes, formatCell, formatNumber, table, findNumber, findString } from "./table.js";
 
 export function renderTarget(record: Record<string, unknown>): string[] {

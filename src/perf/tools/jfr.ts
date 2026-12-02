@@ -14,7 +14,7 @@ import { PerfError, PerfErrorCode } from "../errors.js";
 import { parseJfrJson } from "../parsers/jvm/jfr.js";
 import { ensureJvmTarget, resolveJdkToolPath } from "./jdk.js";
 import { LocalCommandRunner } from "../runners/runner.js";
-import type { JfrSummary, PerfTarget } from "../types.js";
+import type { JfrSummary, PerfTarget } from "../types/index.js";
 
 /** Options for JFR operations */
 export interface RunJfrOptions {

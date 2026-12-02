@@ -7,7 +7,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { CallProfile } from "../../types.js";
+import type { CallProfile } from "../../types/index.js";
 
 /** Subset of criterion estimates.json used here */
 export interface CriterionEstimates {

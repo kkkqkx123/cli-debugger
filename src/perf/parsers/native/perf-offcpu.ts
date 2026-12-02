@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { LockProfile, OffCpuProfile } from "../../types.js";
+import type { LockProfile, OffCpuProfile } from "../../types/index.js";
 
 const FOLDED = /^(\S(?:.*\S)?)\s+(\d+)\s*$/;
 const LOCK_ROW =

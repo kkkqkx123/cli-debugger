@@ -11,6 +11,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawn as spawnCheck } from "node:child_process";
 
@@ -155,11 +156,11 @@ describe("jmx serialization subset", () => {
 
 describe("jmx fixture replay", () => {
   it("replays a real JMX-cloned recording through validation", async () => {
-    const fixture = new URL("./fixtures/jmx-stream.jfr", import.meta.url);
+    const fixture = fileURLToPath(new URL("./fixtures/jmx-stream.jfr", import.meta.url));
     const { validateJfrFile } = await import("../serialization.js");
-    const checked = await validateJfrFile(fixture.pathname, "fixture");
+    const checked = await validateJfrFile(fixture, "fixture");
     expect(checked.bytes).toBeGreaterThan(64);
-    const bytes = await fs.readFile(fixture.pathname);
+    const bytes = await fs.readFile(fixture);
     expect(bytes.subarray(0, 4).toString("hex")).toBe("464c5200");
   });
 });

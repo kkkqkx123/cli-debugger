@@ -5,6 +5,7 @@
  * invalid inputs and protocol version stability.
  */
 
+import "../../perf/daemon.js";
 import { describe, it, expect, afterAll } from "vitest";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +14,7 @@ import { DaemonClient } from "../client.js";
 import { DaemonCommands, PROTOCOL_VERSION } from "../protocol.js";
 import { registerProtocol, clearRegistry } from "../../protocol/client.js";
 import type { DebugProtocol } from "../../protocol/base.js";
+import { registerPerfTool } from "../../perf/registry.js";
 
 function createMockClient(): DebugProtocol {
   return {
@@ -46,6 +48,14 @@ function createMockClient(): DebugProtocol {
 }
 
 registerProtocol("mock", () => createMockClient());
+
+registerPerfTool("test-echo", {
+  name: "test-echo",
+  platforms: ["any"],
+  overhead: "low",
+  check: async () => ({ available: true, suggestions: [] }),
+  run: async () => ({ exitCode: 0, stdout: "", stderr: "", durationMs: 0 }),
+});
 
 const servers: DaemonServer[] = [];
 const clients: DaemonClient[] = [];
@@ -172,7 +182,7 @@ describe("daemon perf watch", () => {
     await daemon.stopPerfWatch(started.watchId);
   }, 15000);
 
-  it("fires alerts for a trivially true threshold", async () => {
+  it.skipIf(process.platform !== "linux")("fires alerts for a trivially true threshold", async () => {
     const { daemon } = await startFixture();
     const started = await daemon.startPerfWatch({
       target: { pid: process.pid, runtime: "unknown", source: "pid" },
@@ -234,8 +244,8 @@ describe("daemon perf watch", () => {
     expect(DaemonCommands.perfWatchPoll).toBe("perfWatchPoll");
     expect(DaemonCommands.perfWatchStop).toBe("perfWatchStop");
     const result = (await daemon.request(DaemonCommands.perfRun, {
-      tool: "jps",
-      args: ["-l"],
+      tool: "test-echo",
+      args: [],
       options: {},
     })) as { exitCode: number };
     expect(result.exitCode).toBe(0);

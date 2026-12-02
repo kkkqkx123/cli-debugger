@@ -4,6 +4,19 @@
 
 CLI 使用 **Commander** 库实现，入口在 `src/cli/index.ts`。二进制名称为 `dap`。
 
+入口只负责装配 commander program、注册 daemon `preAction` 和挂载命令组。命令实现位于 `src/cli/commands/`：
+
+| 文件 | 命令 |
+|------|------|
+| `session.ts` | `debug` / `stop` / `restart` / `sessions` |
+| `execution.ts` | `step` / `continue` / `pause` |
+| `breakpoints.ts` | `break` 及子命令 |
+| `inspection.ts` | `frame` / `context` / `eval` / `inspect` / `threads` / `thread` |
+| `daemon.ts` | `daemon` / `await` / `output` |
+| `perf/index.ts` + `perf-*.ts` | `perf` 命令组（shared / discovery / run / diagnosis / history / legacy） |
+
+命令之间共享的状态集中在 `src/cli/context.ts` 的 `CliContext`（session manager、输出模式、daemon 连接、上下文行数）以及 `requireClient` / `loadSessionState` / `saveSessionState` / `resolveThreadId` / `buildAutoContext` / `emitAutoContext` 等辅助方法。新增命令时通过参数接收 `Command`，使用 `context` 单例，不要新增模块级可变全局变量。
+
 ## 全局选项
 
 ```

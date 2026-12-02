@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect, afterEach } from "vitest";
+import os from "node:os";
 import path from "node:path";
 import {
   pipeTokenFileName,
@@ -24,7 +25,11 @@ afterEach(() => {
 describe("project-scoped sockets", () => {
   it("slugifies project names", () => {
     const socket = resolveProjectSocketPath("My Project!");
-    expect(path.basename(socket)).toBe("cli-debugger-my-project.sock");
+    if (os.platform() === "win32") {
+      expect(socket).toBe("\\\\.\\pipe\\cli-debugger-my-project");
+    } else {
+      expect(path.basename(socket)).toBe("cli-debugger-my-project.sock");
+    }
   });
 
   it("rejects empty project names", () => {
@@ -38,18 +43,24 @@ describe("project-scoped sockets", () => {
 
   it("explicit socket overrides the project default", () => {
     process.env["CLI_DEBUGGER_PROJECT"] = "demo";
-    expect(resolveSocketPath("/tmp/explicit.sock")).toBe("/tmp/explicit.sock");
+    const explicit = resolveSocketPath("/tmp/explicit.sock");
+    expect(explicit).not.toBe(resolveProjectSocketPath("demo"));
+    if (os.platform() !== "win32") {
+      expect(explicit).toBe("/tmp/explicit.sock");
+    }
   });
 });
 
 describe("token paths", () => {
-  it("places the token next to the socket", () => {
+  it.skipIf(os.platform() === "win32")("places the token next to the socket", () => {
     expect(resolveTokenPath("/tmp/cli.sock")).toBe("/tmp/cli.sock.token");
   });
 
   it("resolves bare socket names through the default directory", () => {
     const token = resolveTokenPath("my-daemon.sock");
-    expect(token.startsWith(path.dirname(resolveSocketPath("my-daemon.sock")))).toBe(true);
+    if (os.platform() !== "win32") {
+      expect(token.startsWith(path.dirname(resolveSocketPath("my-daemon.sock")))).toBe(true);
+    }
     expect(token.endsWith("my-daemon.sock.token")).toBe(true);
   });
 });

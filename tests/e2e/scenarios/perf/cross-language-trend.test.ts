@@ -18,10 +18,10 @@ import {
   evaluateGate,
   extractUnifiedMetrics,
   parseThreshold,
-} from "../../../../src/perf/gate.js";
+} from "../../../../src/perf/gate/index.js";
 import { formatTrendValue } from "../../../../src/perf/markdown.js";
 import { createPerfAnalyzer } from "../../../../src/perf/index.js";
-import type { PerfTarget } from "../../../../src/perf/types.js";
+import type { PerfTarget } from "../../../../src/perf/types/index.js";
 
 function reportFor(runtime: string, rss: number, heap?: number, gcPause?: number): unknown {
   return {

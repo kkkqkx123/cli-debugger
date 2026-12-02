@@ -2,7 +2,7 @@
  * Go runtime provider
  */
 
-import { GoProfiler } from "../api/go.js";
+import { GoProfiler } from "../profilers/go.js";
 import type { RuntimeProfilerProvider } from "./provider.js";
 
 /** Go provider backed by net/http/pprof */

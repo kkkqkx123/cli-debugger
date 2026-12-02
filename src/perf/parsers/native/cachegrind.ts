@@ -5,7 +5,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { CallProfile } from "../../types.js";
+import type { CallProfile } from "../../types/index.js";
 
 const SUMMARY_LINE = /^([ID]|LL[a-z]*)\s+(refs|misses|miss rate):\s+([\d,]+)/i;
 const FN_ROW =

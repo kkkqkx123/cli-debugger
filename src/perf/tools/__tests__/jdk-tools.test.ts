@@ -10,7 +10,7 @@ import {
   parseJavaVersion,
   resolveJdkTool,
 } from "../jdk.js";
-import type { PerfTarget } from "../../types.js";
+import type { PerfTarget } from "../../types/index.js";
 
 function jvmTarget(overrides: Partial<PerfTarget> = {}): PerfTarget {
   return {

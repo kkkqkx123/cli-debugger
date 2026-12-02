@@ -7,7 +7,7 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import type { Finding, LockAnalysisResult, PerfTarget } from "../types.js";
+import type { Finding, LockAnalysisResult, PerfTarget } from "../types/index.js";
 
 /** Options for lockAnalysis */
 export interface LockAnalysisComposeOptions {
@@ -29,7 +29,7 @@ export async function lockAnalysis(
   const findings: Finding[] = [];
 
   if ((tool === "auto" && target.runtime === "jvm") || tool === "jstack") {
-    const { ThreadDumper } = await import("../api/threads.js");
+    const { ThreadDumper } = await import("../analysis/threads.js");
     const dumps = await new ThreadDumper({ config }).series(target, {
       count: options.samples ?? 3,
       intervalMs: 1000,
@@ -59,7 +59,7 @@ export async function lockAnalysis(
   }
 
   if (tool === "async-profiler") {
-    const { JvmProfiler } = await import("../api/jvm.js");
+    const { JvmProfiler } = await import("../profilers/jvm.js");
     const profile = await new JvmProfiler({ config }).lock(target, { durationMs });
     if (profile.contentions.length > 10) {
       findings.push({ severity: "warning", code: "LOCK_CONTENTION", message: `Lock contentions: ${profile.contentions.length}` });
@@ -75,7 +75,7 @@ export async function lockAnalysis(
         ["Pass command explicitly for helgrind/drd analysis."],
       );
     }
-    const { NativeProfiler } = await import("../api/native.js");
+    const { NativeProfiler } = await import("../analysis/native/index.js");
     const profiler = new NativeProfiler({ config });
     const profile = tool === "helgrind"
       ? await profiler.helgrind(options.command)
@@ -89,7 +89,7 @@ export async function lockAnalysis(
     return { runtime: target.runtime, profile, findings };
   }
 
-  const { NativeProfiler } = await import("../api/native.js");
+  const { NativeProfiler } = await import("../analysis/native/index.js");
   try {
     const profile = await new NativeProfiler({ config }).offCpu(target, { durationMs });
     return {

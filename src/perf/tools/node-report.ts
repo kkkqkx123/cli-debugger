@@ -11,8 +11,8 @@ import path from "node:path";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { parseNodeReport, parseTraceEvents } from "../parsers/node/node-report.js";
 import { ensureJsTarget } from "./node.js";
-import { CdpTransport } from "../../protocol/js-debug/cdp-transport.js";
-import type { NodeReportSummary, PerfTarget } from "../types.js";
+import { CdpTransport } from "../../cdp/transport.js";
+import type { NodeReportSummary, PerfTarget } from "../types/index.js";
 
 /** Options for Node diagnostic operations */
 export interface RunNodeReportOptions {

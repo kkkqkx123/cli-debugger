@@ -4,7 +4,7 @@
  * Canonical names and groups for perf capabilities.
  */
 
-import type { PerfRuntime } from "../types.js";
+import type { PerfRuntime } from "../types/index.js";
 
 /** Capability grouping used for help output and filtering */
 export type PerfCapabilityGroup =

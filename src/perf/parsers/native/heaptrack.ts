@@ -8,7 +8,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { MemoryProfile } from "../../types.js";
+import type { MemoryProfile } from "../../types/index.js";
 
 const PEAK_LINE = /peak heap memory consumption:\s*([\d.]+)([KMG]?)/i;
 const ALLOC_ROW =

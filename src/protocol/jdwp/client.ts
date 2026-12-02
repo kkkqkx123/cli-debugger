@@ -6,7 +6,7 @@
 import * as net from "node:net";
 import type { DebugProtocol } from "../base.js";
 import type { DebugConfig } from "../../types/config.js";
-import type { PerfTargetHint } from "../../perf/types.js";
+import type { PerfTargetHint } from "../../types/perf.js";
 import type { EvalOptions, EvalResult, ExtendedBreakpointInfo, TypeInfo, SymbolInfo, TargetMetadata, ThreadBatchInfo, ExpandedVariable, FieldInfo, FeatureName, ExtendedDebugProtocol } from "../extended.js";
 import { DebugConfigSchema } from "../../types/config.js";
 import type { VersionInfo, Capabilities } from "../../types/metadata.js";
@@ -35,6 +35,8 @@ import * as thread from "./thread.js";
 import * as stackFrame from "./stack-frame.js";
 import * as objectReference from "./object-reference.js";
 import * as event from "./event.js";
+import { getThreadStateString, isPrimitiveTag, parseLineLocation, parseMethodLocation } from "./location.js";
+import { jdwpSignatureToType } from "./type-map.js";
 
 interface BufferedReply {
   errorCode: number;
@@ -243,8 +245,8 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
           threads.push({
             id: threadID,
             name,
-            state: this.getThreadStateString(threadStatus),
-            status: this.getThreadStateString(threadStatus),
+            state: getThreadStateString(threadStatus),
+            status: getThreadStateString(threadStatus),
             isSuspended: suspendStatus > 0,
             isDaemon: false,
             priority: 5,
@@ -431,7 +433,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
     hitCount?: number,
   ): Promise<string> {
     return this.executeCommand(async (executor) => {
-      const { className, methodName, lineNumber } = this.parseLocation(location);
+      const { className, methodName, lineNumber } = parseLineLocation(location);
 
       // Find class
       const classInfo = await vm.classByName(executor, className);
@@ -507,7 +509,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
 
   private async setMethodBreakpoint(location: string, type: 'method-entry' | 'method-exit', _condition?: string): Promise<string> {
     return this.executeCommand(async (executor) => {
-      const { className, methodName } = this.parseMethodLocation(location);
+      const { className, methodName } = parseMethodLocation(location);
 
       // Find class
       const classInfo = await vm.classByName(executor, className);
@@ -906,7 +908,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
           name: field.name,
           type: field.signature,
           value,
-          isPrimitive: this.isPrimitiveTag(tag),
+          isPrimitive: isPrimitiveTag(tag),
           isNull: value === null || value === undefined,
         };
       });
@@ -960,12 +962,12 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
       }
       const tag = tags[i] ?? 0;
       const value = values[i];
-      const isPrimitive = this.isPrimitiveTag(tag);
+      const isPrimitive = isPrimitiveTag(tag);
       const isNull = value === null || value === undefined;
 
       const entry: ExpandedVariable = {
         name: field.name,
-        type: this.jdwpSignatureToType(field.signature),
+        type: jdwpSignatureToType(field.signature),
         value,
         isPrimitive,
         isNull,
@@ -1464,105 +1466,6 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
     return null;
   }
 
-  private parseLocation(location: string): {
-    className: string;
-    methodName: string;
-    lineNumber: number;
-  } {
-    // Parse location format: "ClassName.methodName:lineNumber"
-    const lastDot = location.lastIndexOf(".");
-    const lastColon = location.lastIndexOf(":");
-
-    if (lastDot === -1 || lastColon === -1 || lastColon <= lastDot) {
-      throw new APIError(
-        ErrorType.InputError,
-        ErrorCodes.InvalidInput,
-        `Invalid location format: ${location}. Expected: ClassName.methodName:lineNumber`,
-        { location, expectedFormat: "ClassName.methodName:lineNumber" },
-      );
-    }
-
-    const className = location.substring(0, lastDot);
-    const methodName = location.substring(lastDot + 1, lastColon);
-    const lineNumber = parseInt(location.substring(lastColon + 1), 10);
-
-    if (isNaN(lineNumber)) {
-      throw new APIError(
-        ErrorType.InputError,
-        ErrorCodes.InvalidInput,
-        `Invalid line number: ${location.substring(lastColon + 1)}`,
-        { location, lineNumber: location.substring(lastColon + 1) },
-      );
-    }
-
-    return { className, methodName, lineNumber };
-  }
-
-  private parseMethodLocation(location: string): {
-    className: string;
-    methodName: string;
-  } {
-    // Parse location format: "ClassName.methodName" for method breakpoints
-    const lastDot = location.lastIndexOf(".");
-
-    if (lastDot === -1) {
-      throw new APIError(
-        ErrorType.InputError,
-        ErrorCodes.InvalidInput,
-        `Invalid method location format: ${location}. Expected: ClassName.methodName`,
-        { location, expectedFormat: "ClassName.methodName" },
-      );
-    }
-
-    const className = location.substring(0, lastDot);
-    const methodName = location.substring(lastDot + 1);
-
-    if (!methodName || methodName.includes(":")) {
-      throw new APIError(
-        ErrorType.InputError,
-        ErrorCodes.InvalidInput,
-        `Invalid method name in: ${location}`,
-        { location, methodName },
-      );
-    }
-
-    return { className, methodName };
-  }
-
-  private getThreadStateString(state: number): string {
-    switch (state) {
-      case 1:
-        return "zombie";
-      case 2:
-        return "running";
-      case 3:
-        return "sleeping";
-      case 4:
-        return "waiting-for-monitor";
-      case 5:
-        return "waiting";
-      case 6:
-        return "not-started";
-      case 7:
-        return "started";
-      default:
-        return `unknown(${state})`;
-    }
-  }
-
-  private isPrimitiveTag(tag: number): boolean {
-    return (
-      tag === 0x42 || // B - byte
-      tag === 0x43 || // C - char
-      tag === 0x44 || // D - double
-      tag === 0x46 || // F - float
-      tag === 0x49 || // I - int
-      tag === 0x4a || // J - long
-      tag === 0x53 || // S - short
-      tag === 0x5a // Z - boolean
-    );
-  }
-
   // ==================== Extended Interface ====================
 
   async eval(expression: string, threadId: string, frameIndex: number, _options?: EvalOptions): Promise<EvalResult> {
@@ -1637,7 +1540,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
         if (rawVar) {
           return {
             value: rawVar.value,
-            type: this.jdwpSignatureToType(rawVar.type),
+            type: jdwpSignatureToType(rawVar.type),
             error: undefined,
           };
         }
@@ -1652,7 +1555,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
       if (v.name === variableName || v.name === `var_0`) {
         return {
           value: v.value,
-          type: this.jdwpSignatureToType(v.type),
+          type: jdwpSignatureToType(v.type),
           error: undefined,
         };
       }
@@ -1712,7 +1615,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
 
     return {
       value,
-      type: this.jdwpSignatureToType(targetField.signature),
+      type: jdwpSignatureToType(targetField.signature),
       error: undefined,
     };
   }
@@ -1796,27 +1699,6 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
   /**
    * Convert JDWP type signature to human-readable type name
    */
-  private jdwpSignatureToType(signature: string): string {
-    if (!signature || signature.length === 0) return "unknown";
-    switch (signature[0]) {
-      case "B": return "byte";
-      case "C": return "char";
-      case "D": return "double";
-      case "F": return "float";
-      case "I": return "int";
-      case "J": return "long";
-      case "L": {
-        // Object type: "Ljava/lang/String;" -> "java.lang.String"
-        const inner = signature.substring(1, signature.length - 1);
-        return inner.replace(/\//g, ".");
-      }
-      case "S": return "short";
-      case "Z": return "boolean";
-      case "[": return `${this.jdwpSignatureToType(signature.substring(1))}[]`;
-      default: return signature;
-    }
-  }
-
   async enableBreakpoint(id: string): Promise<void> {
     const bp = this.breakpointMap.get(id);
     if (!bp) {
@@ -2021,7 +1903,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
       if (includeFields) {
         fields = rawFields.map((f) => ({
           name: f.name,
-          typeName: this.jdwpSignatureToType(f.signature),
+          typeName: jdwpSignatureToType(f.signature),
           offset: 0,
           byteSize: 0,
           isStatic: (f.modifiers & 0x0008) !== 0,

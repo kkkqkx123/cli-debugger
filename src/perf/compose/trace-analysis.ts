@@ -3,7 +3,7 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import type { Finding, PerfTarget, TraceAnalysisResult } from "../types.js";
+import type { Finding, PerfTarget, TraceAnalysisResult } from "../types/index.js";
 
 /** Options for traceAnalysis */
 export interface TraceAnalysisComposeOptions {
@@ -18,7 +18,7 @@ export async function traceAnalysis(
   deps: { config?: Partial<PerfConfig> } = {},
 ): Promise<TraceAnalysisResult> {
   const config = deps.config ?? {};
-  const { GoTraceProfiler } = await import("../api/go-trace.js");
+  const { GoTraceProfiler } = await import("../profilers/go-trace.js");
   const profiler = new GoTraceProfiler({ config });
   const summary =
     options.file !== undefined

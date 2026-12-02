@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { JdkProcess } from "../../types.js";
+import type { JdkProcess } from "../../types/index.js";
 
 /** Parse jps stdout into a process list, skipping malformed lines */
 export function parseJps(output: string): JdkProcess[] {

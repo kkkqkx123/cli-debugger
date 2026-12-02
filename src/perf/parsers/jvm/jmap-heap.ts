@@ -7,7 +7,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { GcConfig, HeapGeneration, HeapSummary } from "../../types.js";
+import type { GcConfig, HeapGeneration, HeapSummary } from "../../types/index.js";
 
 /** Heap usage parsed from GC.heap_info */
 export interface ParsedHeapInfo {

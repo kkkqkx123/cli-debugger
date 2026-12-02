@@ -5,7 +5,7 @@
  * may override thresholds and severities per rule code.
  */
 
-import type { Finding } from "../types.js";
+import type { Finding } from "../types/index.js";
 
 /** Signals available to the rule engine */
 export interface RuleContext {

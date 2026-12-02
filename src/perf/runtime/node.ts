@@ -2,7 +2,7 @@
  * Node.js runtime provider
  */
 
-import { NodeProfiler } from "../api/node.js";
+import { NodeProfiler } from "../profilers/node.js";
 import type { RuntimeProfilerProvider } from "./provider.js";
 
 /** Node provider backed by CDP */

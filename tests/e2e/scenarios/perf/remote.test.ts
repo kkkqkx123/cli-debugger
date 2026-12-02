@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPerfAnalyzer } from "../../../../src/perf/index.js";
-import { GcMonitor } from "../../../../src/perf/api/gc.js";
+import { GcMonitor } from "../../../../src/perf/analysis/gc.js";
 import { probeJstatd } from "../../../../src/perf/remote.js";
 import { readCgroupMetrics } from "../../../../src/perf/tools/system.js";
 import {

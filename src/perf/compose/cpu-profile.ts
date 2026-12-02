@@ -9,7 +9,7 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import type { CpuProfile, CpuProfileResult, PerfTarget } from "../types.js";
+import type { CpuProfile, CpuProfileResult, PerfTarget } from "../types/index.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
 import { resolveRuntimeProvider } from "../runtime/index.js";
 
@@ -76,10 +76,10 @@ export async function cpuProfile(
   }
 
   if (target.runtime === "jvm") {
-    const { JvmProfiler } = await import("../api/jvm.js");
+    const { JvmProfiler } = await import("../profilers/jvm.js");
     profile = await new JvmProfiler({ config }).asyncCpu(target, { durationMs });
   } else if (target.runtime === "go") {
-    const { GoProfiler } = await import("../api/go.js");
+    const { GoProfiler } = await import("../profilers/go.js");
     const go = new GoProfiler({ config });
     const fetched = await go.cpu(target, { durationMs });
     profile = {
@@ -93,7 +93,7 @@ export async function cpuProfile(
       })),
     };
   } else if (target.runtime === "python") {
-    const { PythonProfiler } = await import("../api/python.js");
+    const { PythonProfiler } = await import("../profilers/python.js");
     const fetched = await new PythonProfiler({ config }).record(target, { durationMs });
     profile = {
       tool: "py-spy",
@@ -106,10 +106,10 @@ export async function cpuProfile(
       })),
     };
   } else if (target.runtime === "js") {
-    const { NodeProfiler } = await import("../api/node.js");
+    const { NodeProfiler } = await import("../profilers/node.js");
     profile = await new NodeProfiler({ config }).cdpCpuProfile(target, { durationMs });
   } else {
-    const { CpuProfiler } = await import("../api/cpu.js");
+    const { CpuProfiler } = await import("../analysis/cpu.js");
     profile = await new CpuProfiler({ config }).profile(target, {
       durationMs,
       frequency: options.frequency ?? 99,
@@ -146,7 +146,7 @@ async function withSymbolization(
 ): Promise<CpuProfileResult> {
   const config = deps.config ?? {};
   try {
-    const { NativeProfiler } = await import("../api/native.js");
+    const { NativeProfiler } = await import("../analysis/native/index.js");
     const profiler = new NativeProfiler({
       config,
       ...(deps.runner === undefined ? {} : { runner: deps.runner }),

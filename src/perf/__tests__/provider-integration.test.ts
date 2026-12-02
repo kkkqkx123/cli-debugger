@@ -4,17 +4,17 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CpuProfile, OffCpuProfile, PerfTarget } from "../types.js";
+import type { CpuProfile, OffCpuProfile, PerfTarget } from "../types/index.js";
 import {
   clearRuntimeProviders,
   registerRuntimeProvider,
 } from "../runtime/provider.js";
 import { registerBuiltinRuntimeProviders, rustRuntimeProvider } from "../runtime/index.js";
-import { performanceCheckup } from "../compose/checkup.js";
-import { RustProfiler } from "../api/rust.js";
+import { performanceCheckup } from "../compose/checkup/index.js";
+import { RustProfiler } from "../profilers/rust.js";
 import { findExecutable } from "../capability.js";
 
-vi.mock("../api/system.js", () => ({
+vi.mock("../analysis/system.js", () => ({
   SystemProbe: class {
     async snapshot() {
       return {
@@ -31,7 +31,7 @@ vi.mock("../api/system.js", () => ({
   },
 }));
 
-vi.mock("../api/native.js", () => ({
+vi.mock("../analysis/native/index.js", () => ({
   NativeProfiler: class {
     async offCpu(): Promise<OffCpuProfile> {
       return {
@@ -45,7 +45,7 @@ vi.mock("../api/native.js", () => ({
   },
 }));
 
-vi.mock("../api/go.js", () => ({
+vi.mock("../profilers/go.js", () => ({
   GoProfiler: class {
     async cpu(): Promise<never> {
       throw new Error("pprof endpoint is not reachable");
@@ -53,7 +53,7 @@ vi.mock("../api/go.js", () => ({
   },
 }));
 
-vi.mock("../api/cpu.js", () => ({
+vi.mock("../analysis/cpu.js", () => ({
   CpuProfiler: class {
     async profile(): Promise<CpuProfile> {
       return {

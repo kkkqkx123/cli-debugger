@@ -7,7 +7,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { TraceSummary } from "../../types.js";
+import type { TraceSummary } from "../../types/index.js";
 
 const KV = /^\s*([A-Za-z][A-Za-z0-9 _-]+):\s*([\d.]+)\s*(ms|s|ns|us)?\s*$/;
 const GOROUTINE_LINE = /goroutine[s]?\s*[:#]?\s*(\d+)/i;

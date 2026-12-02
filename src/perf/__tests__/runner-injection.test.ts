@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { AsyncCommandHandle, CommandRunOptions, ExternalCommandRunner } from "../runners/runner.js";
-import type { CommandResult } from "../types.js";
+import type { CommandResult } from "../types/index.js";
 
 vi.mock("../capability.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../capability.js")>();
@@ -19,7 +19,7 @@ import { collectDotnetCounters } from "../tools/dotnet.js";
 import { runPhpSpySnapshot } from "../tools/php.js";
 import { runRbSpyDump, runStackProf } from "../tools/ruby.js";
 import { runCargoFlamegraph } from "../tools/rust.js";
-import { PhpProfiler } from "../api/php.js";
+import { PhpProfiler } from "../profilers/php.js";
 import { readArtifactText, removeArtifact } from "../artifacts.js";
 import { DaemonCommandRunner } from "../runners/daemon-runner.js";
 
@@ -163,7 +163,7 @@ describe("Ruby sampler selection", () => {  it("uses stackprof when rubySampler 
       JSON.stringify({ mode: "cpu", samples: 10, frames: [{ name: "work", self: 10 }] }),
     );
     const runner = createFakeRunner("");
-    const { RubyProfiler } = await import("../api/ruby.js");
+    const { RubyProfiler } = await import("../profilers/ruby.js");
     const profile = await new RubyProfiler({
       config: { rubySampler: "stackprof" },
       runner,

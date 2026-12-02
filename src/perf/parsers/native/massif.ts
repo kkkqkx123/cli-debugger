@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { MemoryProfile } from "../../types.js";
+import type { MemoryProfile } from "../../types/index.js";
 
 const SNAPSHOT = /^snapshot=(\d+)/;
 const HEAP = /^mem_heap_B=(\d+)/;

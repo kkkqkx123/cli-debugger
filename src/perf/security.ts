@@ -8,7 +8,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "./errors.js";
-import type { PerfOverhead } from "./types.js";
+import type { PerfOverhead } from "./types/index.js";
 
 /** Overhead level per tool family */
 export const OVERHEAD_LEVELS: Record<string, PerfOverhead> = {

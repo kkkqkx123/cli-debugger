@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { buildWatchTuiLines, formatWatchTargetLabel } from "../perf.js";
+import { buildWatchTuiLines, formatWatchTargetLabel } from "../commands/perf/shared.js";
 
 describe("watch TUI CLI helpers", () => {
   it("formats target labels from resolved targets", () => {

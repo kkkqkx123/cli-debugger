@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { ProcessDiscoverer } from "../../../platform/interface.js";
 import { PerfError } from "../../errors.js";
-import { TargetResolver } from "../../target.js";
+import { TargetResolver } from "../index.js";
 import type { ProcReader } from "../../tools/proc.js";
 
 const PID = 4242;

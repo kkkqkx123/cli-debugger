@@ -68,7 +68,7 @@
 | `src/perf/continuous.ts` | 扩展批量画像推送与 OTLP 指标导出，统一标签与结果汇总 |
 | `src/perf/diagnostics/diagnose.ts` | 诊断完成后按需触发导出，失败记降级 |
 | `src/cli/perf.ts` | `diagnose` 与 `watch` 增加导出选项，复用现有输出与退出码 |
-| `src/types/config.ts` 与 `src/config/loader.ts` | 增加导出相关的可选配置与环境变量映射 |
+| `src/types/config.ts` 与 `src/sdk/config/loader.ts` | 增加导出相关的可选配置与环境变量映射 |
 | `src/perf/catalog.ts` | 如需暴露导出能力，增量追加能力条目，不改已有条目 |
 
 ## 5. 安全、兼容与降级

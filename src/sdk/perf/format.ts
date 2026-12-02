@@ -5,10 +5,10 @@
  * write to stdout, mirroring the debug format module contract.
  */
 
-import { renderResultMarkdown, renderCapabilityListMarkdown } from "../../perf/output/markdown.js";
-import type { PerfCapability } from "../../perf/catalog.js";
-import type { CpuProfile, MemoryProfile } from "../../perf/types.js";
-import type { ThreadDump } from "../../perf/types.js";
+import { renderResultMarkdown, renderCapabilityListMarkdown } from "../../perf/output/markdown/index.js";
+import type { PerfCapability } from "../../perf/catalog/index.js";
+import type { CpuProfile, MemoryProfile } from "../../perf/types/index.js";
+import type { ThreadDump } from "../../perf/types/index.js";
 import type { GateResult } from "../../perf/gate/threshold.js";
 import type { DoctorReport } from "../../perf/diagnostics/doctor.js";
 

@@ -10,7 +10,7 @@ import {
 } from "../python.js";
 import { ensureJsTarget, resolveCdpEndpoint } from "../node.js";
 import { PerfError } from "../../errors.js";
-import type { PerfTarget } from "../../types.js";
+import type { PerfTarget } from "../../types/index.js";
 
 function target(overrides: Partial<PerfTarget> = {}): PerfTarget {
   return { pid: 4242, runtime: "go", source: "pid", ...overrides };

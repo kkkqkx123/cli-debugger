@@ -2,7 +2,7 @@
  * Ruby runtime provider
  */
 
-import { RubyProfiler } from "../api/ruby.js";
+import { RubyProfiler } from "../profilers/ruby.js";
 import type { RuntimeProfilerProvider } from "./provider.js";
 
 /** Ruby provider backed by rbspy */

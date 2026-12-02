@@ -13,7 +13,7 @@ import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
-import type { PerfTarget } from "../types.js";
+import type { PerfTarget } from "../types/index.js";
 import { checkPtraceAttach } from "./ptrace.js";
 
 /** Options for Ruby tool resolution */

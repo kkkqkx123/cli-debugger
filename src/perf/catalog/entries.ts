@@ -5,7 +5,7 @@
  */
 
 import type { PerfCapability, PerfCapabilityOption } from "./definition.js";
-import type { PerfRuntime } from "../types.js";
+import type { PerfRuntime } from "../types/index.js";
 
 const DURATION: PerfCapabilityOption = {
   flag: "--duration",

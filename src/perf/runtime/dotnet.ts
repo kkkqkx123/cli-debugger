@@ -2,7 +2,7 @@
  * .NET runtime provider
  */
 
-import { DotnetProfiler } from "../api/dotnet.js";
+import { DotnetProfiler } from "../profilers/dotnet.js";
 import type { RuntimeProfilerProvider } from "./provider.js";
 
 /** .NET provider backed by dotnet-trace / counters / dump */

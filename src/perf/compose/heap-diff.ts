@@ -6,7 +6,7 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import type { Finding, HeapDiffResult, HistogramResult, PerfTarget } from "../types.js";
+import type { Finding, HeapDiffResult, HistogramResult, PerfTarget } from "../types/index.js";
 
 /** Options for heapDiffAnalysis */
 export interface HeapDiffOptions {
@@ -73,11 +73,11 @@ async function sampleHistogram(
   config: Partial<PerfConfig>,
 ): Promise<HistogramResult> {
   if (target.runtime === "jvm") {
-    const { HeapAnalyzer } = await import("../api/heap.js");
+    const { HeapAnalyzer } = await import("../analysis/heap.js");
     return new HeapAnalyzer({ config }).histogram(target);
   }
   if (target.runtime === "go") {
-    const { GoProfiler } = await import("../api/go.js");
+    const { GoProfiler } = await import("../profilers/go.js");
     const profile = await new GoProfiler({ config }).heap(target);
     const rows = profile.hotSpots.slice(0, 50).map((entry) => ({
       className: entry.function,
@@ -92,7 +92,7 @@ async function sampleHistogram(
     };
   }
   if (target.runtime === "js") {
-    const { NodeProfiler } = await import("../api/node.js");
+    const { NodeProfiler } = await import("../profilers/node.js");
     return new NodeProfiler({ config }).cdpHeapSnapshot(target);
   }
   if (target.runtime === "python") {

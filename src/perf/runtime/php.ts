@@ -2,7 +2,7 @@
  * PHP runtime provider
  */
 
-import { PhpProfiler } from "../api/php.js";
+import { PhpProfiler } from "../profilers/php.js";
 import type { RuntimeProfilerProvider } from "./provider.js";
 
 /** PHP provider backed by phpspy / Xdebug */

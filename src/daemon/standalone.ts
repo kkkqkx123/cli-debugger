@@ -13,6 +13,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import "../protocol/index.js";
+import "../perf/daemon.js";
 import { DaemonServer } from "./server.js";
 import { resolveSocketPath, resolveTokenPath } from "../ipc/index.js";
 

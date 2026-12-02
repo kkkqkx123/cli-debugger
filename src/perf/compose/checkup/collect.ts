@@ -5,7 +5,7 @@
  */
 
 import type { PerfConfig } from "../../../types/config.js";
-import type { CheckupReport, Degradation, PerfTarget } from "../../types.js";
+import type { CheckupReport, Degradation, PerfTarget } from "../../types/index.js";
 import type { RuntimeProfilerProvider } from "../../runtime/provider.js";
 import type { CheckupOptions } from "./context.js";
 import { degradation } from "./context.js";
@@ -136,9 +136,9 @@ export async function collectJvm(
   options: CheckupOptions,
   config: Partial<PerfConfig>,
 ): Promise<void> {
-  const { HeapAnalyzer } = await import("../../api/heap.js");
-  const { ThreadDumper } = await import("../../api/threads.js");
-  const { GcMonitor } = await import("../../api/gc.js");
+  const { HeapAnalyzer } = await import("../../analysis/heap.js");
+  const { ThreadDumper } = await import("../../analysis/threads.js");
+  const { GcMonitor } = await import("../../analysis/gc.js");
   const heap = new HeapAnalyzer({ config });
   const threads = new ThreadDumper({ config });
   const gc = new GcMonitor({ config });
@@ -207,7 +207,7 @@ export async function collectGo(
   options: CheckupOptions,
   config: Partial<PerfConfig>,
 ): Promise<void> {
-  const { GoProfiler } = await import("../../api/go.js");
+  const { GoProfiler } = await import("../../profilers/go.js");
   const go = new GoProfiler({ config });
   try {
     const detected = await go.detect(target);
@@ -279,7 +279,7 @@ export async function collectPython(
   options: CheckupOptions,
   config: Partial<PerfConfig>,
 ): Promise<void> {
-  const { PythonProfiler } = await import("../../api/python.js");
+  const { PythonProfiler } = await import("../../profilers/python.js");
   const python = new PythonProfiler({ config });
   try {
     report.sections.threads = (await python.dump(target)) as unknown as CheckupReport["sections"]["threads"];
@@ -326,7 +326,7 @@ export async function collectNode(
   options: CheckupOptions,
   config: Partial<PerfConfig>,
 ): Promise<void> {
-  const { NodeProfiler } = await import("../../api/node.js");
+  const { NodeProfiler } = await import("../../profilers/node.js");
   const node = new NodeProfiler({ config });
   try {
     report.sections.cpu = await node.cdpCpuProfile(target, {
@@ -377,7 +377,7 @@ export async function collectNative(
     ),
   );
   await collectCpu(report, degradations, target, options, config);
-  const { SystemProbe } = await import("../../api/system.js");
+  const { SystemProbe } = await import("../../analysis/system.js");
   const probe = new SystemProbe({ config });
   try {
     report.sections.io = await probe.io(target, { durationMs: 2000, includeSyscalls: false });
@@ -398,7 +398,7 @@ export async function collectCpu(
   if (options.includeCpuProfile === false) {
     return;
   }
-  const { CpuProfiler } = await import("../../api/cpu.js");
+  const { CpuProfiler } = await import("../../analysis/cpu.js");
   const cpu = new CpuProfiler({ config });
   try {
     report.sections.cpu = await cpu.profile(target, {

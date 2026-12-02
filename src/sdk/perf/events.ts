@@ -6,7 +6,7 @@
 
 import { EventEmitter } from "node:events";
 import type { TimelinePoint } from "../../perf/diagnostics/diagnose.js";
-import type { PerfTarget } from "../../perf/types.js";
+import type { PerfTarget } from "../../perf/types/index.js";
 
 /** Profile workflow completed */
 export interface PerfProfileEvent {

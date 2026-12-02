@@ -36,7 +36,7 @@ import {
   FeatureNames,
 } from "../extended.js";
 import { APIError, ErrorType, ErrorCodes } from "../errors.js";
-import { CdpTransport, escapeRegexSpecialChars } from "./cdp-transport.js";
+import { CdpTransport, escapeRegexSpecialChars } from "../../cdp/transport.js";
 import { resolveCdpPort } from "./adapter.js";
 
 /** A CDP RemoteObject as returned in evaluation/property results */

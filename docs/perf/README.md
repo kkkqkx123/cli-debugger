@@ -30,10 +30,10 @@ cli-debugger 目前是一个覆盖 JDWP / Dlv / LLDB / DebugPy / JsDebug 五种�
 | 组合 API | `performanceCheckup` / `cpuProfile` / `cpuDiff` / `heapDiffAnalysis` / `memoryProfile` / `gcAnalysis` / `jfrAnalysis` / `traceAnalysis` / `lockAnalysis` / `ioProfile` / `hangAnalysis` / `baselineCompare` |
 | SDK 集成 | `Debugger.perf` 访问器（同 `query` / `assert` / `format` 模式）+ 独立 `createPerfAnalyzer()` 入口 + `PerfPresets` |
 | CLI 集成 | `dap perf` 完整命令组（probe / cpu / cpu-stat / off-cpu / trace / memory / gc / checkup / diff / cpu-diff / hang / lock / io / system / baseline + 各语言专属），支持 `--json` / `--output-file` / `--yes` |
-| 输出集成 | CLI 侧复用 `cli/formatter`，SDK / 报告侧复用 `output/Formatter`；report 独立渲染，支持 Markdown / JSON、脱敏与 `degradations` |
+| 输出集成 | CLI 侧复用 `cli/formatter`，SDK 字符串格式化复用 `sdk/format`，perf 报告由 `perf/output` 独立渲染；report 独立渲染，支持 Markdown / JSON、脱敏与 `degradations` |
 | daemon / 远程 | 新增 daemon `perf.*` IPC 命令，工具在目标所在主机执行；远程 JVM 通过 JMX / JFR streaming 补充，不再只依赖本机 Attach |
 | 错误模型 | `PerfError` 采用字符串错误码，需扩展 `APIError` 支持 string code 或独立实现，避免与现有 number code 冲突 |
-| 配置加载 | `DEBUGGER_PERF_*` 需扩展 `config/loader.ts` 的环境变量白名单；`plugins.perf` 需独立 Zod 校验（当前 `plugins` 为 `record<string, unknown>`） |
+| 配置加载 | `DEBUGGER_PERF_*` 需扩展 `sdk/config/loader.ts` 的环境变量白名单；`plugins.perf` 需独立 Zod 校验（当前 `plugins` 为 `record<string, unknown>`） |
 | 生产安全 | 每个工具标注开销等级（低 / 中 / 高 / STW），高风险操作需显式 `--yes` 与 `allowDestructive` 双重门禁 |
 | 设计可行性 | 协议客户端当前不暴露目标 PID（Dlv / DebugPy / LLDB / JsDebug），需先补齐 PID / 端点获取能力再实现 `PerfCapable` |
 

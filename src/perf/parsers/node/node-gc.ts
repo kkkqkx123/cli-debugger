@@ -7,7 +7,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { GcEvent } from "../../types.js";
+import type { GcEvent } from "../../types/index.js";
 
 const GC_LINE =
   /\[\d+:0x[0-9a-fA-F]+\]\s+(\d+)\s*ms:\s*(\S+)\s+([\d.]+)\s*\([^)]*\)\s*->\s*([\d.]+)\s*\([^)]*\)\s*MB.*?([\d.]+)\s*\/\s*([\d.]+)\s*ms/i;

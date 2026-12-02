@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { CallProfile } from "../../types.js";
+import type { CallProfile } from "../../types/index.js";
 
 interface XhprofEdge {
   ct?: number;

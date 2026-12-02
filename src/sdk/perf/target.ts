@@ -6,14 +6,14 @@
  * and protocol hints. Resolution itself stays in TargetResolver.
  */
 
-import { TargetResolver } from "../../perf/target.js";
+import { TargetResolver } from "../../perf/target/index.js";
 import type { ResolveTargetInput } from "../../perf/target/resolver.js";
 import { DaemonCommandRunner } from "../../perf/runners/daemon-runner.js";
 import type { PerfIpcClient } from "../../perf/runners/daemon-runner.js";
 import { SshCommandRunner, parseSshEndpoint } from "../../perf/runners/ssh-runner.js";
 import type { ExternalCommandRunner } from "../../perf/runners/runner.js";
 import { PerfError, PerfErrorCode } from "../../perf/errors.js";
-import type { PerfRuntime, PerfTarget, PerfTargetHint } from "../../perf/types.js";
+import type { PerfRuntime, PerfTarget, PerfTargetHint } from "../../perf/types/index.js";
 
 /** PID object form */
 export interface PidTargetInput {

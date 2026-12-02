@@ -14,7 +14,7 @@
  */
 
 import type { DebugConfig } from "../../types/config.js";
-import type { PerfTargetHint } from "../../perf/types.js";
+import type { PerfTargetHint } from "../../types/perf.js";
 import { CdpDebugClient } from "./cdp-client.js";
 import { resolveCdpPort } from "./adapter.js";
 

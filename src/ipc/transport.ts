@@ -98,7 +98,8 @@ export function defaultSocketDir(): string {
  * - Empty input falls back to `CLI_DEBUGGER_SOCK` or the platform default.
  * - A bare name (no path separators) is expanded into the default socket
  *   directory (see defaultSocketDir, or the pipe namespace on Windows).
- * - Named pipe paths (`\\.\pipe\...`) and absolute paths are returned as-is.
+ * - Named pipe paths (`\\.\pipe\...`) are returned as-is; other Windows paths
+ *   are slugified into a named pipe name.
  *
  * @param raw - User-provided socket path or name (optional)
  * @returns The resolved socket path
@@ -109,10 +110,16 @@ export function resolveSocketPath(raw?: string): string {
   if (raw && raw.length > 0) {
     if (raw.startsWith(WINDOWS_PIPE_PREFIX)) return raw;
     if (isWindows) {
-      // Keep absolute paths and drive-letter paths as-is instead of turning
-      // them into a named pipe name.
-      if (/^[A-Za-z]:[\\/]/.test(raw) || raw.startsWith("\\\\")) return raw;
-      return `${WINDOWS_PIPE_PREFIX}${raw.replace(/[\\/]+$/, "")}`;
+      // Windows IPC endpoints are named pipes. Bare names map directly;
+      // filesystem-looking paths are slugified into a stable pipe name.
+      const trimmed = raw.replace(/[\\/]+$/, "");
+      if (!trimmed.includes("\\") && !trimmed.includes("/")) {
+        return `${WINDOWS_PIPE_PREFIX}${trimmed}`;
+      }
+      const slug = trimmed
+        .replace(/[^A-Za-z0-9._-]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      return `${WINDOWS_PIPE_PREFIX}${slug || DEFAULT_SOCKET_NAME}`;
     }
     if (!raw.includes("/") && !raw.includes("\\")) {
       return path.join(defaultSocketDir(), raw);

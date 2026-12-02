@@ -2,9 +2,9 @@
  * Native runtime provider
  */
 
-import { CpuProfiler } from "../api/cpu.js";
-import { MemoryAnalyzer } from "../api/memory.js";
-import { NativeProfiler } from "../api/native.js";
+import { CpuProfiler } from "../analysis/cpu.js";
+import { MemoryAnalyzer } from "../analysis/memory.js";
+import { NativeProfiler } from "../analysis/native/index.js";
 import type { RuntimeProfilerProvider } from "./provider.js";
 
 /** Native provider backed by perf and valgrind */

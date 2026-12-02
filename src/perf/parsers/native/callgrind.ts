@@ -7,7 +7,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { CallProfile } from "../../types.js";
+import type { CallProfile } from "../../types/index.js";
 
 const TWO_PCT =
   /^\s*([\d.,]+)\s+\(([\d.]+)%\)\s+[\d.,]+\s+\(([\d.]+)%\)(?:\s+[\d.,]+)*\s+([\d.,]+)\s+(.+?)\s*$/;

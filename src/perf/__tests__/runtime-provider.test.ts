@@ -4,7 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cpuProfile } from "../compose/cpu-profile.js";
-import { TargetResolver } from "../target.js";
+import { TargetResolver } from "../target/index.js";
 import type { ProcReader } from "../tools/proc.js";
 import { checkPtraceAttach } from "../tools/ptrace.js";
 import {
@@ -14,7 +14,7 @@ import {
   resolveRuntimeProvider,
 } from "../runtime/provider.js";
 import { registerBuiltinRuntimeProviders } from "../runtime/index.js";
-import type { CpuProfile, PerfTarget } from "../types.js";
+import type { CpuProfile, PerfTarget } from "../types/index.js";
 
 function procFor(name: string, cmdline: string[]): ProcReader {
   return {
@@ -60,7 +60,7 @@ describe("runtime provider registry", () => {
     expect(resolveRuntimeProvider("dotnet")?.runtime).toBe("dotnet");
     expect(resolveRuntimeProvider("ruby")?.runtime).toBe("ruby");
     expect(resolveRuntimeProvider("php")?.runtime).toBe("php");
-    expect(listRuntimeProviders()).toHaveLength(4);
+    expect(listRuntimeProviders()).toHaveLength(9);
   });
 
   it("rejects duplicate registration", () => {

@@ -7,7 +7,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { NodeCpuProfile } from "../../types.js";
+import type { NodeCpuProfile } from "../../types/index.js";
 
 interface RawCallFrame {
   functionName?: string;

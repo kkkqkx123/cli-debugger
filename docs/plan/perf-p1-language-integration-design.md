@@ -546,7 +546,7 @@ tests/e2e/scenarios/perf/
 | 组合 | `src/perf/compose/{checkup,cpu-profile,memory-profile,gc-analysis}.ts` |
 | CLI | `src/cli/perf.ts`、`src/cli/formatter.ts`（如需新表格） |
 | 协议 | `src/protocol/dap/client.ts`（`runtimeName` 映射） |
-| 配置/安全 | `src/perf/presets.ts`、`src/perf/security.ts`、`src/config/loader.ts`（env 白名单） |
+| 配置/安全 | `src/perf/presets.ts`、`src/perf/security.ts`、`src/sdk/config/loader.ts`（env 白名单） |
 | 注册 | `src/perf/index.ts`、`package.json`（无新增依赖时不变） |
 | 测试 | `src/perf/__tests__/*`、`tests/e2e/scenarios/perf/*` |
 

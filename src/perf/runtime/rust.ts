@@ -2,8 +2,8 @@
  * Rust runtime provider
  */
 
-import { NativeProfiler } from "../api/native.js";
-import { RustProfiler } from "../api/rust.js";
+import { NativeProfiler } from "../analysis/native/index.js";
+import { RustProfiler } from "../profilers/rust.js";
 import type { RuntimeProfilerProvider } from "./provider.js";
 
 /** Rust provider backed by pprof-rs */

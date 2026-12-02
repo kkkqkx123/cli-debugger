@@ -5,7 +5,7 @@
  */
 
 import type { PerfConfig } from "../../../types/config.js";
-import type { CheckupReport, Degradation, Finding } from "../../types.js";
+import type { CheckupReport, Degradation, Finding } from "../../types/index.js";
 import type { RuleContext } from "../rules.js";
 
 /** Options for performanceCheckup */

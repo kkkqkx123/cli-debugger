@@ -14,7 +14,7 @@ import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
-import type { CommandResult, PerfTarget } from "../types.js";
+import type { CommandResult, PerfTarget } from "../types/index.js";
 import { probePprofEndpoint } from "./go-pprof.js";
 
 /** Options for Rust tool resolution */

@@ -9,9 +9,9 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { PerfArtifact, PerfTarget } from "./types.js";
-import type { UnifiedMetricSnapshot } from "./gate.js";
-import { extractUnifiedMetrics } from "./gate.js";
+import type { PerfArtifact, PerfTarget } from "./types/index.js";
+import type { UnifiedMetricSnapshot } from "./gate/index.js";
+import { extractUnifiedMetrics } from "./gate/index.js";
 import { createRunId, PERF_SCHEMA_VERSION } from "./schema.js";
 
 /** Verdict summary persisted with a run */

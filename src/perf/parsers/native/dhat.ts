@@ -7,7 +7,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { MemoryProfile } from "../../types.js";
+import type { MemoryProfile } from "../../types/index.js";
 
 interface DhatFrame {
   fn?: string;

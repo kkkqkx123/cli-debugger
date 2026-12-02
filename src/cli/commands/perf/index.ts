@@ -1,0 +1,62 @@
+/**
+ * dap perf — performance analysis command group
+ *
+ * Resolves targets via --pid / --port / --name / --endpoint / --jmx /
+ * --session, runs the matching PerfAnalyzer workflow and prints text or
+ * JSON. High-risk commands need both allowDestructive config (or
+ * --allow-destructive) and explicit --yes.
+ *
+ * Command groups are split by responsibility under this directory.
+ */
+
+import type { Command } from "commander";
+import { ensurePerfConfig, formatFromOptions, perfCommandState } from "./shared.js";
+import type { PerfCommandContext } from "./shared.js";
+import { registerDiagnosisCommands } from "./diagnosis.js";
+import { registerDiscoveryCommands } from "./discovery.js";
+import { registerHistoryCommands } from "./history.js";
+import { registerLegacyCommands } from "./legacy.js";
+import { registerRunCommands } from "./run.js";
+
+export function registerPerfCommands(
+  program: Command,
+  context: PerfCommandContext,
+): void {
+  const perf = program.command("perf").description("Performance analysis (prefer `run` with a capability; see `list`)");
+
+  perf.addHelpText(
+    "after",
+    [
+      "",
+      "Getting started:",
+      "  doctor                 Check tools, permissions, endpoints and config without sampling",
+      "  probe                  Discover processes or resolve a target (for history use `runs list`)",
+      "  list                   List sampling capabilities (for history use `runs list`)",
+      "  run <capability>       Run one capability, e.g. `dap perf run cpu.profile --pid 3421`",
+      "  diagnose               One-shot triage with verdict and next actions",
+      "  watch                  Continuous sampling with alerts",
+      "",
+      "History and delivery:",
+      "  runs / compare / trend  Stored runs, diffs and metric trends",
+      "  report / bundle / gate  HTML reports, incident bundles and CI regression gates",
+      "  artifacts              Local profiling artifacts (list / clean)",
+    ].join("\n"),
+  );
+
+  perf.hook("preAction", async (_thisCommand, actionCommand) => {
+    const opts = actionCommand.optsWithGlobals() as {
+      json?: boolean;
+      format?: string;
+      envelope?: boolean;
+    };
+    perfCommandState.format = formatFromOptions(opts);
+    perfCommandState.envelope = opts.envelope === true;
+    await ensurePerfConfig();
+  });
+
+  registerDiscoveryCommands(perf, context);
+  registerRunCommands(perf, context);
+  registerDiagnosisCommands(perf, context);
+  registerHistoryCommands(perf, context);
+  registerLegacyCommands(perf, context);
+}

@@ -21,7 +21,7 @@ import type {
 import { APIError, ErrorType, ErrorCodes } from "../errors.js";
 import type { EvalOptions, EvalResult, ExtendedBreakpointInfo, TargetMetadata, ExpandedVariable, TypeInfo, ThreadBatchInfo, SymbolInfo } from "../extended.js";
 import { DAPTransport, type DAPEvent } from "./transport.js";
-import type { PerfTargetHint } from "../../perf/types.js";
+import type { PerfTargetHint } from "../../types/perf.js";
 
 /**
  * DAP-specific configuration (beyond base DebugConfig)

@@ -14,7 +14,7 @@ import type {
   CommandRunOptions,
   ExternalCommandRunner,
 } from "./runner.js";
-import type { CommandResult } from "../types.js";
+import type { CommandResult } from "../types/index.js";
 
 /** SSH connection options */
 export interface SshOptions {

@@ -4,7 +4,7 @@ import {
   getPerfCapability,
   PERF_CAPABILITIES,
   suggestPerfCapabilities,
-} from "../../catalog.js";
+} from "../index.js";
 
 describe("perf capability catalog", () => {
   it("uses unique canonical names", () => {

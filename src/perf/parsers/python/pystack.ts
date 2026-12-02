@@ -7,7 +7,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { PyStackTrace } from "../../types.js";
+import type { PyStackTrace } from "../../types/index.js";
 
 const THREAD_PATTERN =
   /^Thread\s+(0x[0-9a-fA-F]+|\d+)\s*(?:\((.+)\))?\s*:\s*(.*)$/;

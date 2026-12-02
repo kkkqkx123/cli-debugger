@@ -8,7 +8,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { PythonProfile } from "../../types.js";
+import type { PythonProfile } from "../../types/index.js";
 
 const ROW_PATTERN =
   /^\s*(\S+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+(.+?)\s*$/;

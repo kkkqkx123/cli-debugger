@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { ThreadDump, ThreadEntry, ThreadState } from "../../types.js";
+import type { ThreadDump, ThreadEntry, ThreadState } from "../../types/index.js";
 
 const THREAD_HEADER = /^Thread\s+(\d+)(?:\s+\(id:\s*(\d+)\))?(?:\s+\(([^)]*)\))?/i;
 

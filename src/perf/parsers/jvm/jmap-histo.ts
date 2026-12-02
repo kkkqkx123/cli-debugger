@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { HistogramResult, HistogramRow } from "../../types.js";
+import type { HistogramResult, HistogramRow } from "../../types/index.js";
 
 /** Options for histogram parsing */
 export interface ParseHistoOptions {

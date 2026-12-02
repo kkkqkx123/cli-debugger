@@ -15,7 +15,7 @@ import type {
   ToolRequest,
 } from "../interface.js";
 import { LocalCommandRunner } from "../runners/runner.js";
-import type { CommandResult, PerfOverhead } from "../types.js";
+import type { CommandResult, PerfOverhead } from "../types/index.js";
 
 /** Definition for a command-backed tool */
 export interface CommandToolDefinition {

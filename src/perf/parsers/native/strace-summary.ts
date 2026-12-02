@@ -9,7 +9,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { SyscallSummary } from "../../types.js";
+import type { SyscallSummary } from "../../types/index.js";
 
 const ROW =
   /^\s*([\d.]+)\s+([\d.]+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([a-zA-Z0-9_]+)\s*$/;

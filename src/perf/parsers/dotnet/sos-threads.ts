@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { ThreadDump, ThreadEntry, ThreadState } from "../../types.js";
+import type { ThreadDump, ThreadEntry, ThreadState } from "../../types/index.js";
 
 const THREAD_ROW =
   /^\s*(\d+)\s+([0-9a-fA-F]+)\s+(\d+)\s+([0-9a-fA-F]+)\s+(\d+)\s+(\S+)\s*(.*)$/;

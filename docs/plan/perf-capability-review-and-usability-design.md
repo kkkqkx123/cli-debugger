@@ -695,7 +695,7 @@ src/perf/
 | `src/perf/report.ts` | 移除 4000 字符静默截断；新增 `toHtml` 入口或委托 `report/html.ts` |
 | `src/perf/types.ts` | 增量新增类型，不改旧字段 |
 | `src/types/config.ts` | `PerfConfigSchema` 增加 `storageDir`、`defaultScenario`、`timelineInterval`、`gate`、`report` |
-| `src/config/loader.ts` | 增加对应 `DEBUGGER_PERF_*` 映射 |
+| `src/sdk/config/loader.ts` | 增加对应 `DEBUGGER_PERF_*` 映射 |
 | `src/daemon/server.ts` | 若需远程 watch，新增 `perfWatch` 或复用 `perfRun` 的流式扩展（P2） |
 | `package.json` | 默认不新增依赖；HTML / 时间线用原生字符串与 SVG |
 

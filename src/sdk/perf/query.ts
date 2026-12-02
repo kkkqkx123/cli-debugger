@@ -4,8 +4,8 @@
  * Pure helpers over collected profiles and dumps.
  */
 
-import type { CpuHotSpot, CpuProfile, MemoryProfile } from "../../perf/types.js";
-import type { ThreadDump } from "../../perf/types.js";
+import type { CpuHotSpot, CpuProfile, MemoryProfile } from "../../perf/types/index.js";
+import type { ThreadDump } from "../../perf/types/index.js";
 
 /** Options for hotspot and stack filtering */
 export interface PerfHotspotFilter {

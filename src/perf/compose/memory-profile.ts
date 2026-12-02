@@ -6,7 +6,7 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import type { Finding, MemoryProfileResult, PerfTarget } from "../types.js";
+import type { Finding, MemoryProfileResult, PerfTarget } from "../types/index.js";
 import { resolveRuntimeProvider } from "../runtime/index.js";
 
 /** Options for memoryProfile */
@@ -57,7 +57,7 @@ export async function memoryProfile(
   }
 
   if (target.runtime === "jvm") {
-    const { HeapAnalyzer } = await import("../api/heap.js");
+    const { HeapAnalyzer } = await import("../analysis/heap.js");
     const heap = new HeapAnalyzer({ config });
     const [summary, histogram] = await Promise.all([
       heap.summary(target),
@@ -86,7 +86,7 @@ export async function memoryProfile(
   }
 
   if (target.runtime === "go") {
-    const { GoProfiler } = await import("../api/go.js");
+    const { GoProfiler } = await import("../profilers/go.js");
     const profile = await new GoProfiler({ config }).heap(target, { top });
     return {
       runtime: target.runtime,
@@ -116,7 +116,7 @@ export async function memoryProfile(
   }
 
   if (target.runtime === "js") {
-    const { NodeProfiler } = await import("../api/node.js");
+    const { NodeProfiler } = await import("../profilers/node.js");
     const histogram = await new NodeProfiler({ config }).cdpHeapSnapshot(target);
     return {
       runtime: target.runtime,
@@ -134,7 +134,7 @@ export async function memoryProfile(
   }
 
   if (options.command !== undefined && options.command.length > 0) {
-    const { MemoryAnalyzer } = await import("../api/memory.js");
+    const { MemoryAnalyzer } = await import("../analysis/memory.js");
     const profile = await new MemoryAnalyzer({ config }).massif(options.command, {
       timeout: options.durationMs ?? 120000,
     });

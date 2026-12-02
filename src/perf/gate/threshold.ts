@@ -4,7 +4,7 @@
  * Threshold parsing and pass/fail evaluation for CI.
  */
 
-import type { Finding } from "../types.js";
+import type { Finding } from "../types/index.js";
 import { extractUnifiedMetrics } from "./trend.js";
 import type { GateMetricName } from "./trend.js";
 export interface GateThreshold {

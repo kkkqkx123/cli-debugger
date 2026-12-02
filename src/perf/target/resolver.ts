@@ -9,7 +9,7 @@ import process from "node:process";
 import { getProcessDiscoverer } from "../../platform/process.js";
 import type { ProcessDiscoverer, ProcessInfo } from "../../platform/interface.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import type { PerfRuntime, PerfTarget, PerfTargetHint, PerfTargetSource } from "../types.js";
+import type { PerfRuntime, PerfTarget, PerfTargetHint, PerfTargetSource } from "../types/index.js";
 import { linuxProcReader } from "../tools/proc.js";
 import type { ProcReader } from "../tools/proc.js";
 import { deriveJdkHome, isLocalHost, normalizeRuntime } from "./normalize.js";

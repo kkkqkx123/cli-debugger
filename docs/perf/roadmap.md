@@ -69,10 +69,10 @@ graph LR
 |------|------|
 | `tools/jdk.ts`：基于 `java.home` 的 JDK 工具路径解析与版本匹配 | 工具发现 |
 | parsers：`jps` / `jmap-heap` / `jmap-histo` / `jstack` / `jstat` | 解析器 + fixture 测试 |
-| `api/prober.ts`：`PerfProber`（listJvms / pid / byPort / byName / fromSession） | 高层 API |
-| `api/heap.ts`：`HeapAnalyzer`（summary / histogram / dump / inspect） | 高层 API |
-| `api/threads.ts`：`ThreadDumper`（dump / stateStats / series，含死锁解析） | 高层 API |
-| `api/gc.ts`：`GcMonitor`（sampleOnce / sample / cancel） | 高层 API |
+| `analysis/prober.ts`：`PerfProber`（listJvms / pid / byPort / byName / fromSession） | 高层 API |
+| `analysis/heap.ts`：`HeapAnalyzer`（summary / histogram / dump / inspect） | 高层 API |
+| `analysis/threads.ts`：`ThreadDumper`（dump / stateStats / series，含死锁解析） | 高层 API |
+| `analysis/gc.ts`：`GcMonitor`（sampleOnce / sample / cancel） | 高层 API |
 | JDWP：实现 `resolvePerfTargetHint`（Phase 0.5 契约） | 协议联动 |
 | 集成测试：启动真实 JVM fixture（复用 `tests/e2e/fixtures/java/SimpleProgram.java`），验证 jps 发现 -> jmap 堆摘要 -> jstack 转储全链路 | 测试 |
 
@@ -85,13 +85,13 @@ graph LR
 | 任务 | 产物 |
 |------|------|
 | Go：`tools/go-pprof.ts`（HTTP 抓取 + 纯 JS pprof 解析，`go tool pprof` 可选）+ parsers `pprof.ts` | Go 工具 |
-| Go：`api/go.ts`：`GoProfiler`（cpu / heap / goroutine / block / mutex）+ `detect()` pprof 端点探测 | 高层 API |
+| Go：`profilers/go.ts`：`GoProfiler`（cpu / heap / goroutine / block / mutex）+ `detect()` pprof 端点探测 | 高层 API |
 | Dlv：Phase 0.5 补齐 `ProcessPid` 后实现 `resolvePerfTargetHint`（附带 pprof 端点探测） | 协议联动 |
 | Python：`tools/python.ts`（py-spy / cProfile / tracemalloc 封装）+ parsers `pystack.ts` / `pstats.ts` | Python 工具 |
-| Python：`api/python.ts`：`PythonProfiler`（dump / top / record / runCProfile / traceMemory / objects） | 高层 API |
+| Python：`profilers/python.ts`：`PythonProfiler`（dump / top / record / runCProfile / traceMemory / objects） | 高层 API |
 | DebugPy：Phase 0.5 解析 DAP `process` 事件后实现 `resolvePerfTargetHint`（附带解释器信息） | 协议联动 |
 | Node：`tools/node.ts`（--cpu-prof / --heap-prof / --trace-gc / --prof-process）+ parsers `node-cpuprofile.ts` / `node-gc.ts` | Node 工具 |
-| Node：`api/node.ts`：`NodeProfiler`（parseCpuProfile / parseGcLog / cdpCpuProfile / cdpHeapSnapshot / launch）；复用 `CdpTransport` 新增 `Profiler` / `HeapProfiler` 域 | 高层 API |
+| Node：`profilers/node.ts`：`NodeProfiler`（parseCpuProfile / parseGcLog / cdpCpuProfile / cdpHeapSnapshot / launch）；复用 `CdpTransport` 新增 `Profiler` / `HeapProfiler` 域 | 高层 API |
 | JsDebug：Phase 0.5 暴露 `cdpPort` 后实现 `resolvePerfTargetHint` | 协议联动 |
 | 集成测试：Go fixture（`tests/e2e/fixtures/go/` 开启 pprof）验证 pprof 全链路；Python/Node 真实进程验证 py-spy / CDP | 测试 |
 
@@ -103,13 +103,13 @@ graph LR
 
 | 任务 | 产物 |
 |------|------|
-| JVM：`tools/jfr.ts` + `parsers/jfr.ts` + `api/jvm.ts`（JFR），`tools/async-profiler.ts`（wall/alloc/lock） | JFR / async-profiler |
+| JVM：`tools/jfr.ts` + `parsers/jfr.ts` + `profilers/jvm.ts`（JFR），`tools/async-profiler.ts`（wall/alloc/lock） | JFR / async-profiler |
 | JVM：`jinfo`、`jhsdb`、`jattach`、`jcmd VM.native_memory` | JDK 诊断补充 |
-| Go：`tools/go-trace.ts` + `parsers/go-trace.ts` + `api/go-trace.ts`（trace / fgprof / bench profile） | Go trace |
+| Go：`tools/go-trace.ts` + `parsers/go-trace.ts` + `profilers/go-trace.ts`（trace / fgprof / bench profile） | Go trace |
 | Python：pyinstrument / scalene / line_profiler / viztracer / objgraph | Python 增强 |
-| Node：`tools/node-report.ts` + `parsers/node-report.ts` + `api/node-report.ts`（诊断报告 / trace_events / perf_hooks / heapsnapshot） | Node 诊断 |
+| Node：`tools/node-report.ts` + `parsers/node-report.ts` + `profilers/node-report.ts`（诊断报告 / trace_events / perf_hooks / heapsnapshot） | Node 诊断 |
 | 原生：cachegrind / helgrind / drd / perf off-cpu / c2c / lock / bcc / gdb / symbol quality | 原生增强 |
-| 系统：`tools/system.ts` + `parsers/system.ts` + `api/system.ts`（pidstat / IO / smaps_rollup / cgroup / 容器） | 系统资源 |
+| 系统：`tools/system.ts` + `parsers/system.ts` + `analysis/system.ts`（pidstat / IO / smaps_rollup / cgroup / 容器） | 系统资源 |
 | 组合：`cpuDiff` / `jfrAnalysis` / `traceAnalysis` / `lock` / `ioProfile` | 组合 API |
 | 测试：JFR fixture、trace fixture、helgrind 输出、Node 诊断报告 fixture | 测试 |
 
@@ -124,9 +124,9 @@ graph LR
 | `capability.ts` 扩展：`perf_event_paranoid` 读取 + 试运行探测 | perf 能力探测 |
 | `tools/perf.ts`：`perf stat` / `record` / `report --stdio` / `--folded` 封装 | perf 工具 |
 | parsers：`perf-stat` / `perf-report`（含 folded 解析） | 解析器 + fixture 测试 |
-| `api/cpu.ts`：`CpuProfiler`（stat / profile / foldedStacks / top） | 高层 API |
-| `tools/valgrind.ts` + parsers `callgrind.ts` / `massif.ts`；`api/memory.ts`：`MemoryAnalyzer`（massif / heaptrack / gperftoolsHeap / memcheck） | 原生内存工具 |
-| `tools/syscall.ts` + parser `strace-summary.ts`；`api/syscall.ts`：`SyscallTracer`（summary / librarySummary / trace） | 系统调用工具 |
+| `analysis/cpu.ts`：`CpuProfiler`（stat / profile / foldedStacks / top） | 高层 API |
+| `tools/valgrind.ts` + parsers `callgrind.ts` / `massif.ts`；`analysis/memory.ts`：`MemoryAnalyzer`（massif / heaptrack / gperftoolsHeap / memcheck） | 原生内存工具 |
+| `tools/syscall.ts` + parser `strace-summary.ts`；`analysis/syscall.ts`：`SyscallTracer`（summary / librarySummary / trace） | 系统调用工具 |
 | LLDB：Phase 0.5 暴露 `pid()` 后实现 `resolvePerfTargetHint`（native 目标） | 协议联动 |
 | 与调试协同：JDWP suspend 后采样（保证符号稳定） | 集成点 |
 | 集成测试：Linux 环境对真实进程执行 `perf stat` / `valgrind massif`（无权限则标记 skip） | 测试 |
@@ -170,7 +170,7 @@ graph LR
 
 | 路线图任务 | 落点 |
 |------|------|
-| `remote.ts`：JMX / `jstatd` / JFR streaming | `remote.ts`（`parseJstatdEndpoint` / `probeJstatd` / `isJstatdEndpoint` + JMX 解析/探活）；`tools/jdk.ts#runJstatRemote`（`jstat -gc vmid@host` 走 RMI，无需本机 Attach）；`api/gc.ts#sampleRemote`；`compose/gc-analysis.ts` + `checkup` 的 jstatd 分支；`api/jvm.ts#jfrStream` 轮询实现（start→周期 dump→parse→onSample，cancel 停止） |
+| `remote.ts`：JMX / `jstatd` / JFR streaming | `remote.ts`（`parseJstatdEndpoint` / `probeJstatd` / `isJstatdEndpoint` + JMX 解析/探活）；`tools/jdk.ts#runJstatRemote`（`jstat -gc vmid@host` 走 RMI，无需本机 Attach）；`analysis/gc.ts#sampleRemote`；`compose/gc-analysis.ts` + `checkup` 的 jstatd 分支；`profilers/jvm.ts#jfrStream` 轮询实现（start→周期 dump→parse→onSample，cancel 停止） |
 | daemon artifact 拉取与清理 | `DaemonCommands.perfArtifact` + 服务端白名单/大小限制 + `DaemonCommandRunner.pullArtifact`；`keepArtifacts` / `maxOutputBytes` 清理策略 |
 | SSH transport | `src/perf/ssh-runner.ts`（`parseSshEndpoint` / `quoteShellArg` / `buildSshCommand` + `SshCommandRunner implements ExternalCommandRunner` + `probeSshHost`）；`PerfTarget.sshEndpoint`；CLI `dap perf exec --ssh` |
 | Pyroscope / Alloy / Parca 持续上报 | `src/perf/continuous.ts`（`pushFoldedStacks` 通用 HTTP 推送，`pushPyroscope` / `pushPprofFile` 按 `POST /ingest?name=&format=` 构造，兼容 Alloy `pyroscope.receive_http`；Parca 侧复用 folded 文本推送） |

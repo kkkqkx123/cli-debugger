@@ -3,7 +3,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { TargetResolver } from "../../target.js";
+import { TargetResolver } from "../../target/index.js";
 import {
   describeRemoteTarget,
   isJstatdEndpoint,

@@ -7,18 +7,17 @@ Always use English in code, comments, logging, error info or other string litera
 
 ## Project Overview
 
-`cli-debugger` is a **multi-language debugging CLI client with DSL support** built with TypeScript. The core objective of this project is to provide a lightweight, programmable debugging tool that supports various debugging protocols (such as JDWP, DAP, etc.) and offers both command-line interface and programmatic API for debugging scenarios across different programming languages.
+`cli-debugger` is a **multi-language debugging CLI and programmable SDK** built with TypeScript. The core objective is a lightweight, scriptable debugging tool that supports multiple protocols (JDWP, DLV, LLDB, DAP-based debuggers, CDP) and exposes both a command-line interface and a programmatic API.
 
 ### Key Features
 
-- **Programmable API**: Provides TypeScript/JavaScript API for scripting debug workflows
-- **DSL Support**: Chainable API builder for fluent debug operation sequences
-- **Multi-Protocol Support**: Unified `DebugProtocol` interface with protocol-specific implementations (JDWP, DAP, etc.)
-- **Stateless Execution**: Each command establishes an independent connection, ideal for scripting and automation
-- **Optional Watch Mode**: Supports real-time observation of debugging state changes
-- **Flexible Output Formats**: Offers text, JSON, and table output formats
-- **Configuration Management**: Supports config files and environment variables
-- **Cross-Platform Compatibility**: Compatible with Windows, macOS, and Linux (Node.js 22+)
+- **Programmable API**: The `Debugger` SDK is the chainable, event-driven replacement for the former DSL layer
+- **Multi-Protocol Support**: Unified `DebugProtocol` interface with protocol-specific implementations
+- **Persistent Sessions**: Optional daemon that owns sessions, buffers events and supports `await` semantics across CLI processes
+- **Performance Domain**: `dap perf` and `cli-debugger/perf` provide cross-language CPU/memory/GC/trace analysis
+- **Flexible Output Formats**: Text, JSON and table output for the CLI; string renderers for the SDK
+- **Configuration Management**: TOML files, environment variables and CLI flags merged through Zod-validated configuration
+- **Cross-Platform Compatibility**: Windows, macOS and Linux (Node.js 22+)
 
 ---
 
@@ -26,49 +25,62 @@ Always use English in code, comments, logging, error info or other string litera
 
 ### Programming Language
 
-**TypeScript 5.9+** (ESM)
+**TypeScript 6.x** (ESM)
 
 ### Core Dependencies
 
 - **zod v4.3.6**: Runtime validation for configuration and inputs
-- **commander v12.0.0**: CLI framework for building the command structure
-- **chalk v5.3.0**: Colored terminal output
-- **ws v8.16.0**: WebSocket support for streaming mode
+- **commander v14.x**: CLI framework for building the command structure
+- **chalk v5.6.x**: Colored terminal output
+- **ws v8.20.x**: WebSocket support for CDP and streaming
 
 ### Dev Dependencies
 
-- **typescript v5.9.3**: TypeScript compiler
-- **vitest v4.0.18**: Unit testing framework
-- **@vitest/coverage-v8 v4.0.18**: Code coverage
-- **eslint v10.0.0**: Code linting
-- **prettier v3.8.1**: Code formatting
-- **rimraf v6.1.2**: Directory cleanup
+- **typescript v6.0.x**: TypeScript compiler
+- **vitest v4.1.x**: Unit testing framework
+- **@vitest/coverage-v8 v4.0.x**: Code coverage
+- **eslint v10.x**: Code linting
+- **prettier v3.8.x**: Code formatting
+- **rimraf v6.1.x**: Directory cleanup
 
 ### Project Architecture
 
-- Single package structure with organized directory hierarchy
-- Layered design: `protocol/` (Interface Layer) → `jdwp/` (Implementation Layer) → `dsl/` (DSL Layer) → `cli/` (Command Layer)
+- Single package structure with explicit subpath exports
+- Layered design: `types/` → `protocol/` + `cdp/` → `session/` → `daemon/` + `sdk/` → `cli/`
+- `perf/` is an independent domain that may depend on `types/` and `cdp/`, never on `cli/` or `daemon/`
 - ESM module system with NodeNext resolution
 
 ## Project Structure
 
 ```
 cli-debugger/
-├── src/                           # Source code root
-│   ├── index.ts                   # Public API exports
-│   ├── protocol/                  # Protocol layer
-│   ├── dsl/                       # DSL layer
-│   ├── cli/                       # CLI implementation
-│   │   ├── commands/              # Command implementations
-│   │   └── utils/
-│   └── monitor/                   # Watch mode
-│
-├── ref/                           # Reference implementation (Go version)
-│   └── ...
-│
-├── package.json                   # Project configuration
-├── tsconfig.json                  # TypeScript configuration
-└── vitest.config.ts               # Vitest configuration
+├── src/
+│   ├── index.ts                   # Library entry: types + session + SDK (+ protocol registration)
+│   ├── types/                     # Cross-layer data contracts (including PerfTargetHint)
+│   ├── protocol/                  # DebugProtocol interface, registry and implementations
+│   │   ├── jdwp/ dlv/ lldb/ dap/ py-debug/ js-debug/
+│   │   └── base.ts client.ts errors.ts extended.ts
+│   ├── cdp/                       # Shared Chrome DevTools Protocol transport
+│   ├── session/                   # In-process session state (SessionManager)
+│   ├── daemon/                    # Persistent session service (IPC server/client, target launch)
+│   ├── ipc/                       # Length-prefixed JSON transport and socket paths
+│   ├── sdk/                       # Public programmatic API (Debugger/query/assert/format/config/perf)
+│   ├── perf/                      # Performance domain
+│   │   ├── analysis/              # Generic analyzers and native symbolization
+│   │   ├── profilers/             # Language-specific profilers
+│   │   ├── parsers/ tools/ runners/ compose/ diagnostics/
+│   │   └── types/ catalog/ gate/ target/ output/ jmx/ runtime/
+│   ├── cli/
+│   │   ├── index.ts               # Program assembly and daemon preAction
+│   │   ├── context.ts             # CliContext (shared state + session helpers)
+│   │   └── commands/              # Command groups (session, execution, breakpoints, inspection, daemon, perf)
+│   └── platform/                  # Process discovery used by perf target resolution
+├── docs/                          # Design, plans, protocol notes
+├── skills/                        # Agent-oriented project guides
+├── tests/                         # e2e and daemon-e2e suites
+├── package.json
+├── tsconfig.json
+└── vitest.config.ts
 ```
 
 ---
@@ -105,48 +117,37 @@ const client = await createClient({
 
 **Configuration Validation**: Uses Zod schema for runtime validation with automatic type inference.
 
-### 2. DSL System (`src/dsl/`)
+### 2. Session and Daemon (`src/session/`, `src/daemon/`)
 
-The DSL provides a **chainable API builder** for fluent debug operation sequences:
+`SessionManager` owns in-process protocol clients and the active thread/frame state. The daemon wraps the same manager for persistent sessions: `DaemonServer` owns sessions, buffers events per session and serves length-prefixed JSON over IPC; `DaemonClient` and `DaemonProtocolClient` expose that state to the CLI and SDK. `daemon/launch.ts` builds and manages target processes.
 
-```typescript
-const dsl = new DebugDSL({ protocol: "jdwp", port: 5005 });
+### 3. SDK (`src/sdk/`)
 
-await dsl.run(async (debug) => {
-  await debug
-    .thread("main")
-    .suspend()
-    .breakpointAt("com.example.Main", 42)
-    .inspectVariables()
-    .resume();
-});
-```
+The SDK is the public programmatic surface: `Debugger` (chainable and event-driven), `query`, `assert`, `format`, `config` and the `sdk/perf` facade. The former `DebugDSL` module no longer exists; use `Debugger` instead.
 
-**Key Features**:
+### 4. Performance Domain (`src/perf/`)
 
-- Thread selection and management
-- Chainable operation sequences
-- Access to underlying `DebugProtocol` client for advanced operations
-- Automatic resource cleanup (connection close on completion)
+`perf` is a self-contained domain organized by responsibility: language profilers (`profilers/`), generic analyzers (`analysis/`), tool runners (`tools/`, `runners/`), artifact parsers (`parsers/`), composition workflows (`compose/`), diagnostics, reporting and the capability catalog. Protocol clients expose `PerfTargetHint` from `types/`; the perf domain must not be imported by `protocol/`.
 
-### 3. Configuration System
+### 5. Configuration System (`src/sdk/config/`)
 
-**Configuration loading** supports multiple sources with priority:
+Configuration is loaded from TOML files and environment variables, then validated with Zod and merged in this priority order:
 
 1. Default values (defined in Zod schema)
-2. Configuration files (YAML/TOML)
-3. Environment variables (`DEBUGGER_PROTOCOL`, `DEBUGGER_HOST`, etc.)
-4. Command-line flags
+2. Global config (`~/.config/debugger/config.toml`)
+3. Project config (`.debugger.toml`)
+4. Environment variables (`DEBUGGER_*`)
+5. Command-line flags
 
-Configuration validation is enforced at runtime using Zod schemas.
+Use `ConfigBuilder`/`Presets` for programmatic configuration and `ConfigLoader` for file/environment loading.
 
-### 4. Output Formatting (`src/cli/utils/formatter.ts`)
+### 6. Output and Formatting
 
-The formatter supports unified output methods:
+- CLI output goes through `src/cli/formatter.ts` (`writeResult`, `writeTable`, `writeError`, context rendering).
+- SDK string formatting lives in `src/sdk/format/`.
+- `src/perf/output/` renders perf reports (Markdown, HTML, bundles).
 
-- `formatVersion()`, `formatThreads()`, `formatStack()`, `formatVariables()`, `formatBreakpoints()`, `formatEvent()`, `formatError()`
-
-Formatters are created through factory functions and support text, JSON, and table formats.
+There is no separate `src/output/` or `src/monitor/` module.
 
 ## Key Commands and Usage
 
@@ -168,25 +169,23 @@ npm test -- <path>
 
 ```powershell
 # CLI usage (after build)
-debugger --help
-debugger version
-debugger --host 192.168.1.100 --port 5005 threads
-debugger --json stack --thread-id 1
-debugger --watch --interval 2 threads
+dap --help
+dap --host 192.168.1.100 --port 5005 threads
+dap --json stack --thread-id 1
+dap --daemon debug jdwp --program Main
 
 # Programmatic API usage
-import { createClient, DebugDSL } from 'cli-debugger';
+import { createClient, Debugger, Presets } from 'cli-debugger';
 
-// Direct API
+// Direct protocol client
 const client = await createClient({ protocol: 'jdwp', port: 5005 });
 const threads = await client.threads();
 await client.suspend(threads[0].id);
 
-// DSL
-const dsl = new DebugDSL({ protocol: 'jdwp', port: 5005 });
-await dsl.run(async (debug) => {
-  await debug.thread('main').suspend().inspectVariables().resume();
-});
+// SDK
+const dbg = await Debugger.connect(Presets.jdwp(5005));
+await dbg.breakpoint('com.example.App:42');
+await dbg.continue();
 ```
 
 ---
@@ -203,12 +202,13 @@ await dsl.run(async (debug) => {
 
 - Use strict TypeScript compiler options
 - Avoid `any` type; use `unknown` when type is truly dynamic
-- Export interfaces and types from `protocol/types.ts`
+- Export cross-layer interfaces and data contracts from `src/types/`
+- Export protocol-specific contracts from their protocol module
 - Use Zod schema inference for configuration types (`z.infer<typeof Schema>`)
 
 ### Testing
 
-- Write unit tests for protocol implementations (mock network operations). Place in `__tests__` in the same path.
-- Write e2e tests for CLI commands. Place in `tests` folder.
-- Use Vitest's `describe`, `it`, `expect` pattern
-- Test coverage should target protocol layer and DSL builder
+- Unit tests live in `__tests__` next to the module under test.
+- E2E suites live in `tests/e2e/`; daemon end-to-end tests live in `tests/daemon-e2e/`.
+- `npm test` runs deterministic unit tests only. Use `npm run test:e2e` or `npm run test:daemon-e2e` for toolchain-dependent suites.
+- Use Vitest's `describe`, `it`, `expect` pattern.

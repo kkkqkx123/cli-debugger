@@ -6,7 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { CpuHotSpot, CpuProfile, MemoryProfile } from "../../types.js";
+import type { CpuHotSpot, CpuProfile, MemoryProfile } from "../../types/index.js";
 
 interface SpxFunction {
   name?: string;

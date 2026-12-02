@@ -70,7 +70,7 @@ CLI 在原生相关的 CPU 采样入口上增加可选的 `--symbolize` 开关�
 | `src/perf/tools/perf.ts` | 如需补充执行参数，只扩展现有采样与上报函数，不新增采样器 |
 | `src/perf/compose/cpu-profile.ts` | 采样后按需调用符号化流水线，失败记降级 |
 | `src/cli/perf.ts` | 原生 CPU 入口增加 `--symbolize`，透传二进制与调试服务选项 |
-| `src/types/config.ts` 与 `src/config/loader.ts` | 增加调试信息服务地址等可选配置与环境变量映射 |
+| `src/types/config.ts` 与 `src/sdk/config/loader.ts` | 增加调试信息服务地址等可选配置与环境变量映射 |
 | `src/perf/security.ts` | 明确符号化工具的开销等级 |
 
 ## 5. 安全、兼容与降级

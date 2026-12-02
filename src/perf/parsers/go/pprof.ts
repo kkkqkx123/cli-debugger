@@ -7,7 +7,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { GoHotSpot, GoProfile } from "../../types.js";
+import type { GoHotSpot, GoProfile } from "../../types/index.js";
 
 const HEADER_PATTERN =
   /Showing nodes accounting for\s+(.+?),\s+([\d.]+)%\s+of\s+(.+?)\s+total/i;

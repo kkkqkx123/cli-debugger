@@ -9,7 +9,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { GoroutineDump, GoroutineEntry } from "../../types.js";
+import type { GoroutineDump, GoroutineEntry } from "../../types/index.js";
 
 const TOTAL_PATTERN = /goroutine profile:\s*total\s+(\d+)/i;
 const LEGACY_HEADER = /^goroutine\s+(\d+)\s+\[([^\]]+)\]/;

@@ -16,7 +16,7 @@ import { readArtifactText } from "../artifacts.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
-import type { PerfTarget } from "../types.js";
+import type { PerfTarget } from "../types/index.js";
 
 /** API key environment variable for dotnet-monitor */
 export const DOTNET_MONITOR_KEY_ENV = "DEBUGGER_PERF_DOTNET_MONITOR_KEY";

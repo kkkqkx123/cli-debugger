@@ -1,4 +1,4 @@
-import type { PerfRuntime } from "../types.js";
+import type { PerfRuntime } from "../types/index.js";
 
 /**
  * Target normalization

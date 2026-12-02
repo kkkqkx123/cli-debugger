@@ -10,7 +10,7 @@ import fs from "node:fs";
 import process from "node:process";
 import { getPerfTool, listPerfToolNames } from "../registry.js";
 import { readPerfEventParanoid, readPtraceScope } from "../tools/proc.js";
-import type { PerfRuntime, PerfTarget } from "../types.js";
+import type { PerfRuntime, PerfTarget } from "../types/index.js";
 import type { PerfConfig } from "../../types/config.js";
 import { PERF_SCHEMA_VERSION } from "../schema.js";
 

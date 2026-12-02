@@ -5,8 +5,8 @@
  */
 
 import type { PerfClient } from "./client.js";
-import type { GateMetricName } from "../../perf/gate.js";
-import { evaluateGate, parseThreshold } from "../../perf/gate.js";
+import type { GateMetricName } from "../../perf/gate/index.js";
+import { evaluateGate, parseThreshold } from "../../perf/gate/index.js";
 
 /** Options for perf assertions */
 export interface PerfAssertOptions {
