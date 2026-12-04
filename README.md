@@ -7,6 +7,7 @@
 ✅ 核心协议层（JDWP/DLV/LLDB/py-debug/js-debug）与会话管理
 ✅ Daemon 持久会话（IPC + 事件缓冲 + await 语义）
 ✅ 性能分析能力域（`dap perf` + `cli-debugger/perf`，见 docs/perf）
+✅ SDK 无头调试闭环 P0（launch/attach、waitForStop、输出采集、递归变量、断点 hitCount）
 
 ## 项目结构
 
@@ -173,6 +174,32 @@ dap daemon stop                    # 停止 daemon（关闭全部会话）
 ```
 
 ### SDK 用法
+
+无头调试闭环（AI Agent / CI）：
+
+```typescript
+import { Debugger } from "cli-debugger";
+
+const dbg = await Debugger.launch({
+  program: "app.py",
+  args: ["--input", "data.json"],
+});
+
+await dbg.breakpoint("app.py:42", { condition: "i > 5", hitCount: 1 });
+const stop = await dbg.waitForStop({ timeout: 30_000 });
+if (stop) {
+  const detail = await dbg.inspect("payload", { depth: 2 });
+  console.log(stop.type, stop.location, detail?.children?.length ?? 0);
+}
+
+for (const line of dbg.output()) {
+  console.log(`${line.stream}: ${line.text}`);
+}
+
+await dbg.terminate();
+```
+
+会话托管与 daemon 模式：
 
 ```typescript
 import { Debugger } from "cli-debugger";

@@ -89,6 +89,28 @@ describe("JsDebugClient (CDP)", () => {
     expect((output!.data as string[])[0]).toBe("hello");
   });
 
+  it("deduplicates console output mirrored by the Log domain", async () => {
+    const client = new JsDebugClient(base());
+    const handleConsole = (
+      client as unknown as {
+        handleConsoleApi: (params: Record<string, unknown>) => void;
+      }
+    ).handleConsoleApi.bind(client);
+    const handleLog = (
+      client as unknown as {
+        handleLogEntry: (params: Record<string, unknown>) => void;
+      }
+    ).handleLogEntry.bind(client);
+
+    handleConsole({ args: [{ type: "string", value: "dupe" }] });
+    handleLog({ entry: { source: "stdout", text: "dupe\n" } });
+
+    const output = await client.waitForEvent(1000);
+    expect(output?.type).toBe("output");
+    expect((output!.data as string[])[0]).toBe("dupe");
+    expect(await client.waitForEvent(200)).toBeNull();
+  });
+
   it("simulates hit counts by resuming until the target hit is reached", async () => {
     const client = new JsDebugClient(base());
     const handlePaused = (

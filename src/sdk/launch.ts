@@ -1,0 +1,153 @@
+/**
+ * SDK launch and attach configuration
+ *
+ * Normalizes user-facing launch/attach options into a DebugConfig and wraps
+ * the daemon target launcher so the SDK can own the spawned process.
+ */
+
+import type { DebugConfig } from "../types/config.js";
+import { DebugConfigSchema } from "../types/config.js";
+import { launchTarget } from "../daemon/launch.js";
+import type { TargetController } from "../daemon/backend.js";
+import { detectProtocol } from "./config/presets.js";
+
+const DEFAULT_PORTS: Record<string, number> = {
+  jdwp: 5005,
+  dlv: 2345,
+  lldb: 12345,
+  "py-debug": 5678,
+  debugpy: 5678,
+  "js-debug": 9229,
+};
+
+const DEFAULT_HOST = "127.0.0.1";
+const DEFAULT_TIMEOUT = 30000;
+
+/** Options for starting a debug target from the SDK */
+export interface LaunchOptions {
+  /** Protocol name; auto-detected from program when omitted */
+  protocol?: string;
+  /** Program, script, class or binary to debug */
+  program: string;
+  /** Program arguments */
+  args?: string[];
+  /** Alias for args */
+  launchArgs?: string[];
+  host?: string;
+  port?: number;
+  timeout?: number;
+  cwd?: string;
+  env?: Record<string, string>;
+  /** Custom command used to start the target/adapter */
+  launchCommand?: string;
+  /** DAP launch configuration merged into the adapter request */
+  launchConfig?: Record<string, unknown>;
+  /** LLDB target executable */
+  target?: string;
+  [key: string]: unknown;
+}
+
+/** Options for attaching to an already running debug endpoint */
+export interface AttachOptions {
+  /** Protocol name */
+  protocol?: string;
+  host?: string;
+  port?: number;
+  timeout?: number;
+  /** PID for process attach; only supported by LLDB */
+  pid?: number;
+  /** LLDB target executable (required for LLDB attach) */
+  target?: string;
+  [key: string]: unknown;
+}
+
+/** Resolve the protocol for a launch request */
+export function resolveLaunchProtocol(options: LaunchOptions): string {
+  if (options.protocol !== undefined && options.protocol.length > 0) {
+    return options.protocol;
+  }
+  const detected = detectProtocol(options.program);
+  if (detected === undefined) {
+    throw new Error(
+      `Cannot detect a debug protocol for '${options.program}'. Pass protocol explicitly.`,
+    );
+  }
+  return detected;
+}
+
+/**
+ * Normalize launch options into a validated configuration.
+ * @param options - User-provided launch options
+ * @returns Validated DebugConfig carrying protocol-specific extras
+ */
+export function normalizeLaunchConfig(options: LaunchOptions): DebugConfig {
+  const program = options.program;
+  if (typeof program !== "string" || program.length === 0) {
+    throw new Error("Launch requires a non-empty 'program' option");
+  }
+
+  const protocol = resolveLaunchProtocol(options);
+  const launchArgs = options.args ?? options.launchArgs;
+  const config: Record<string, unknown> = {
+    ...options,
+    protocol,
+    host: options.host ?? DEFAULT_HOST,
+    port: options.port ?? DEFAULT_PORTS[protocol] ?? 5005,
+    timeout: options.timeout ?? DEFAULT_TIMEOUT,
+    program,
+    launch: true,
+  };
+
+  if (launchArgs !== undefined) {
+    config["launchArgs"] = launchArgs;
+  }
+  if (protocol === "lldb" && config["target"] === undefined) {
+    config["target"] = program;
+  }
+
+  return DebugConfigSchema.parse(config);
+}
+
+/**
+ * Normalize attach options into a validated configuration.
+ * @param options - User-provided attach options
+ * @returns Validated DebugConfig carrying protocol-specific extras
+ */
+export function normalizeAttachConfig(options: AttachOptions): DebugConfig {
+  const protocol = options.protocol;
+  if (protocol === undefined || protocol.length === 0) {
+    throw new Error("Attach requires a protocol");
+  }
+
+  const config: Record<string, unknown> = {
+    ...options,
+    protocol,
+    host: options.host ?? DEFAULT_HOST,
+    port: options.port ?? DEFAULT_PORTS[protocol] ?? 5005,
+    timeout: options.timeout ?? DEFAULT_TIMEOUT,
+    launch: false,
+  };
+
+  if (options.pid !== undefined) {
+    if (!Number.isInteger(options.pid) || options.pid <= 0) {
+      throw new Error("Attach pid must be a positive integer");
+    }
+    if (protocol !== "lldb") {
+      throw new Error(
+        `PID attach is only supported by lldb; for '${protocol}' start the debugger manually and connect via host/port`,
+      );
+    }
+    config["attachPid"] = options.pid;
+  }
+
+  if (protocol === "lldb" && typeof config["target"] !== "string") {
+    throw new Error("LLDB attach requires a 'target' executable path");
+  }
+
+  return DebugConfigSchema.parse(config);
+}
+
+/** Start a managed target for a launch configuration */
+export function launchManagedTarget(config: DebugConfig): Promise<TargetController | null> {
+  return launchTarget(config);
+}

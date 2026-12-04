@@ -25,7 +25,24 @@
 // ─── Main Class ───
 
 export { Debugger } from "./debugger.js";
-export type { WatchOptions, WatchHandle, BreakpointOptions, InspectOptions, DaemonConnectOptions } from "./debugger.js";
+export type {
+  WatchOptions,
+  WatchHandle,
+  BreakpointOptions,
+  InspectOptions,
+  DaemonConnectOptions,
+  DisconnectOptions,
+} from "./debugger.js";
+
+// ─── Launch / Attach ───
+
+export { resolveLaunchProtocol } from "./launch.js";
+export type { LaunchOptions, AttachOptions } from "./launch.js";
+
+// ─── Output ───
+
+export { OutputCollector } from "./output.js";
+export type { OutputLine, OutputQueryOptions, OutputStream, OutputSource } from "./output.js";
 
 // ─── Events ───
 
@@ -37,6 +54,7 @@ export type {
   StateEvent,
   ErrorEvent,
   SdkEventMap,
+  WaitForStopOptions,
 } from "./events.js";
 
 // ─── Config ───
@@ -102,6 +120,6 @@ export type {
   DebugEvent,
 } from "../types/debug.js";
 
-export type { EvalOptions, EvalResult } from "../protocol/extended.js";
+export type { EvalOptions, EvalResult, ExpandedVariable } from "../protocol/extended.js";
 
 export type { AutoContext } from "../session/manager.js";

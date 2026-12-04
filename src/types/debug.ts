@@ -53,4 +53,8 @@ export interface DebugEvent {
   location: string;
   timestamp: Date;
   data?: unknown;
+  /** Output stream for output events, when the source can distinguish it */
+  stream?: "stdout" | "stderr";
+  /** Origin of an output event, when the source can distinguish it */
+  source?: "protocol" | "target";
 }

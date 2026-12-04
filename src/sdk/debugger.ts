@@ -22,7 +22,7 @@ import { SessionManager } from "../session/manager.js";
 import type { AutoContext } from "../session/manager.js";
 import type { DebugProtocol } from "../protocol/base.js";
 import type { ExtendedDebugProtocol } from "../protocol/extended.js";
-import type { EvalOptions, EvalResult } from "../protocol/extended.js";
+import type { EvalOptions, EvalResult, ExpandedVariable } from "../protocol/extended.js";
 import type {
   DebugConfig,
   PartialDebugConfig,
@@ -33,9 +33,10 @@ import type {
   StackFrame,
   BreakpointInfo,
   Variable,
+  DebugEvent,
 } from "../types/debug.js";
 import { DebuggerEventEmitter } from "./events.js";
-import type { SdkEventMap } from "./events.js";
+import type { SdkEventMap, WaitForStopOptions } from "./events.js";
 import { createQuery } from "./query/index.js";
 import type { QueryModule, VariableDetail } from "./query/index.js";
 import { readSourceContext } from "./query/index.js";
@@ -47,6 +48,10 @@ import { supportsPerf } from "../perf/index.js";
 import { createPerfClient } from "./perf/index.js";
 import type { PerfClient } from "./perf/index.js";
 import { ConfigBuilder } from "./config/builder.js";
+import { OutputCollector } from "./output.js";
+import type { OutputLine, OutputQueryOptions } from "./output.js";
+import { normalizeAttachConfig, normalizeLaunchConfig, launchManagedTarget } from "./launch.js";
+import type { AttachOptions, LaunchOptions } from "./launch.js";
 import {
   DaemonClient,
   DaemonCommands,
@@ -55,7 +60,8 @@ import {
   remoteClientFactory,
   spawnDaemon,
 } from "../daemon/index.js";
-import type { RemoteSessionMeta, SessionCapabilities } from "../daemon/index.js";
+import type { RemoteSessionMeta, SessionCapabilities, TargetController } from "../daemon/index.js";
+import { STOP_EVENT_TYPES } from "../daemon/eventBuffer.js";
 import { resolveSocketPath } from "../ipc/index.js";
 
 // ─── Watch Types ─────────────────────────────────────────────────────────────
@@ -85,6 +91,8 @@ export interface WatchHandle {
 /** Options for breakpoint setting */
 export interface BreakpointOptions {
   condition?: string;
+  /** Stop on the Nth hit (protocol dependent) */
+  hitCount?: number;
   type?:
     | "line"
     | "method-entry"
@@ -96,6 +104,14 @@ export interface BreakpointOptions {
     | "class-unload"
     | "thread-start"
     | "thread-death";
+}
+
+/** Options for disconnecting from a session */
+export interface DisconnectOptions {
+  /** Keep the daemon-hosted session alive (daemon mode only) */
+  keepSession?: boolean;
+  /** Stop an SDK-managed target process (default: true) */
+  terminateTarget?: boolean;
 }
 
 /** Options for variable inspection */
@@ -128,6 +144,9 @@ export class Debugger {
   private _capabilities: SessionCapabilities | undefined;
   private _connected = false;
   private _state: "connected" | "disconnected" | "running" | "paused" = "disconnected";
+  private readonly _output = new OutputCollector();
+  private _target: TargetController | null = null;
+  private _targetPump: ReturnType<typeof setInterval> | null = null;
 
   // ─── Construction ───
 
@@ -138,6 +157,7 @@ export class Debugger {
   constructor(config: DebugConfig | PartialDebugConfig) {
     this._config = DebugConfigSchema.parse(config);
     this.manager = new SessionManager();
+    this._events.setLifecycleHandler((event) => this.handleProtocolEvent(event));
   }
 
   /**
@@ -209,6 +229,58 @@ export class Debugger {
         : DebugConfigSchema.parse(config);
     const dbg = new Debugger(cfg);
     await dbg.useDaemon(socketPath, options);
+    await dbg.connect();
+    return dbg;
+  }
+
+  /**
+   * Start a target process and connect to it.
+   *
+   * The SDK owns the spawned process: it is stopped by `terminate()` or by
+   * `disconnect()` unless `terminateTarget: false` is passed.
+   *
+   * @param options - Launch options (program, protocol, args, ...)
+   * @returns Connected Debugger instance
+   *
+   * @example
+   * ```ts
+   * const dbg = await Debugger.launch({ program: "app.py", args: ["--debug"] });
+   * const stop = await dbg.waitForStop();
+   * ```
+   */
+  static async launch(options: LaunchOptions): Promise<Debugger> {
+    const config = normalizeLaunchConfig(options);
+    const dbg = new Debugger(config);
+    const target = await launchManagedTarget(config);
+    dbg._target = target;
+
+    try {
+      await dbg.connect();
+    } catch (err) {
+      if (target !== null) {
+        await target.stop().catch(() => {});
+      }
+      throw err;
+    }
+
+    dbg.startTargetOutputPump();
+    return dbg;
+  }
+
+  /**
+   * Attach to an already running debug endpoint (or process).
+   *
+   * @param options - Attach options (protocol, host, port, pid, ...)
+   * @returns Connected Debugger instance
+   *
+   * @example
+   * ```ts
+   * const dbg = await Debugger.attach({ protocol: "lldb", pid: 1234, target: "./app" });
+   * ```
+   */
+  static async attach(options: AttachOptions): Promise<Debugger> {
+    const config = normalizeAttachConfig(options);
+    const dbg = new Debugger(config);
     await dbg.connect();
     return dbg;
   }
@@ -304,24 +376,39 @@ export class Debugger {
 
   /**
    * Disconnect from the debug target.
+   *
+   * By default an SDK-managed target is stopped as part of disconnecting.
+   * Pass `terminateTarget: false` to leave the target running.
    */
-  async disconnect(options?: { keepSession?: boolean }): Promise<void> {
-    if (!this._connected) return;
-    this._events.stopPolling();
-    if (options?.keepSession) {
-      if (typeof this.manager.clearSessions === "function") {
-        this.manager.clearSessions();
+  async disconnect(options?: DisconnectOptions): Promise<void> {
+    try {
+      if (this._connected) {
+        this._events.stopPolling();
+        const keepRemote = options?.keepSession === true && this._daemon !== null;
+        if (keepRemote && typeof this.manager.clearSessions === "function") {
+          this.manager.clearSessions();
+        } else {
+          await this.manager.closeAllSessions();
+        }
+        if (typeof this.manager.clearClientFactory === "function") {
+          this.manager.clearClientFactory();
+        }
       }
-    } else {
-      await this.manager.closeAllSessions();
+    } finally {
+      this._connected = false;
+      this._state = "disconnected";
+      this._daemon?.close();
+      this._daemon = null;
+      this.stopTargetOutputPump();
+      await this.stopManagedTarget(options?.terminateTarget !== false);
     }
-    if (typeof this.manager.clearClientFactory === "function") {
-      this.manager.clearClientFactory();
-    }
-    this._connected = false;
-    this._state = "disconnected";
-    this._daemon?.close();
-    this._daemon = null;
+  }
+
+  /**
+   * Stop the SDK-managed target (if any) and close the session.
+   */
+  async terminate(): Promise<void> {
+    await this.disconnect({ terminateTarget: true });
   }
 
   /**
@@ -350,7 +437,129 @@ export class Debugger {
     return { ...this._config };
   }
 
+  // ─── Stop Waiting ───
+
+  /**
+   * Wait for the next stop event (breakpoint, exception, step, pause).
+   *
+   * @param options - Wait options; by default only stops after the call count
+   * @returns The stop event, or null on timeout/cancellation
+   *
+   * @example
+   * ```ts
+   * await dbg.continue();
+   * const stop = await dbg.waitForStop({ timeout: 30_000 });
+   * if (stop) console.log(stop.type, stop.location);
+   * ```
+   */
+  async waitForStop(options?: WaitForStopOptions): Promise<DebugEvent | null> {
+    if (!this._connected) {
+      throw new Error("No active debug session");
+    }
+    return this._events.waitForStop(options);
+  }
+
+  // ─── Output ───
+
+  /**
+   * Query collected program output without removing it.
+   * @param options - Filter/limit/clear options
+   */
+  output(options?: OutputQueryOptions): OutputLine[] {
+    return this._output.query(options);
+  }
+
+  /**
+   * Remove and return all collected program output.
+   */
+  drainOutput(): OutputLine[] {
+    return this._output.drain();
+  }
+
+  /**
+   * Clear the collected program output.
+   */
+  clearOutput(): void {
+    this._output.clear();
+  }
+
   // ─── Internal Helpers ───
+
+  private handleProtocolEvent(event: DebugEvent): void {
+    if (event.type === "output") {
+      this._output.pushEvent(event);
+      return;
+    }
+    if (event.type === "terminated" || event.type === "vm_death" || event.type === "exited") {
+      this._state = "disconnected";
+      return;
+    }
+    if (event.type === "state") {
+      if (event.location === "continued") {
+        this._state = "running";
+      }
+      return;
+    }
+    if (STOP_EVENT_TYPES.includes(event.type)) {
+      this._state = "paused";
+      if (event.threadId.length > 0) {
+        this.manager.setActiveThread(event.threadId);
+      }
+    }
+  }
+
+  private startTargetOutputPump(): void {
+    const target = this._target;
+    if (
+      target === null ||
+      typeof target.drainOutput !== "function" ||
+      this._targetPump !== null
+    ) {
+      return;
+    }
+
+    this._targetPump = setInterval(() => {
+      this.drainTargetOutput();
+    }, 100);
+    this._targetPump.unref?.();
+  }
+
+  private drainTargetOutput(): void {
+    const target = this._target;
+    if (target === null) return;
+    const lines = target.drainOutput?.() ?? [];
+    for (const line of lines) {
+      this._events.publish({
+        type: "output",
+        threadId: "",
+        location: "output",
+        timestamp: new Date(),
+        data: [line.text],
+        stream: line.stream,
+        source: "target",
+      });
+    }
+  }
+
+  private stopTargetOutputPump(): void {
+    if (this._targetPump !== null) {
+      clearInterval(this._targetPump);
+      this._targetPump = null;
+    }
+    this.drainTargetOutput();
+  }
+
+  private async stopManagedTarget(terminate: boolean): Promise<void> {
+    const target = this._target;
+    if (target === null) return;
+    this._target = null;
+    if (!terminate) return;
+    try {
+      await target.stop();
+    } catch {
+      // Target shutdown is best effort; session cleanup continues.
+    }
+  }
 
   private requireClient(): DebugProtocol {
     const client = this.manager.getCurrentClient();
@@ -440,6 +649,7 @@ export class Debugger {
       // Partial context is fine
     }
 
+    ctx.output = this._output.snapshot(200);
     return ctx;
   }
 
@@ -574,7 +784,7 @@ export class Debugger {
     options?: BreakpointOptions,
   ): Promise<string> {
     const client = this.requireClient();
-    return client.setBreakpoint(location, options?.condition, options?.type);
+    return client.setBreakpoint(location, options?.condition, options?.type, options?.hitCount);
   }
 
   /**
@@ -682,7 +892,31 @@ export class Debugger {
     return this.query.variable(name, {
       threadId: options?.threadId,
       frameIndex: options?.frameIndex,
+      depth: options?.depth,
     });
+  }
+
+  /**
+   * Get the fields of an object handle.
+   * @param objectId - Protocol-specific object handle
+   */
+  async fields(objectId: string): Promise<Variable[]> {
+    return this.requireClient().fields(objectId);
+  }
+
+  /**
+   * Recursively expand an object handle.
+   * @param objectId - Protocol-specific object handle
+   * @param depth - Maximum expansion depth (default: 1)
+   */
+  async expand(objectId: string, depth = 1): Promise<ExpandedVariable[]> {
+    const client = this.requireExtendedClient();
+    if (typeof client.expandVariable !== "function") {
+      throw new Error(
+        `Variable expansion is not supported by the '${this._config.protocol}' protocol`,
+      );
+    }
+    return client.expandVariable(objectId, depth);
   }
 
   /**

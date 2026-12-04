@@ -2,12 +2,14 @@
  * SDK Event System
  *
  * Provides event-driven debugging with auto-polling.
- * Wraps the low-level waitForEvent() into a subscription-based model.
+ * Wraps the low-level waitForEvent() into a subscription-based model and
+ * exposes an atomic "wait for the next stop" primitive for headless use.
  */
 
 import { EventEmitter } from "node:events";
 import type { DebugProtocol } from "../protocol/base.js";
 import type { DebugEvent } from "../types/debug.js";
+import { STOP_EVENT_TYPES } from "../daemon/eventBuffer.js";
 
 // ─── Event Types ─────────────────────────────────────────────────────────────
 
@@ -59,6 +61,27 @@ export interface SdkEventMap {
   state: (event: StateEvent) => void;
 }
 
+/** Options for waiting on the next stop event */
+export interface WaitForStopOptions {
+  /** Maximum wait in milliseconds (default: 30000; <= 0 waits forever) */
+  timeout?: number;
+  /**
+   * "new" only waits for a stop after the call (default).
+   * "all" returns the most recent stop immediately when one is buffered.
+   */
+  since?: "new" | "all";
+  /** Optional cancellation signal */
+  signal?: AbortSignal;
+}
+
+interface StopWaiter {
+  baseline: number;
+  resolve: (event: DebugEvent | null) => void;
+  timer: ReturnType<typeof setTimeout> | null;
+  signal?: AbortSignal;
+  onAbort?: () => void;
+}
+
 // ─── Event Emitter ───────────────────────────────────────────────────────────
 
 /**
@@ -70,6 +93,10 @@ export interface SdkEventMap {
 export class DebuggerEventEmitter extends EventEmitter {
   private polling = false;
   private stopped = false;
+  private stopSequence = 0;
+  private lastStop: DebugEvent | null = null;
+  private stopWaiters = new Set<StopWaiter>();
+  private lifecycleHandler: ((event: DebugEvent) => void) | undefined;
 
   /**
    * Start polling the protocol client for events.
@@ -95,6 +122,85 @@ export class DebuggerEventEmitter extends EventEmitter {
    */
   isPolling(): boolean {
     return this.polling;
+  }
+
+  /**
+   * Publish an event from a non-protocol source (for example managed target
+   * stdout/stderr). Runs the same dispatch path as polled events.
+   */
+  publish(event: DebugEvent): void {
+    this.dispatch(event);
+  }
+
+  /**
+   * Register a handler invoked for every dispatched event.
+   * Used by the SDK to keep its lifecycle state in sync.
+   */
+  setLifecycleHandler(handler: ((event: DebugEvent) => void) | undefined): void {
+    this.lifecycleHandler = handler;
+  }
+
+  /** Monotonic sequence number of the most recently dispatched stop event */
+  get stopSequenceValue(): number {
+    return this.stopSequence;
+  }
+
+  /** Most recently dispatched stop event, if any */
+  get lastStopEvent(): DebugEvent | null {
+    return this.lastStop;
+  }
+
+  /**
+   * Wait for the next stop event.
+   *
+   * @param options - Wait options
+   * @returns The stop event, or null on timeout/cancellation
+   */
+  waitForStop(options: WaitForStopOptions = {}): Promise<DebugEvent | null> {
+    const since = options.since ?? "new";
+    if (since === "all" && this.lastStop !== null) {
+      return Promise.resolve(this.lastStop);
+    }
+
+    const baseline = this.stopSequence;
+    const timeout = options.timeout ?? 30000;
+
+    return new Promise<DebugEvent | null>((resolve) => {
+      let settled = false;
+
+      const finish = (event: DebugEvent | null): void => {
+        if (settled) return;
+        settled = true;
+        if (waiter.timer !== null) clearTimeout(waiter.timer);
+        if (waiter.signal !== undefined && waiter.onAbort !== undefined) {
+          waiter.signal.removeEventListener("abort", waiter.onAbort);
+        }
+        this.stopWaiters.delete(waiter);
+        resolve(event);
+      };
+
+      const waiter: StopWaiter = {
+        baseline,
+        resolve: finish,
+        timer: null,
+      };
+
+      if (options.signal !== undefined) {
+        if (options.signal.aborted) {
+          finish(null);
+          return;
+        }
+        waiter.signal = options.signal;
+        waiter.onAbort = () => finish(null);
+        options.signal.addEventListener("abort", waiter.onAbort, { once: true });
+      }
+
+      if (timeout > 0) {
+        waiter.timer = setTimeout(() => finish(null), timeout);
+      }
+
+      this.stopWaiters.add(waiter);
+    });
   }
 
   private async pollLoop(client: DebugProtocol): Promise<void> {
@@ -134,6 +240,22 @@ export class DebuggerEventEmitter extends EventEmitter {
   }
 
   private dispatch(raw: DebugEvent): void {
+    try {
+      this.lifecycleHandler?.(raw);
+    } catch {
+      // Lifecycle bookkeeping must not break user event delivery.
+    }
+
+    if (STOP_EVENT_TYPES.includes(raw.type)) {
+      this.stopSequence += 1;
+      this.lastStop = raw;
+      for (const waiter of Array.from(this.stopWaiters)) {
+        if (this.stopSequence > waiter.baseline) {
+          waiter.resolve(raw);
+        }
+      }
+    }
+
     // Emit type-specific event
     this.emit(raw.type, raw);
     // Emit wildcard event

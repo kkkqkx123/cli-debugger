@@ -78,6 +78,9 @@ interface InternalBreakpoint {
 
 const MAIN_THREAD_ID = "1";
 
+/** Window used to suppress console output mirrored by the Log domain */
+const OUTPUT_DEDUPE_MS = 500;
+
 /**
  * CDP-based debug client for Node.js targets.
  */
@@ -94,6 +97,10 @@ export class CdpDebugClient {
   protected lastException: PausedParams["data"] | null = null;
   protected expectedPause = false;
   protected eventQueue: DebugEvent[] = [];
+  /** Recent output seen through the Runtime domain, for cross-domain dedupe */
+  private recentConsoleOutput = new Map<string, number>();
+  /** Recent output seen through the Log domain, for cross-domain dedupe */
+  private recentLogOutput = new Map<string, number>();
   /** Node version probed after connect (best effort); null until known */
   protected runtimeVersion: string | null = null;
 
@@ -836,29 +843,49 @@ export class CdpDebugClient {
     const entry = params["entry"] as { source?: string; text?: string; level?: string } | undefined;
     if (!entry?.text) return;
     const stream = entry.source === "stderr" ? "stderr" : "stdout";
-    for (const line of entry.text.split(/\r?\n/)) {
-      if (line.length === 0) continue;
-      this.enqueueEvent({
-        type: "output",
-        threadId: MAIN_THREAD_ID,
-        location: stream,
-        timestamp: new Date(),
-        data: [line],
-      });
-    }
+    this.enqueueOutput(entry.text, stream, "log");
   }
 
   private handleConsoleApi(params: Record<string, unknown>): void {
     const args = (params["args"] as RemoteObject[] | undefined) ?? [];
     const text = args.map((a) => a.description ?? String(a.value ?? "")).join(" ");
     if (!text) return;
-    this.enqueueEvent({
-      type: "output",
-      threadId: MAIN_THREAD_ID,
-      location: "stdout",
-      timestamp: new Date(),
-      data: [text],
-    });
+    this.enqueueOutput(text, "stdout", "console");
+  }
+
+  /**
+   * Enqueue output while suppressing the duplicate that Node emits through
+   * both Runtime.consoleAPICalled and Log.entryAdded. Repeated lines from
+   * the same domain are preserved.
+   */
+  private enqueueOutput(text: string, stream: "stdout" | "stderr", origin: "console" | "log"): void {
+    const now = Date.now();
+    const other = origin === "console" ? this.recentLogOutput : this.recentConsoleOutput;
+    const own = origin === "console" ? this.recentConsoleOutput : this.recentLogOutput;
+
+    for (const line of text.split(/\r?\n/)) {
+      if (line.length === 0) continue;
+      const key = `${stream}\u0000${line}`;
+      const seenAt = other.get(key);
+      if (seenAt !== undefined && now - seenAt <= OUTPUT_DEDUPE_MS) {
+        continue;
+      }
+      own.set(key, now);
+      this.enqueueEvent({
+        type: "output",
+        threadId: MAIN_THREAD_ID,
+        location: stream,
+        timestamp: new Date(),
+        data: [line],
+        stream,
+      });
+    }
+
+    if (own.size > 200) {
+      for (const [entryKey, at] of own) {
+        if (now - at > OUTPUT_DEDUPE_MS) own.delete(entryKey);
+      }
+    }
   }
 
   // ==================== Helpers ====================

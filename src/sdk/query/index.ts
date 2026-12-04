@@ -14,6 +14,7 @@ import type {
   Variable,
 } from "../../types/debug.js";
 import type { TargetMetadata } from "../../protocol/extended.js";
+import type { ExpandedVariable } from "../../protocol/extended.js";
 import { readFile } from "node:fs/promises";
 
 // ─── Query Types ─────────────────────────────────────────────────────────────
@@ -22,12 +23,15 @@ import { readFile } from "node:fs/promises";
 export interface QueryOptions {
   threadId?: string;
   frameIndex?: number;
+  /** Expansion depth for non-primitive values (default: 0) */
+  depth?: number;
 }
 
 /** Extended variable detail */
 export interface VariableDetail extends Variable {
   fields?: Variable[];
   typeInfo?: { name: string; byteSize: number };
+  children?: ExpandedVariable[];
 }
 
 /** Source context around the current execution point */
@@ -144,11 +148,27 @@ export function createQuery(
       if (!v) return undefined;
 
       const detail: VariableDetail = { ...v };
+      const depth = options?.depth ?? 0;
+      const extended = client as ExtendedDebugProtocol;
 
-      // Try to get fields if supported
+      // Try to expand non-primitive values when a depth was requested.
+      if (
+        depth > 0 &&
+        !v.isPrimitive &&
+        !v.isNull &&
+        v.objectId !== undefined &&
+        typeof extended.expandVariable === "function"
+      ) {
+        try {
+          detail.children = await extended.expandVariable(v.objectId, depth);
+        } catch {
+          // Expansion is optional — ignore errors
+        }
+      }
+
+      // Try to get type information if supported
       if (!v.isPrimitive && !v.isNull) {
         try {
-          const extended = client as ExtendedDebugProtocol;
           if (
             typeof extended.getTypeInfo === "function" &&
             v.type
