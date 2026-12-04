@@ -28,6 +28,7 @@ import type {
   PartialDebugConfig,
 } from "../types/config.js";
 import { DebugConfigSchema } from "../types/config.js";
+import type { VersionInfo, Capabilities } from "../types/metadata.js";
 import type {
   ThreadInfo,
   StackFrame,
@@ -52,6 +53,8 @@ import { OutputCollector } from "./output.js";
 import type { OutputLine, OutputQueryOptions } from "./output.js";
 import { normalizeAttachConfig, normalizeLaunchConfig, launchManagedTarget } from "./launch.js";
 import type { AttachOptions, LaunchOptions } from "./launch.js";
+import { formatLogpointMessage, extractTemplateTokens } from "./logpoint.js";
+import type { LogpointOptions, LogpointHandle } from "./logpoint.js";
 import {
   DaemonClient,
   DaemonCommands,
@@ -121,6 +124,49 @@ export interface InspectOptions {
   depth?: number;
 }
 
+/** Options for continue-to-location */
+export interface ContinueToOptions {
+  /** Timeout for the stop wait in milliseconds (default: 30000) */
+  timeout?: number;
+  /** Optional breakpoint condition */
+  condition?: string;
+  /** Thread to continue (defaults to the active thread) */
+  threadId?: string;
+}
+
+/** Serializable snapshot of a breakpoint for export/restore */
+export interface SavedBreakpoint {
+  location: string;
+  condition?: string;
+  hitCount?: number;
+  enabled?: boolean;
+}
+
+/** Aggregated hit statistics for a breakpoint */
+export interface BreakpointHitStat {
+  id: string;
+  location: string;
+  hitCount: number;
+  hitCondition?: string;
+  enabled: boolean;
+}
+
+/** A single daemon/session listing entry surfaced by the SDK */
+export interface SdkSessionInfo {
+  id: string;
+  protocol: string;
+  target: string;
+  status?: string;
+  activeThreadId?: string;
+  createdAt?: Date;
+}
+
+/** Options for data breakpoints */
+export interface DataBreakpointOptions {
+  condition?: string;
+  hitCount?: number;
+}
+
 // ─── Debugger Main Class ─────────────────────────────────────────────────────
 
 /**
@@ -147,6 +193,14 @@ export class Debugger {
   private readonly _output = new OutputCollector();
   private _target: TargetController | null = null;
   private _targetPump: ReturnType<typeof setInterval> | null = null;
+  private _daemonSocketPath: string | undefined;
+  private _launchOptions: LaunchOptions | undefined;
+  private _attachOptions: AttachOptions | undefined;
+  private _sourceContextLines = 5;
+  private readonly _logpoints = new Set<{
+    handler: (event: DebugEvent) => void;
+    handle: LogpointHandle;
+  }>();
 
   // ─── Construction ───
 
@@ -156,6 +210,10 @@ export class Debugger {
    */
   constructor(config: DebugConfig | PartialDebugConfig) {
     this._config = DebugConfigSchema.parse(config);
+    const ctxLines = this._config["sourceContextLines"];
+    if (typeof ctxLines === "number" && ctxLines >= 0) {
+      this._sourceContextLines = Math.floor(ctxLines);
+    }
     this.manager = new SessionManager();
     this._events.setLifecycleHandler((event) => this.handleProtocolEvent(event));
   }
@@ -251,6 +309,23 @@ export class Debugger {
   static async launch(options: LaunchOptions): Promise<Debugger> {
     const config = normalizeLaunchConfig(options);
     const dbg = new Debugger(config);
+    dbg._launchOptions = options;
+
+    if (options.daemon !== undefined && options.daemon !== false) {
+      const daemonOptions = typeof options.daemon === "object" ? options.daemon : {};
+      await dbg.useDaemon(daemonOptions.socketPath, {
+        autoStart: daemonOptions.autoStart,
+      });
+      try {
+        await dbg.connect();
+      } catch (err) {
+        dbg._daemon?.close();
+        dbg._daemon = null;
+        throw err;
+      }
+      return dbg;
+    }
+
     const target = await launchManagedTarget(config);
     dbg._target = target;
 
@@ -281,6 +356,23 @@ export class Debugger {
   static async attach(options: AttachOptions): Promise<Debugger> {
     const config = normalizeAttachConfig(options);
     const dbg = new Debugger(config);
+    dbg._attachOptions = options;
+
+    if (options.daemon !== undefined && options.daemon !== false) {
+      const daemonOptions = typeof options.daemon === "object" ? options.daemon : {};
+      await dbg.useDaemon(daemonOptions.socketPath, {
+        autoStart: daemonOptions.autoStart,
+      });
+      try {
+        await dbg.connect();
+      } catch (err) {
+        dbg._daemon?.close();
+        dbg._daemon = null;
+        throw err;
+      }
+      return dbg;
+    }
+
     await dbg.connect();
     return dbg;
   }
@@ -296,6 +388,7 @@ export class Debugger {
     if (this._connected) {
       throw new Error("Already connected");
     }
+    this._daemonSocketPath = socketPath;
     if (this._daemon) {
       return this;
     }
@@ -397,6 +490,7 @@ export class Debugger {
     } finally {
       this._connected = false;
       this._state = "disconnected";
+      this.disposeLogpoints();
       this._daemon?.close();
       this._daemon = null;
       this.stopTargetOutputPump();
@@ -437,6 +531,49 @@ export class Debugger {
     return { ...this._config };
   }
 
+  /** Number of source context lines included in automatic context output */
+  get sourceContextLines(): number {
+    return this._sourceContextLines;
+  }
+
+  /**
+   * Configure how many source context lines are included in automatic context.
+   * @param lines - Lines before and after the current line (>= 0)
+   */
+  setSourceContextLines(lines: number): this {
+    if (!Number.isFinite(lines) || lines < 0) {
+      throw new Error("sourceContextLines must be a non-negative number");
+    }
+    this._sourceContextLines = Math.floor(lines);
+    return this;
+  }
+
+  // ─── Protocol Metadata ───
+
+  /**
+   * Get protocol/runtime version information.
+   * Works in both direct and daemon-hosted modes.
+   */
+  async version(): Promise<VersionInfo> {
+    return this.requireClient().version();
+  }
+
+  /**
+   * Get protocol capabilities.
+   *
+   * Note: the `capabilities` getter returns daemon session capabilities
+   * (output/launch/eventMode). This method returns the protocol's declared
+   * `Capabilities` and is available in direct mode as well.
+   */
+  async protocolCapabilities(): Promise<Capabilities> {
+    return this.requireClient().capabilities();
+  }
+
+  /** Alias for {@link protocolCapabilities}. */
+  async getCapabilities(): Promise<Capabilities> {
+    return this.protocolCapabilities();
+  }
+
   // ─── Stop Waiting ───
 
   /**
@@ -456,7 +593,49 @@ export class Debugger {
     if (!this._connected) {
       throw new Error("No active debug session");
     }
+    if (this._daemon !== null) {
+      return this.waitForStopViaDaemon(options ?? {});
+    }
     return this._events.waitForStop(options);
+  }
+
+  /**
+   * Wait for a stop event through the daemon's persistent await cursor.
+   * Used in daemon mode so the SDK does not have to assemble local waiters
+   * and so the wait survives client reconnects.
+   */
+  private async waitForStopViaDaemon(
+    options: WaitForStopOptions,
+  ): Promise<DebugEvent | null> {
+    const daemon = this._daemon;
+    if (daemon === null) {
+      return this._events.waitForStop(options);
+    }
+    const sessionId = this.manager.getCurrentSessionId() ?? undefined;
+    const timeout = options.timeout ?? 30000;
+    const effectiveTimeout = timeout > 0 ? timeout : 24 * 60 * 60 * 1000;
+    const mode: "since" | "new" | "all" =
+      options.since === "all" ? "all" : options.since === "new" ? "new" : "since";
+
+    const pending = daemon.awaitStop(
+      effectiveTimeout,
+      sessionId,
+      undefined,
+      mode,
+    ) as Promise<{ seq: number; event: DebugEvent } | null>;
+
+    let result: { seq: number; event: DebugEvent } | null;
+    if (options.signal !== undefined) {
+      result = await raceWithAbort(pending, options.signal);
+    } else {
+      result = await pending;
+    }
+
+    const event = result?.event ?? null;
+    if (event !== null) {
+      this.handleProtocolEvent(event);
+    }
+    return event;
   }
 
   // ─── Output ───
@@ -640,7 +819,11 @@ export class Debugger {
             }
 
             if (opts.includeSource && topFrame.location !== "<unknown>") {
-              ctx.sourceContext = await readSourceContext(topFrame.location, topFrame.line, 5);
+              ctx.sourceContext = await readSourceContext(
+                topFrame.location,
+                topFrame.line,
+                this._sourceContextLines,
+              );
             }
           }
         }
@@ -765,6 +948,31 @@ export class Debugger {
     return this.buildAutoContext(tid);
   }
 
+  /**
+   * Continue until execution reaches `location`, then stop there.
+   *
+   * Implemented with a temporary breakpoint: set breakpoint, continue, wait
+   * for the next stop, then always remove the temporary breakpoint.
+   *
+   * @param location - Target location (e.g. "app.py:42")
+   * @param options - Optional condition/timeout/thread
+   * @returns The stop event, or null on timeout
+   */
+  async continueTo(
+    location: string,
+    options?: ContinueToOptions,
+  ): Promise<DebugEvent | null> {
+    const breakpointId = await this.breakpoint(location, {
+      condition: options?.condition,
+    });
+    try {
+      await this.continue(options?.threadId);
+      return await this.waitForStop({ timeout: options?.timeout ?? 30000 });
+    } finally {
+      await this.removeBreakpoint(breakpointId).catch(() => {});
+    }
+  }
+
   // ─── Breakpoint Management ───
 
   /**
@@ -813,18 +1021,220 @@ export class Debugger {
   }
 
   /**
+   * Convenience wrapper to set an exception breakpoint.
+   * @param location - Exception location pattern (default "*" for protocol default)
+   * @param options - Optional condition/hit count
+   * @returns Breakpoint ID
+   */
+  async breakOnException(
+    location = "*",
+    options?: { condition?: string; hitCount?: number },
+  ): Promise<string> {
+    return this.breakpoint(location, {
+      type: "exception",
+      condition: options?.condition,
+      hitCount: options?.hitCount,
+    });
+  }
+
+  /**
+   * Add a logpoint: a breakpoint that logs a rendered message and continues
+   * instead of stopping.
+   *
+   * @param options - Logpoint options (location, message template, condition)
+   * @returns Handle that can be cancelled
+   */
+  async addLogpoint(options: LogpointOptions): Promise<LogpointHandle> {
+    const breakpointId = await this.breakpoint(options.location, {
+      condition: options.condition,
+      hitCount: options.hitCount,
+    });
+
+    const handler = (event: DebugEvent): void => {
+      void this.handleLogpointHit(options, event);
+    };
+    this._events.on("breakpoint", handler);
+
+    const handle: LogpointHandle = {
+      breakpointId,
+      location: options.location,
+      message: options.message,
+      cancel: async () => {
+        this._events.off("breakpoint", handler);
+        this._logpoints.delete(entry);
+        await this.removeBreakpoint(breakpointId).catch(() => {});
+      },
+    };
+    const entry = { handler, handle };
+    this._logpoints.add(entry);
+    return handle;
+  }
+
+  /**
+   * Remove a logpoint by handle.
+   */
+  async removeLogpoint(handle: LogpointHandle): Promise<void> {
+    await handle.cancel();
+  }
+
+  /** Format and emit a logpoint message, then continue execution. */
+  private async handleLogpointHit(
+    options: LogpointOptions,
+    event: DebugEvent,
+  ): Promise<void> {
+    if (event.location !== options.location) return;
+
+    const values: Record<string, unknown> = {};
+    for (const token of extractTemplateTokens(options.message)) {
+      try {
+        const result = await this.evaluate(token);
+        values[token] = result.value;
+      } catch {
+        values[token] = "<error>";
+      }
+    }
+
+    const rendered = formatLogpointMessage(options.message, values);
+    this._output.push(
+      `[logpoint ${options.location}] ${rendered}`,
+      "stdout",
+      new Date(),
+      "protocol",
+    );
+
+    try {
+      await this.continue(event.threadId.length > 0 ? event.threadId : undefined);
+    } catch {
+      // Logpoint auto-continue is best effort.
+    }
+  }
+
+  /** Drop logpoint listeners without touching the (closing) protocol client. */
+  private disposeLogpoints(): void {
+    for (const entry of this._logpoints) {
+      this._events.off("breakpoint", entry.handler);
+    }
+    this._logpoints.clear();
+  }
+
+  /**
+   * Summarize hit counts for every breakpoint.
+   */
+  async breakpointHitCounts(): Promise<BreakpointHitStat[]> {
+    const breakpoints = await this.breakpoints();
+    return breakpoints.map((bp) => ({
+      id: bp.id,
+      location: bp.location,
+      hitCount: bp.hitCount,
+      hitCondition: bp.hitCondition,
+      enabled: bp.enabled,
+    }));
+  }
+
+  /**
+   * Set a data breakpoint on a field.
+   * @param field - Field expression/location understood by the protocol
+   * @param access - Access kind to break on (default "write")
+   * @param options - Optional condition/hit count
+   */
+  async dataBreakpoint(
+    field: string,
+    access: "read" | "write" | "readwrite" = "write",
+    options?: DataBreakpointOptions,
+  ): Promise<string> {
+    const type = access === "read" ? "field-access" : "field-modify";
+    return this.breakpoint(field, {
+      type,
+      condition: options?.condition,
+      hitCount: options?.hitCount,
+    });
+  }
+
+  /**
+   * Export the current breakpoints as a serializable snapshot.
+   */
+  async exportBreakpoints(): Promise<SavedBreakpoint[]> {
+    const breakpoints = await this.breakpoints();
+    return breakpoints.map((bp) => ({
+      location: bp.location,
+      condition: bp.condition,
+      hitCount: bp.hitCount,
+      enabled: bp.enabled,
+    }));
+  }
+
+  /**
+   * Restore breakpoints from a previously exported snapshot.
+   * Disabled entries are skipped.
+   */
+  async importBreakpoints(saved: SavedBreakpoint[]): Promise<void> {
+    for (const bp of saved) {
+      if (bp.enabled === false) continue;
+      await this.breakpoint(bp.location, {
+        condition: bp.condition,
+        hitCount: bp.hitCount,
+      });
+    }
+  }
+
+  /**
+   * Read historical events from the daemon's persistent buffer.
+   * Only meaningful in daemon mode; returns [] otherwise.
+   * @param since - Sequence watermark (default 0: all buffered events)
+   */
+  async replayEvents(since = 0): Promise<DebugEvent[]> {
+    if (this._daemon === null) return [];
+    const sessionId = this.manager.getCurrentSessionId() ?? undefined;
+    const buffered = (await this._daemon.events(since, sessionId)) as Array<{
+      seq: number;
+      event: DebugEvent;
+    }>;
+    return buffered.map((item) => item.event);
+  }
+
+  /**
+   * Whether the current protocol advertises reverse debugging support.
+   * Always false until a protocol implements the reverse extension.
+   */
+  supportsReverseDebugging(): boolean {
+    const client = this.manager.getCurrentClient();
+    if (client === undefined) return false;
+    const extended = client as ExtendedDebugProtocol;
+    return typeof extended.supportsFeature === "function" &&
+      extended.supportsFeature("reverse");
+  }
+
+  /** Reverse debugging is not implemented by any supported protocol yet. */
+  async reverseContinue(): Promise<never> {
+    throw new Error("Reverse debugging is not supported by this session");
+  }
+
+  /** Reverse debugging is not implemented by any supported protocol yet. */
+  async stepBack(): Promise<never> {
+    throw new Error("Reverse debugging is not supported by this session");
+  }
+
+  /**
    * Enable a breakpoint by ID.
    * @param id - Breakpoint ID
    * @throws If the protocol does not support enable/disable breakpoint
    */
   async enableBreakpoint(id: string): Promise<void> {
     const client = this.requireExtendedClient();
-    if (typeof client.enableBreakpoint !== "function") {
-      throw new Error(
-        `Enable/disable breakpoint is not supported by the '${this._config.protocol}' protocol`,
-      );
+    if (typeof client.enableBreakpoint === "function") {
+      await client.enableBreakpoint(id);
+      return;
     }
-    await client.enableBreakpoint(id);
+    const manager = this.manager as unknown as {
+      enableBreakpoint?: (breakpointId: string) => Promise<void>;
+    };
+    if (typeof manager.enableBreakpoint === "function") {
+      await manager.enableBreakpoint(id);
+      return;
+    }
+    throw new Error(
+      `Enable/disable breakpoint is not supported by the '${this._config.protocol}' protocol`,
+    );
   }
 
   /**
@@ -834,12 +1244,20 @@ export class Debugger {
    */
   async disableBreakpoint(id: string): Promise<void> {
     const client = this.requireExtendedClient();
-    if (typeof client.disableBreakpoint !== "function") {
-      throw new Error(
-        `Enable/disable breakpoint is not supported by the '${this._config.protocol}' protocol`,
-      );
+    if (typeof client.disableBreakpoint === "function") {
+      await client.disableBreakpoint(id);
+      return;
     }
-    await client.disableBreakpoint(id);
+    const manager = this.manager as unknown as {
+      disableBreakpoint?: (breakpointId: string) => Promise<void>;
+    };
+    if (typeof manager.disableBreakpoint === "function") {
+      await manager.disableBreakpoint(id);
+      return;
+    }
+    throw new Error(
+      `Enable/disable breakpoint is not supported by the '${this._config.protocol}' protocol`,
+    );
   }
 
   // ─── Data Query ───
@@ -935,6 +1353,27 @@ export class Debugger {
     const client = this.requireClient();
     const tid = await this.resolveThreadId(threadId);
     return client.stack(tid);
+  }
+
+  /**
+   * Get the execution state of a thread.
+   * @param threadId - Thread ID (defaults to active thread)
+   */
+  async threadState(threadId?: string): Promise<string> {
+    const client = this.requireClient();
+    const tid = await this.resolveThreadId(threadId);
+    return client.threadState(tid);
+  }
+
+  /**
+   * Set the value of an object field.
+   * @param objectId - Object handle that owns the field
+   * @param fieldId - Field identifier within the object
+   * @param value - New value
+   */
+  async setField(objectId: string, fieldId: string, value: unknown): Promise<void> {
+    const client = this.requireClient();
+    await client.setField(objectId, fieldId, value);
   }
 
   // ─── Query Module ───
@@ -1081,6 +1520,130 @@ export class Debugger {
     };
   }
 
+  /**
+   * List sessions. In daemon mode this queries the daemon; otherwise it lists
+   * the in-process sessions.
+   */
+  async sessions(): Promise<SdkSessionInfo[]> {
+    if (this._daemon !== null) {
+      return (await this._daemon.request(DaemonCommands.sessions)) as SdkSessionInfo[];
+    }
+    const manager = this.manager as unknown as {
+      listSessions?: () => SdkSessionInfo[];
+    };
+    return typeof manager.listSessions === "function" ? manager.listSessions() : [];
+  }
+
+  /**
+   * Switch the active session.
+   * @param sessionId - Session to make current
+   */
+  async switchSession(sessionId: string): Promise<this> {
+    if (this._daemon !== null) {
+      const meta = (await this._daemon.request(
+        DaemonCommands.attach,
+        { sessionId },
+        sessionId,
+      )) as RemoteSessionMeta;
+      const client = new DaemonProtocolClient(this._daemon, meta);
+      this.manager.registerSession(
+        client,
+        meta.config ?? this._config,
+        meta.sessionId,
+        {
+          activeThreadId: meta.activeThreadId,
+          activeFrameIndex: meta.activeFrameIndex,
+        },
+      );
+      if (meta.config) this._config = meta.config;
+      this._capabilities = meta.capabilities;
+      this._events.stopPolling();
+      this._events.startPolling(client);
+      this._connected = true;
+      this._state = "paused";
+      return this;
+    }
+
+    const manager = this.manager as unknown as {
+      setCurrentSession?: (id: string) => boolean;
+      getClient?: (id: string) => DebugProtocol | undefined;
+    };
+    if (typeof manager.setCurrentSession !== "function" || !manager.setCurrentSession(sessionId)) {
+      throw new Error(`Session '${sessionId}' not found`);
+    }
+    const client = manager.getClient?.(sessionId);
+    if (client !== undefined) {
+      this._events.stopPolling();
+      this._events.startPolling(client);
+    }
+    this._state = "paused";
+    return this;
+  }
+
+  /**
+   * Restart the current session, reusing the original launch/attach options.
+   * The current session (and any SDK-managed target) is stopped first.
+   */
+  async restart(): Promise<this> {
+    const launchOptions = this._launchOptions;
+    const attachOptions = this._attachOptions;
+    const daemonSocket = this._daemonSocketPath;
+    const wasDaemon = this._daemon !== null || this._daemonSocketPath !== undefined;
+    const config = { ...this._config };
+
+    await this.disconnect({ terminateTarget: true });
+
+    if (wasDaemon) {
+      await this.useDaemon(daemonSocket);
+    }
+
+    if (launchOptions !== undefined) {
+      const nextConfig = normalizeLaunchConfig(launchOptions);
+      this._config = nextConfig;
+      if (!wasDaemon) {
+        const target = await launchManagedTarget(nextConfig);
+        this._target = target;
+      }
+      await this.connect();
+      if (!wasDaemon) this.startTargetOutputPump();
+      return this;
+    }
+
+    this._config =
+      attachOptions !== undefined ? normalizeAttachConfig(attachOptions) : DebugConfigSchema.parse(config);
+    await this.connect();
+    return this;
+  }
+
+  /**
+   * Stop a session (current session by default).
+   * @param sessionId - Session to stop
+   */
+  async stop(sessionId?: string): Promise<void> {
+    const id = sessionId ?? this.manager.getCurrentSessionId();
+
+    if (this._daemon !== null && id !== undefined) {
+      await this._daemon.request(DaemonCommands.stop, {}, id).catch(() => {});
+    }
+
+    const manager = this.manager as unknown as {
+      closeSession?: (id?: string) => Promise<void>;
+      removeSession?: (id: string) => boolean;
+    };
+    if (id !== undefined && typeof manager.closeSession === "function") {
+      await manager.closeSession(id).catch(() => {});
+    } else if (id !== undefined && typeof manager.removeSession === "function") {
+      manager.removeSession(id);
+    }
+
+    const remaining = this.manager.getCurrentSessionId();
+    if (remaining === undefined) {
+      this._connected = false;
+      this._state = "disconnected";
+      this._events.stopPolling();
+    }
+  }
+
   // ─── Watch Mechanism ───
 
   /**
@@ -1219,3 +1782,23 @@ export class Debugger {
   }
 }
 
+
+/**
+ * Race a promise against an AbortSignal.
+ * Resolves with the promise value, or null if the signal aborts first.
+ */
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T | null> {
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise<T | null>((resolve) => {
+    let settled = false;
+    const finish = (value: T | null): void => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      resolve(value);
+    };
+    const onAbort = (): void => finish(null);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then((value) => finish(value)).catch(() => finish(null));
+  });
+}

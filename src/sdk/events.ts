@@ -52,6 +52,35 @@ export interface ErrorEvent {
   context?: Record<string, unknown>;
 }
 
+/** Stop event types — events that indicate the debuggee is paused */
+export type StopEventType =
+  | "breakpoint"
+  | "exception"
+  | "step"
+  | "pause"
+  | "stopped"
+  | "thread-stopped"
+  | "thread-suspended";
+
+/** A strongly typed stop event */
+export interface StopEvent {
+  type: StopEventType;
+  threadId: string;
+  location: string;
+  timestamp: Date;
+  reason?: string;
+  data?: unknown;
+}
+
+/** A strongly typed termination event */
+export interface TerminatedEvent {
+  type: "terminated" | "vm_death" | "exited";
+  threadId?: string;
+  exitCode?: number;
+  timestamp: Date;
+  data?: unknown;
+}
+
 /** Event map for type-safe handlers */
 export interface SdkEventMap {
   breakpoint: (event: BreakpointEvent) => void;
@@ -59,6 +88,11 @@ export interface SdkEventMap {
   thread: (event: ThreadEvent) => void;
   error: (event: ErrorEvent) => void;
   state: (event: StateEvent) => void;
+  exception: (event: StopEvent) => void;
+  step: (event: StopEvent) => void;
+  pause: (event: StopEvent) => void;
+  stopped: (event: StopEvent) => void;
+  terminated: (event: TerminatedEvent) => void;
 }
 
 /** Options for waiting on the next stop event */

@@ -1,6 +1,6 @@
 # SDK 无头调试闭环设计方案（AI Agent / CI）
 
-> 实施状态：P0 已完成（2026-12-04），P1 待开始。
+> 实施状态：P0 已完成（2026-12-04）；P1/P2 已完成（2026-12-04）。P1/P2 的细化设计与实现方案见 `sdk-headless-debug-loop-p1-p2-design.md`。
 
 ## 1. 背景
 
@@ -367,16 +367,30 @@ paused --disconnect/terminate--> disconnected
 - `README.md`：项目状态与无头闭环用法。
 - 本设计文档。
 
-### 9.4 未完成（P1）
+### 9.4 P1/P2 已完成（2026-12-04）
 
-- daemon 模式统一 `awaitStop` / `output` 协议，SDK 不依赖本地事件轮询。
+P1：
+
+- daemon 模式 `waitForStop()` 走 `daemon.awaitStop`（服务器端持久游标），不再本地拼装等待。
 - `sessions()` / `switchSession()` / `restart()` / `stop()`。
-- 事件契约强类型化，补齐 exception/pause/step/stopped/terminated。
-- 普通模式 `version()` / `capabilities()`。
-- `threadState()` / `setField()` / 可配置源码行数。
-- `continueTo(location)` 与异常断点便捷 API。
-- `Debugger.launch` 的 daemon 托管模式。
-- `keepSession` 语义统一与 enable/disable 回退。
+- 事件契约强类型：`StopEvent` / `TerminatedEvent`，`SdkEventMap` 补齐 exception/pause/step/stopped/terminated。
+- 普通模式 `version()` / `protocolCapabilities()`（别名 `getCapabilities()`）。
+- `threadState()` / `setField()` / 可配置 `sourceContextLines`。
+- `continueTo(location)` 与 `breakOnException()`。
+- `Debugger.launch({ daemon: true })` daemon 托管模式。
+- enable/disable 缺省回退到 `SessionManager` 模拟实现。
+
+P2：
+
+- 日志点 `addLogpoint()` / `removeLogpoint()` / `formatLogpointMessage()`。
+- 命中计数可视化 `breakpointHitCounts()`。
+- 数据断点 `dataBreakpoint()`。
+- 断点续传 `exportBreakpoints()` / `importBreakpoints()`。
+- 事件持久化读取 `replayEvents()`。
+- 多目标编排 `DebuggerGroup`。
+- 反向调试占位：`supportsReverseDebugging()` / `reverseContinue()` / `stepBack()`（底层未支持，显式报错）。
+
+详见 `sdk-headless-debug-loop-p1-p2-design.md`。
 
 ### 9.5 已知约束
 

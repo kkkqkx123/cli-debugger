@@ -27,6 +27,12 @@ export interface QueryOptions {
   depth?: number;
 }
 
+/** Options for source-context queries */
+export interface SourceContextOptions extends QueryOptions {
+  /** Number of lines before and after the current line (default: 5) */
+  contextLines?: number;
+}
+
 /** Extended variable detail */
 export interface VariableDetail extends Variable {
   fields?: Variable[];
@@ -268,23 +274,24 @@ export function createQuery(
      * Get source context around the current execution point.
      */
     async sourceContext(
-      options?: QueryOptions,
+      options?: SourceContextOptions,
     ): Promise<SourceContext | undefined> {
       const client = requireClient();
       const tid = await resolveThreadId(options?.threadId);
       const frameIndex = options?.frameIndex ?? getActiveFrameIndex();
+      const contextLines = options?.contextLines ?? 5;
       const frames = await client.stack(tid);
       const top = frames[0];
       if (!top || top.location === "<unknown>") return undefined;
 
-      const lines = await readSourceContext(top.location, top.line, 5);
+      const lines = await readSourceContext(top.location, top.line, contextLines);
 
       return {
         file: top.location,
         line: top.line,
         method: top.method,
         lines,
-        startLine: Math.max(0, top.line - 5),
+        startLine: Math.max(0, top.line - contextLines),
         threadId: tid,
         frameIndex,
       };

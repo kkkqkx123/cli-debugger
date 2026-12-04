@@ -32,7 +32,22 @@ export type {
   InspectOptions,
   DaemonConnectOptions,
   DisconnectOptions,
+  ContinueToOptions,
+  SavedBreakpoint,
+  BreakpointHitStat,
+  SdkSessionInfo,
+  DataBreakpointOptions,
 } from "./debugger.js";
+
+// ─── Multi-target orchestration ───
+
+export { DebuggerGroup } from "./group.js";
+export type { NamedDebugger } from "./group.js";
+
+// ─── Logpoints ───
+
+export { formatLogpointMessage, extractTemplateTokens } from "./logpoint.js";
+export type { LogpointOptions, LogpointHandle } from "./logpoint.js";
 
 // ─── Launch / Attach ───
 
@@ -53,6 +68,9 @@ export type {
   ThreadEvent,
   StateEvent,
   ErrorEvent,
+  StopEventType,
+  StopEvent,
+  TerminatedEvent,
   SdkEventMap,
   WaitForStopOptions,
 } from "./events.js";
@@ -61,6 +79,7 @@ export type {
 
 export { ConfigBuilder, Presets, detectProtocol } from "./config/index.js";
 export type { DebugConfig } from "../types/config.js";
+export type { VersionInfo, Capabilities } from "../types/metadata.js";
 
 // ─── Query ───
 
@@ -68,6 +87,7 @@ export { createQuery } from "./query/index.js";
 export type {
   QueryModule,
   QueryOptions,
+  SourceContextOptions,
   VariableDetail,
   SourceContext,
   StackFilter,

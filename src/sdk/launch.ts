@@ -44,6 +44,11 @@ export interface LaunchOptions {
   launchConfig?: Record<string, unknown>;
   /** LLDB target executable */
   target?: string;
+  /**
+   * Host the session in a persistent daemon instead of the SDK process.
+   * Pass an object to control the socket path / auto-start behavior.
+   */
+  daemon?: boolean | { socketPath?: string; autoStart?: boolean };
   [key: string]: unknown;
 }
 
@@ -58,6 +63,8 @@ export interface AttachOptions {
   pid?: number;
   /** LLDB target executable (required for LLDB attach) */
   target?: string;
+  /** Host the session in a persistent daemon instead of the SDK process */
+  daemon?: boolean | { socketPath?: string; autoStart?: boolean };
   [key: string]: unknown;
 }
 

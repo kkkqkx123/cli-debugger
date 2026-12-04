@@ -8,6 +8,7 @@
 ✅ Daemon 持久会话（IPC + 事件缓冲 + await 语义）
 ✅ 性能分析能力域（`dap perf` + `cli-debugger/perf`，见 docs/perf）
 ✅ SDK 无头调试闭环 P0（launch/attach、waitForStop、输出采集、递归变量、断点 hitCount）
+✅ SDK 无头调试闭环 P1/P2（daemon 统一等待、会话管理、强类型事件、协议元数据、日志点、数据断点、断点续传、多目标编排）
 
 ## 项目结构
 
@@ -218,6 +219,48 @@ await dbg2.connect();
 const dbg3 = new Debugger({ protocol: "jdwp", port: 5005 });
 await dbg3.attachDaemonSession("session_xxx");
 await dbg3.disconnect({ keepSession: true }); // 仅断开客户端，保留 daemon 会话
+```
+
+daemon 托管启动、会话管理与协议元数据（P1）：
+
+```typescript
+import { Debugger } from "cli-debugger";
+
+// 目标由 daemon 进程托管，SDK 仅持有远程会话
+const dbg = await Debugger.launch({ program: "app.jar", daemon: true });
+console.log(await dbg.version(), await dbg.protocolCapabilities());
+console.log(await dbg.sessions());           // 列出 daemon 会话
+await dbg.switchSession("session_xxx");       // 切换活动会话
+await dbg.stop("session_xxx");                // 关闭指定会话
+await dbg.restart();                          // 按原参数重启当前会话
+await dbg.terminate();
+```
+
+日志点、数据断点、断点续传与多目标编排（P2）：
+
+```typescript
+import { Debugger, DebuggerGroup } from "cli-debugger";
+
+const dbg = await Debugger.launch({ program: "app.py" });
+
+// 日志点：命中时渲染消息并自动继续，不真正停下
+const lp = await dbg.addLogpoint({ location: "app.py:42", message: "i={i}" });
+
+// 数据断点与命中统计
+await dbg.dataBreakpoint("this.count", "write");
+console.log(await dbg.breakpointHitCounts());
+
+// 断点续传
+const saved = await dbg.exportBreakpoints();
+await dbg.importBreakpoints(saved);
+
+await lp.cancel();
+await dbg.terminate();
+
+// 多目标编排（串行 / 并行）
+const group = new DebuggerGroup().add("a", dbg1).add("b", dbg2);
+await group.parallel(async (d) => d.setSourceContextLines(3));
+await group.stopAll();
 ```
 
 ### 性能分析用法
