@@ -193,6 +193,10 @@ export class Debugger {
   private readonly _output = new OutputCollector();
   private _target: TargetController | null = null;
   private _targetPump: ReturnType<typeof setInterval> | null = null;
+  /** Stop-event watermark captured before the most recent resume operation */
+  private _stopWatermark: number | null = null;
+  /** Serialization chain for logpoint hit handling */
+  private _logpointChain: Promise<void> = Promise.resolve();
   private _daemonSocketPath: string | undefined;
   private _launchOptions: LaunchOptions | undefined;
   private _attachOptions: AttachOptions | undefined;
@@ -491,6 +495,7 @@ export class Debugger {
       this._connected = false;
       this._state = "disconnected";
       this.disposeLogpoints();
+      this._stopWatermark = null;
       this._daemon?.close();
       this._daemon = null;
       this.stopTargetOutputPump();
@@ -579,7 +584,15 @@ export class Debugger {
   /**
    * Wait for the next stop event (breakpoint, exception, step, pause).
    *
-   * @param options - Wait options; by default only stops after the call count
+   * By default the wait uses the watermark captured before the most recent
+   * resume/stop-producing operation (continue, step, pause, breakpoint), so a
+   * stop dispatched between that operation and this call is still matched.
+   * Pass `since: "new"` for strict call-time semantics, or `since: "all"` to
+   * receive the most recent buffered stop immediately. Logpoint hits never
+   * surface here: they auto-continue and the wait continues to the next real
+   * stop.
+   *
+   * @param options - Wait options
    * @returns The stop event, or null on timeout/cancellation
    *
    * @example
@@ -593,19 +606,59 @@ export class Debugger {
     if (!this._connected) {
       throw new Error("No active debug session");
     }
+    const opts = options ?? {};
+    const watermark = this._stopWatermark;
+    this._stopWatermark = null;
     if (this._daemon !== null) {
-      return this.waitForStopViaDaemon(options ?? {});
+      return this.waitForStopViaDaemon(opts, watermark);
     }
-    return this._events.waitForStop(options);
+    return this.waitForStopLocal(opts, watermark);
   }
 
   /**
-   * Wait for a stop event through the daemon's persistent await cursor.
-   * Used in daemon mode so the SDK does not have to assemble local waiters
-   * and so the wait survives client reconnects.
+   * Capture an event-buffer watermark before an operation that may stop the
+   * target, so a subsequent waitForStop() cannot miss a stop dispatched or
+   * buffered in between. Failures fall back to call-time semantics.
+   */
+  private async captureStopWatermark(): Promise<void> {
+    if (this._daemon !== null) {
+      if (typeof this._daemon.latestSeq !== "function") {
+        this._stopWatermark = null;
+        return;
+      }
+      try {
+        const sessionId = this.manager.getCurrentSessionId() ?? undefined;
+        this._stopWatermark = await this._daemon.latestSeq(sessionId);
+      } catch {
+        this._stopWatermark = null;
+      }
+      return;
+    }
+    this._stopWatermark = this._events.stopSequenceValue;
+  }
+
+  /** Whether the event is a logpoint hit (which must not surface as a stop) */
+  private isLogpointHit(event: DebugEvent): boolean {
+    if (event.type !== "breakpoint") return false;
+    if (this._logpoints.size === 0) return false;
+    for (const entry of this._logpoints) {
+      if (entry.handle.location === event.location) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Wait for a stop through the daemon's event buffer.
+   *
+   * Uses an explicit watermark captured before the resume operation so
+   * multiple consumers on the same session do not steal each other's events,
+   * and so a stop buffered between resume and this call is still matched.
+   * The wait can be cancelled through `options.signal`, which also cancels
+   * the server-side await instead of leaving it hanging.
    */
   private async waitForStopViaDaemon(
     options: WaitForStopOptions,
+    watermark: number | null,
   ): Promise<DebugEvent | null> {
     const daemon = this._daemon;
     if (daemon === null) {
@@ -614,28 +667,79 @@ export class Debugger {
     const sessionId = this.manager.getCurrentSessionId() ?? undefined;
     const timeout = options.timeout ?? 30000;
     const effectiveTimeout = timeout > 0 ? timeout : 24 * 60 * 60 * 1000;
-    const mode: "since" | "new" | "all" =
-      options.since === "all" ? "all" : options.since === "new" ? "new" : "since";
 
-    const pending = daemon.awaitStop(
-      effectiveTimeout,
-      sessionId,
-      undefined,
-      mode,
-    ) as Promise<{ seq: number; event: DebugEvent } | null>;
-
-    let result: { seq: number; event: DebugEvent } | null;
-    if (options.signal !== undefined) {
-      result = await raceWithAbort(pending, options.signal);
-    } else {
-      result = await pending;
+    if (options.since === "all") {
+      const result = (await daemon.awaitStop(
+        effectiveTimeout,
+        sessionId,
+        undefined,
+        "all",
+        options.signal,
+      )) as { seq: number; event: DebugEvent } | null;
+      const event = result?.event ?? null;
+      if (event !== null) {
+        this.handleProtocolEvent(event);
+      }
+      return event;
     }
 
-    const event = result?.event ?? null;
-    if (event !== null) {
-      this.handleProtocolEvent(event);
+    const mode: "since" | "new" = options.since === "new" ? "new" : "since";
+    let afterSeq = mode === "since" && watermark !== null ? watermark : undefined;
+    const deadline = timeout > 0 ? Date.now() + timeout : Number.POSITIVE_INFINITY;
+
+    for (;;) {
+      const remaining = timeout > 0 ? deadline - Date.now() : effectiveTimeout;
+      if (remaining <= 0) return null;
+      const result = (await daemon.awaitStop(
+        remaining,
+        sessionId,
+        afterSeq,
+        mode,
+        options.signal,
+      )) as { seq: number; event: DebugEvent } | null;
+      if (result === null) return null;
+      if (!this.isLogpointHit(result.event)) {
+        this.handleProtocolEvent(result.event);
+        return result.event;
+      }
+      // Logpoint hit: keep waiting for the next real stop after it.
+      afterSeq = result.seq;
     }
-    return event;
+  }
+
+  /**
+   * Wait for a stop through the local event stream. The captured watermark
+   * becomes the baseline so stops dispatched between the resume operation and
+   * this call are still matched. Logpoint hits are filtered out: the wait
+   * continues strictly after the hit's sequence number.
+   */
+  private async waitForStopLocal(
+    options: WaitForStopOptions,
+    watermark: number | null,
+  ): Promise<DebugEvent | null> {
+    if (options.since === "all") {
+      return this._events.waitForStop({ since: "all" });
+    }
+    const strictNew = options.since === "new";
+    const timeout = options.timeout ?? 30000;
+    const deadline = timeout > 0 ? Date.now() + timeout : Number.POSITIVE_INFINITY;
+    let remaining = timeout;
+    let afterSeq: number | undefined =
+      !strictNew && watermark !== null ? watermark : undefined;
+
+    for (;;) {
+      const result = await this._events.waitForStopWithSeq({
+        timeout: remaining,
+        since: "new",
+        baseline: afterSeq,
+        signal: options.signal,
+      });
+      if (result === null) return null;
+      if (!this.isLogpointHit(result.event)) return result.event;
+      afterSeq = result.seq;
+      remaining = deadline - Date.now();
+      if (remaining <= 0) return null;
+    }
   }
 
   // ─── Output ───
@@ -891,6 +995,7 @@ export class Debugger {
   async continue(threadId?: string): Promise<AutoContext> {
     const client = this.requireClient();
     const tid = await this.resolveThreadId(threadId);
+    await this.captureStopWatermark();
     await client.resume(tid);
     this._state = "running";
     return this.buildAutoContext(tid);
@@ -903,6 +1008,7 @@ export class Debugger {
    */
   async pause(threadId?: string): Promise<AutoContext> {
     const client = this.requireClient();
+    await this.captureStopWatermark();
     await client.suspend(threadId);
     this._state = "paused";
     const tid = threadId ?? this.manager.getActiveThread();
@@ -917,6 +1023,7 @@ export class Debugger {
   async stepInto(threadId?: string): Promise<AutoContext> {
     const client = this.requireClient();
     const tid = await this.resolveThreadId(threadId);
+    await this.captureStopWatermark();
     await client.stepInto(tid);
     this._state = "paused";
     return this.buildAutoContext(tid);
@@ -930,6 +1037,7 @@ export class Debugger {
   async stepOver(threadId?: string): Promise<AutoContext> {
     const client = this.requireClient();
     const tid = await this.resolveThreadId(threadId);
+    await this.captureStopWatermark();
     await client.stepOver(tid);
     this._state = "paused";
     return this.buildAutoContext(tid);
@@ -943,6 +1051,7 @@ export class Debugger {
   async stepOut(threadId?: string): Promise<AutoContext> {
     const client = this.requireClient();
     const tid = await this.resolveThreadId(threadId);
+    await this.captureStopWatermark();
     await client.stepOut(tid);
     this._state = "paused";
     return this.buildAutoContext(tid);
@@ -992,6 +1101,7 @@ export class Debugger {
     options?: BreakpointOptions,
   ): Promise<string> {
     const client = this.requireClient();
+    await this.captureStopWatermark();
     return client.setBreakpoint(location, options?.condition, options?.type, options?.hitCount);
   }
 
@@ -1045,15 +1155,22 @@ export class Debugger {
    * @returns Handle that can be cancelled
    */
   async addLogpoint(options: LogpointOptions): Promise<LogpointHandle> {
-    const breakpointId = await this.breakpoint(options.location, {
-      condition: options.condition,
-      hitCount: options.hitCount,
-    });
-
     const handler = (event: DebugEvent): void => {
-      void this.handleLogpointHit(options, event);
+      this.handleLogpointHit(options, event);
     };
+    // Register before setting the breakpoint so a hit that lands between
+    // breakpoint creation and listener registration is not lost.
     this._events.on("breakpoint", handler);
+    let breakpointId: string;
+    try {
+      breakpointId = await this.breakpoint(options.location, {
+        condition: options.condition,
+        hitCount: options.hitCount,
+      });
+    } catch (err) {
+      this._events.off("breakpoint", handler);
+      throw err;
+    }
 
     const handle: LogpointHandle = {
       breakpointId,
@@ -1077,36 +1194,45 @@ export class Debugger {
     await handle.cancel();
   }
 
-  /** Format and emit a logpoint message, then continue execution. */
-  private async handleLogpointHit(
-    options: LogpointOptions,
-    event: DebugEvent,
-  ): Promise<void> {
+  /**
+   * Handle a logpoint hit: render the message into the output buffer and
+   * auto-continue. Hit handling is serialized across logpoints so concurrent
+   * hits cannot interleave evaluations against different threads, and the
+   * continue is skipped when the target has already been resumed to avoid
+   * double-continue between logpoints sharing a location.
+   */
+  private handleLogpointHit(options: LogpointOptions, event: DebugEvent): void {
     if (event.location !== options.location) return;
 
-    const values: Record<string, unknown> = {};
-    for (const token of extractTemplateTokens(options.message)) {
-      try {
-        const result = await this.evaluate(token);
-        values[token] = result.value;
-      } catch {
-        values[token] = "<error>";
+    const run = async (): Promise<void> => {
+      const values: Record<string, unknown> = {};
+      for (const token of extractTemplateTokens(options.message)) {
+        try {
+          const result = await this.evaluate(token);
+          values[token] = result.value;
+        } catch {
+          values[token] = "<error>";
+        }
       }
-    }
 
-    const rendered = formatLogpointMessage(options.message, values);
-    this._output.push(
-      `[logpoint ${options.location}] ${rendered}`,
-      "stdout",
-      new Date(),
-      "protocol",
-    );
+      const rendered = formatLogpointMessage(options.message, values);
+      this._output.push(
+        `[logpoint ${options.location}] ${rendered}`,
+        "stdout",
+        new Date(),
+        "protocol",
+      );
 
-    try {
-      await this.continue(event.threadId.length > 0 ? event.threadId : undefined);
-    } catch {
-      // Logpoint auto-continue is best effort.
-    }
+      if (this._state !== "paused") return;
+      try {
+        await this.continue(event.threadId.length > 0 ? event.threadId : undefined);
+      } catch {
+        // Logpoint auto-continue is best effort.
+      }
+    };
+
+    const tail = this._logpointChain.then(run, run);
+    this._logpointChain = tail.catch(() => {});
   }
 
   /** Drop logpoint listeners without touching the (closing) protocol client. */
@@ -1560,7 +1686,10 @@ export class Debugger {
       this._events.stopPolling();
       this._events.startPolling(client);
       this._connected = true;
-      this._state = "paused";
+      this._state =
+        meta.activeThreadId !== undefined && meta.activeThreadId.length > 0
+          ? "paused"
+          : "running";
       return this;
     }
 
@@ -1782,23 +1911,3 @@ export class Debugger {
   }
 }
 
-
-/**
- * Race a promise against an AbortSignal.
- * Resolves with the promise value, or null if the signal aborts first.
- */
-function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T | null> {
-  if (signal.aborted) return Promise.resolve(null);
-  return new Promise<T | null>((resolve) => {
-    let settled = false;
-    const finish = (value: T | null): void => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      resolve(value);
-    };
-    const onAbort = (): void => finish(null);
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then((value) => finish(value)).catch(() => finish(null));
-  });
-}

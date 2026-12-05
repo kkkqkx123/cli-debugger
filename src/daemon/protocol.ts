@@ -48,6 +48,7 @@ export const DaemonCommands = {
   invoke: "invoke",
   waitForEvent: "waitForEvent",
   await: "await",
+  awaitCancel: "awaitCancel",
   events: "events",
   output: "output",
   perfRun: "perfRun",

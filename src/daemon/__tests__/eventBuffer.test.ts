@@ -58,6 +58,50 @@ describe("EventBuffer", () => {
     });
   });
 
+  describe("waitForStop cancellation", () => {
+    it("should resolve immediately with a buffered stop regardless of signal", () => {
+      const buf = new EventBuffer();
+      buf.push(makeEvent({ type: "output" }));
+      const buffered = buf.push(makeEvent({ type: "breakpoint" }));
+      const controller = new AbortController();
+      return expect(buf.waitForStop(0, 1000, controller.signal)).resolves.toBe(buffered);
+    });
+
+    it("should resolve null when the signal is already aborted", () => {
+      const buf = new EventBuffer();
+      const controller = new AbortController();
+      controller.abort();
+      return expect(buf.waitForStop(0, 1000, controller.signal)).resolves.toBeNull();
+    });
+
+    it("should resolve null when aborted while waiting", async () => {
+      const buf = new EventBuffer();
+      const controller = new AbortController();
+      const pending = buf.waitForStop(0, 5000, controller.signal);
+      controller.abort();
+      expect(await pending).toBeNull();
+    });
+
+    it("should not double-resolve a cancelled waiter on later events", async () => {
+      const buf = new EventBuffer();
+      const controller = new AbortController();
+      const pending = buf.waitForStop(0, 5000, controller.signal);
+      controller.abort();
+      await pending;
+      buf.push(makeEvent({ type: "breakpoint" }));
+      expect(buf.size()).toBe(1);
+    });
+  });
+
+  describe("waitForStop immediate replay", () => {
+    it("should return a buffered stop above the watermark without waiting", () => {
+      const buf = new EventBuffer();
+      buf.push(makeEvent({ type: "breakpoint" }));
+      const second = buf.push(makeEvent({ type: "breakpoint" }));
+      return expect(buf.waitForStop(1, 1000)).resolves.toBe(second);
+    });
+  });
+
   describe("capacity eviction", () => {
     it("should evict oldest events beyond capacity", () => {
       const buf = new EventBuffer(3);

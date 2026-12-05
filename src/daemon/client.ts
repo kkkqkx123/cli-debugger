@@ -118,25 +118,55 @@ export class DaemonClient {
    * @param command - Command name (see DaemonCommands)
    * @param params - Command parameters
    * @param sessionId - Target session (defaults to the daemon's current session)
+   * @param timeoutMs - Per-request timeout in milliseconds
+   * @param signal - Optional cancellation signal; aborting resolves with null
+   *   instead of rejecting. The server response is ignored once cancelled.
    */
   request(
     command: string,
     params?: Record<string, unknown>,
     sessionId?: string,
     timeoutMs = this.requestTimeoutMs,
+    signal?: AbortSignal,
   ): Promise<unknown> {
     if (this.closed) {
       return Promise.reject(
         new DaemonError("connection_closed", "Daemon connection closed"),
       );
     }
+    if (signal?.aborted) {
+      return Promise.resolve(null);
+    }
     return new Promise<unknown>((resolve, reject) => {
       const id = this.nextId++;
+      let settled = false;
+      const finishResolve = (value: unknown): void => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener("abort", onAbort);
+        resolve(value);
+      };
+      const finishReject = (err: Error): void => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener("abort", onAbort);
+        reject(err);
+      };
+      const onAbort = (): void => {
+        if (this.pending.delete(id)) {
+          clearTimeout(timer);
+          finishResolve(null);
+        }
+      };
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new DaemonError("timeout", `Daemon request '${command}' timed out`));
+        finishReject(new DaemonError("timeout", `Daemon request '${command}' timed out`));
       }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer, sessionId, isAwait: command === DaemonCommands.await });
+      this.pending.set(id, { resolve: finishResolve, reject: finishReject, timer, sessionId, isAwait: command === DaemonCommands.await });
+
+      if (signal !== undefined) {
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
 
       const req: IpcRequest = { id, command, params, sessionId };
       try {
@@ -144,7 +174,7 @@ export class DaemonClient {
       } catch (err) {
         this.pending.delete(id);
         clearTimeout(timer);
-        reject(new DaemonError("connection_closed", err instanceof Error ? err.message : String(err)));
+        finishReject(new DaemonError("connection_closed", err instanceof Error ? err.message : String(err)));
       }
     });
   }
@@ -167,7 +197,11 @@ export class DaemonClient {
     sessionId?: string,
     afterSeq?: number,
     mode: AwaitMode = "since",
+    signal?: AbortSignal,
   ): Promise<unknown> {
+    if (signal?.aborted) {
+      return Promise.resolve(null);
+    }
     const localWatermark =
       mode === "since" && sessionId !== undefined
         ? this.lastSeqBySession.get(sessionId)
@@ -180,12 +214,27 @@ export class DaemonClient {
     // The client-side timer must outlive the server-side wait; otherwise a
     // default 30s await races the 30s request timeout and reports a client
     // timeout instead of a normal no-event result.
-    return this.request(
+    const pending = this.request(
       DaemonCommands.await,
       params,
       sessionId,
       Math.max(timeoutMs + 5000, 10000),
+      signal,
     );
+    if (signal !== undefined) {
+      // Ask the server to release the active await so the per-session await
+      // chain is not blocked until the (possibly very long) deadline.
+      signal.addEventListener(
+        "abort",
+        () => {
+          void this.request(DaemonCommands.awaitCancel, {}, sessionId, 5000).catch(() => {
+            // Cancellation is best effort.
+          });
+        },
+        { once: true },
+      );
+    }
+    return pending;
   }
 
   /**

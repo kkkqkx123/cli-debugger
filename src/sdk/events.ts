@@ -106,11 +106,17 @@ export interface WaitForStopOptions {
   since?: "new" | "all";
   /** Optional cancellation signal */
   signal?: AbortSignal;
+  /**
+   * Baseline captured before a resume operation (continue/step/pause).
+   * When set, stop events above this watermark count as "new" even if the
+   * event was dispatched before waitForStop was called. Internal use.
+   */
+  baseline?: number;
 }
 
 interface StopWaiter {
   baseline: number;
-  resolve: (event: DebugEvent | null) => void;
+  resolve: (result: { event: DebugEvent; seq: number } | null) => void;
   timer: ReturnType<typeof setTimeout> | null;
   signal?: AbortSignal;
   onAbort?: () => void;
@@ -129,6 +135,8 @@ export class DebuggerEventEmitter extends EventEmitter {
   private stopped = false;
   private stopSequence = 0;
   private lastStop: DebugEvent | null = null;
+  /** Sequence number of lastStop, used for baseline replay */
+  private lastStopSeq = 0;
   private stopWaiters = new Set<StopWaiter>();
   private lifecycleHandler: ((event: DebugEvent) => void) | undefined;
 
@@ -190,19 +198,39 @@ export class DebuggerEventEmitter extends EventEmitter {
    * @param options - Wait options
    * @returns The stop event, or null on timeout/cancellation
    */
-  waitForStop(options: WaitForStopOptions = {}): Promise<DebugEvent | null> {
+  async waitForStop(options: WaitForStopOptions = {}): Promise<DebugEvent | null> {
+    const result = await this.waitForStopWithSeq(options);
+    return result?.event ?? null;
+  }
+
+  /**
+   * Wait for the next stop event, returning it together with its sequence
+   * number so callers can continue waiting strictly after it.
+   *
+   * @param options - Wait options
+   * @returns The stop event with its sequence number, or null on timeout
+   */
+  waitForStopWithSeq(
+    options: WaitForStopOptions = {},
+  ): Promise<{ event: DebugEvent; seq: number } | null> {
     const since = options.since ?? "new";
     if (since === "all" && this.lastStop !== null) {
-      return Promise.resolve(this.lastStop);
+      return Promise.resolve({ event: this.lastStop, seq: this.lastStopSeq });
     }
 
-    const baseline = this.stopSequence;
+    const baseline = options.baseline ?? this.stopSequence;
     const timeout = options.timeout ?? 30000;
 
-    return new Promise<DebugEvent | null>((resolve) => {
+    // With an explicit baseline (captured before a resume operation) a stop
+    // dispatched between that operation and this call still counts as new.
+    if (this.lastStop !== null && this.lastStopSeq > baseline) {
+      return Promise.resolve({ event: this.lastStop, seq: this.lastStopSeq });
+    }
+
+    return new Promise<{ event: DebugEvent; seq: number } | null>((resolve) => {
       let settled = false;
 
-      const finish = (event: DebugEvent | null): void => {
+      const finish = (result: { event: DebugEvent; seq: number } | null): void => {
         if (settled) return;
         settled = true;
         if (waiter.timer !== null) clearTimeout(waiter.timer);
@@ -210,7 +238,7 @@ export class DebuggerEventEmitter extends EventEmitter {
           waiter.signal.removeEventListener("abort", waiter.onAbort);
         }
         this.stopWaiters.delete(waiter);
-        resolve(event);
+        resolve(result);
       };
 
       const waiter: StopWaiter = {
@@ -283,9 +311,10 @@ export class DebuggerEventEmitter extends EventEmitter {
     if (STOP_EVENT_TYPES.includes(raw.type)) {
       this.stopSequence += 1;
       this.lastStop = raw;
+      this.lastStopSeq = this.stopSequence;
       for (const waiter of Array.from(this.stopWaiters)) {
         if (this.stopSequence > waiter.baseline) {
-          waiter.resolve(raw);
+          waiter.resolve({ event: raw, seq: this.stopSequence });
         }
       }
     }

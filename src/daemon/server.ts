@@ -18,7 +18,7 @@ import type { DebugConfig, DebugEvent } from "../types/index.js";
 import type { DebugProtocol } from "../protocol/base.js";
 import { createIpcServer, resolveSocketPath } from "../ipc/index.js";
 import type { IpcServerHandle, IpcConnection } from "../ipc/index.js";
-import { EventBuffer } from "./eventBuffer.js";
+import { EventBuffer, STOP_EVENT_TYPES } from "./eventBuffer.js";
 import { createSessionBackend, OUTPUT_PROTOCOLS } from "./backend.js";
 import type { EventSource, SessionBackend, SessionCapabilities, TargetController } from "./backend.js";
 import { LaunchError, launchTarget } from "./launch.js";
@@ -69,6 +69,8 @@ export class DaemonServer {
   private connectionEventCursors = new WeakMap<IpcConnection, Map<string, number>>();
   /** Per-session await serialization chain */
   private awaitChains = new Map<string, Promise<void>>();
+  /** Active await per session; aborted by the awaitCancel command */
+  private activeAwaits = new Map<string, AbortController>();
   /** Consecutive poll failures per session */
   private pollErrors = new Map<string, number>();
   /** Last poll error per session */
@@ -145,6 +147,10 @@ export class DaemonServer {
     this.awaitCursors.clear();
     this.eventCursors.clear();
     this.awaitChains.clear();
+    for (const controller of this.activeAwaits.values()) {
+      controller.abort();
+    }
+    this.activeAwaits.clear();
     this.pollErrors.clear();
     this.lastPollErrors.clear();
     if (this.pollPromise) {
@@ -178,6 +184,11 @@ export class DaemonServer {
     this.awaitCursors.delete(id);
     this.eventCursors.delete(id);
     this.awaitChains.delete(id);
+    const activeAwait = this.activeAwaits.get(id);
+    if (activeAwait !== undefined) {
+      activeAwait.abort();
+      this.activeAwaits.delete(id);
+    }
     this.pollErrors.delete(id);
     this.lastPollErrors.delete(id);
   }
@@ -654,7 +665,11 @@ export class DaemonServer {
 
       case DaemonCommands.await: {
         const sid = this.requireSession(req, conn).id;
-        const timeoutMs = Number(params["timeoutMs"] ?? 30000) || 30000;
+        const rawTimeout = params["timeoutMs"];
+        const parsedTimeout =
+          rawTimeout === undefined || rawTimeout === null ? 30000 : Number(rawTimeout);
+        const timeoutMs =
+          Number.isFinite(parsedTimeout) && parsedTimeout >= 0 ? parsedTimeout : 30000;
         const mode: AwaitMode =
           params["mode"] === "new" || params["mode"] === "all"
             ? params["mode"]
@@ -669,20 +684,58 @@ export class DaemonServer {
             afterSeq = Number(params["afterSeq"]) || 0;
           } else if (mode === "new") {
             afterSeq = buffer.latest()?.seq ?? 0;
+          } else if (mode === "all") {
+            // "all" consumes unconsumed stops in order (cursor semantics).
+            // When this session has never awaited before, fall back to the
+            // most recent buffered stop so a fresh consumer still learns
+            // where the target stopped.
+            const cursor = this.awaitCursors.get(sid) ?? 0;
+            const neverAwaited = !this.awaitCursors.has(sid);
+            const unconsumedStop = buffer
+              .since(cursor)
+              .find((e) => STOP_EVENT_TYPES.includes(e.event.type));
+            const lastStop = buffer
+              .since(0)
+              .filter((e) => STOP_EVENT_TYPES.includes(e.event.type))
+              .pop();
+            afterSeq =
+              unconsumedStop !== undefined
+                ? cursor
+                : neverAwaited && lastStop !== undefined
+                  ? lastStop.seq - 1
+                  : cursor;
           } else {
             afterSeq = this.awaitCursors.get(sid) ?? 0;
           }
           const remaining = Math.max(0, deadline - Date.now());
-          const hit = await buffer.waitForStop(afterSeq, remaining);
-          if (hit && !hasExplicitSeq) {
-            this.awaitCursors.set(
-              sid,
-              Math.max(this.awaitCursors.get(sid) ?? 0, hit.seq),
-            );
+          const controller = new AbortController();
+          this.activeAwaits.set(sid, controller);
+          try {
+            const hit = await buffer.waitForStop(afterSeq, remaining, controller.signal);
+            if (hit && !hasExplicitSeq) {
+              this.awaitCursors.set(
+                sid,
+                Math.max(this.awaitCursors.get(sid) ?? 0, hit.seq),
+              );
+            }
+            return hit;
+          } finally {
+            if (this.activeAwaits.get(sid) === controller) {
+              this.activeAwaits.delete(sid);
+            }
           }
-          return hit;
         });
         return serializeValue(buffered);
+      }
+
+      case DaemonCommands.awaitCancel: {
+        const sid = this.requireSession(req, conn).id;
+        const controller = this.activeAwaits.get(sid);
+        if (controller !== undefined) {
+          controller.abort();
+          return { cancelled: true };
+        }
+        return { cancelled: false };
       }
 
       case DaemonCommands.events: {

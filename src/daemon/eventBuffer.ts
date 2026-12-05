@@ -31,6 +31,15 @@ export interface BufferedEvent {
 /** Default maximum number of events retained */
 const DEFAULT_CAPACITY = 1000;
 
+/** A registered stop-event waiter that can be cancelled via abort */
+interface StopWaiter {
+  afterSeq: number;
+  timer: ReturnType<typeof setTimeout> | null;
+  /** Set while the waiter is still pending; null once settled */
+  finish: ((value: BufferedEvent | null) => void) | null;
+  onAbort: (() => void) | null;
+}
+
 /**
  * Bounded, in-memory buffer for debug events.
  *
@@ -44,11 +53,7 @@ export class EventBuffer {
   private nextSeq = 1;
   private capacity: number;
   private droppedCount = 0;
-  private stopWaiters: Array<{
-    afterSeq: number;
-    resolve: (e: BufferedEvent | null) => void;
-    timer: ReturnType<typeof setTimeout>;
-  }> = [];
+  private stopWaiters: StopWaiter[] = [];
   private anyWaiters: Array<{
     resolve: (e: BufferedEvent | null) => void;
     timer: ReturnType<typeof setTimeout>;
@@ -116,21 +121,53 @@ export class EventBuffer {
    * Resolves immediately if such an event is already buffered.
    * @param afterSeq - Sequence watermark
    * @param timeoutMs - Maximum time to wait in milliseconds
-   * @returns The stop event, or null on timeout
+   * @param signal - Optional cancellation signal; aborting resolves with null
+   * @returns The stop event, or null on timeout/cancellation
    */
-  waitForStop(afterSeq: number, timeoutMs: number): Promise<BufferedEvent | null> {
+  waitForStop(
+    afterSeq: number,
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ): Promise<BufferedEvent | null> {
     const existing = this.events.find(
       (e) => e.seq > afterSeq && STOP_EVENT_TYPES.includes(e.event.type),
     );
     if (existing) return Promise.resolve(existing);
     if (timeoutMs <= 0) return Promise.resolve(null);
+    if (signal?.aborted) return Promise.resolve(null);
 
     return new Promise<BufferedEvent | null>((resolve) => {
-      const timer = setTimeout(() => {
+      const waiter: StopWaiter = {
+        afterSeq,
+        timer: null,
+        finish: null,
+        onAbort: null,
+      };
+
+      const finish = (value: BufferedEvent | null): void => {
+        if (waiter.finish === null) return;
+        waiter.finish = null;
+        if (waiter.timer !== null) clearTimeout(waiter.timer);
+        if (waiter.onAbort !== null && signal !== undefined) {
+          signal.removeEventListener("abort", waiter.onAbort);
+        }
+        resolve(value);
+      };
+      waiter.finish = finish;
+
+      waiter.timer = setTimeout(() => {
         this.removeStopWaiter(waiter);
-        resolve(null);
+        finish(null);
       }, timeoutMs);
-      const waiter = { afterSeq, resolve, timer };
+
+      if (signal !== undefined) {
+        waiter.onAbort = () => {
+          this.removeStopWaiter(waiter);
+          finish(null);
+        };
+        signal.addEventListener("abort", waiter.onAbort, { once: true });
+      }
+
       this.stopWaiters.push(waiter);
     });
   }
@@ -160,9 +197,8 @@ export class EventBuffer {
     if (isStop) {
       const matched = this.stopWaiters.filter((w) => buffered.seq > w.afterSeq);
       for (const w of matched) {
-        clearTimeout(w.timer);
         this.removeStopWaiter(w);
-        w.resolve(buffered);
+        w.finish?.(buffered);
       }
     }
 
@@ -175,9 +211,9 @@ export class EventBuffer {
     }
   }
 
-  private removeStopWaiter(waiter: { resolve: (e: BufferedEvent | null) => void; timer: ReturnType<typeof setTimeout> }): void {
-    const index = this.stopWaiters.findIndex((w) => w.resolve === waiter.resolve);
+  private removeStopWaiter(waiter: StopWaiter): void {
+    const index = this.stopWaiters.indexOf(waiter);
     if (index >= 0) this.stopWaiters.splice(index, 1);
-    clearTimeout(waiter.timer);
+    if (waiter.timer !== null) clearTimeout(waiter.timer);
   }
 }
