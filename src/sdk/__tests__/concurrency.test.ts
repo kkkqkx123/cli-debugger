@@ -46,6 +46,7 @@ const { MockSessionManager, state } = vi.hoisted(() => {
       state.client = makeClient();
       return "session-1";
     });
+    registerSession = vi.fn(() => "session-1");
     getSession = vi.fn(() =>
       state.client === null ? undefined : { client: state.client },
     );
@@ -97,6 +98,7 @@ function fakeDaemon() {
     output: vi.fn(),
     close: vi.fn(),
     notifySessionClosed: vi.fn(),
+    logpointContinue: vi.fn().mockResolvedValue({ continued: true }),
   };
 }
 
@@ -256,6 +258,157 @@ describe("SDK concurrency", () => {
       const args = daemon.awaitStop.mock.calls[0] as unknown[];
       expect(args[4]).toBe(controller.signal);
       expect(event).toBeNull();
+    });
+  });
+
+  describe("hardening round 2", () => {
+    it("uses strict new semantics when no resume operation preceded", async () => {
+      const instance = await connect();
+      dbg = instance;
+      const daemon = fakeDaemon();
+      daemon.awaitStop.mockResolvedValue(null);
+      (instance as unknown as { _daemon: unknown })._daemon = daemon;
+
+      // No continue()/resume() ran before this wait, so no watermark is
+      // available: the wait must be strict "new" and must not consume the
+      // shared server await cursor through an implicit "since".
+      const event = await instance.waitForStop({ timeout: 50 });
+
+      const args = daemon.awaitStop.mock.calls[0] as unknown[];
+      expect(args[3]).toBe("new");
+      expect(args[2]).toBeUndefined();
+      expect(event).toBeNull();
+    });
+
+    it("does not filter continueTo hits that share a logpoint location", async () => {
+      const instance = await connect();
+      dbg = instance;
+      const client = state.client as Record<string, ReturnType<typeof vi.fn>>;
+      let published = false;
+      client["resume"]!.mockImplementation(async () => {
+        if (published) return;
+        published = true;
+        // The temporary breakpoint (same location as the logpoint) hits
+        // right after the resume. Without ignoreLogpoints this hit would be
+        // filtered as a logpoint hit and continueTo would time out.
+        instance.events.publish(stopEvent("app.py:10"));
+      });
+
+      await instance.addLogpoint({ location: "app.py:10", message: "i={i}" });
+      const event = await instance.continueTo("app.py:10", { timeout: 1000 });
+      expect(event?.location).toBe("app.py:10");
+    });
+
+    it("routes logpoint auto-continue through the daemon fold", async () => {
+      const instance = await connect();
+      dbg = instance;
+      const client = state.client as Record<string, ReturnType<typeof vi.fn>>;
+      const daemon = fakeDaemon();
+      (instance as unknown as { _daemon: unknown })._daemon = daemon;
+
+      await instance.addLogpoint({ location: "app.py:10", message: "i={i}" });
+      instance.events.publish(stopEvent("app.py:10"));
+
+      await vi.waitFor(
+        () => {
+          expect(daemon.logpointContinue).toHaveBeenCalled();
+          expect(instance.getState()).toBe("running");
+        },
+        { timeout: 1000 },
+      );
+      expect(daemon.logpointContinue).toHaveBeenCalledWith("thread-1");
+      expect(client["resume"]).not.toHaveBeenCalled();
+    });
+
+    it("infers the local switch state from the session's active thread", async () => {
+      const instance = await connect();
+      dbg = instance;
+      const manager = (
+        instance as unknown as { manager: Record<string, ReturnType<typeof vi.fn>> }
+      ).manager;
+      manager["setCurrentSession"] = vi.fn(() => true);
+      manager["getClient"] = vi.fn(() => state.client);
+      manager["getSession"] = vi.fn(() => ({ client: state.client, activeThreadId: "thread-9" }));
+
+      await instance.switchSession("session-2");
+      expect(instance.getState()).toBe("paused");
+
+      manager["getSession"] = vi.fn(() => ({ client: state.client }));
+      await instance.switchSession("session-3");
+      expect(instance.getState()).toBe("running");
+    });
+
+    it("serializes concurrent connect calls", async () => {
+      const instance = new Debugger({
+        protocol: "jdwp",
+        host: "127.0.0.1",
+        port: 5005,
+        timeout: 30000,
+      });
+      dbg = instance;
+
+      // Without the lifecycle chain both connects would succeed (the mock
+      // manager accepts repeated createSession calls); with it the second
+      // runs only after the first finished and observes _connected.
+      const results = await Promise.allSettled([
+        instance.connect(),
+        instance.connect(),
+      ]);
+      const fulfilled = results.filter((r) => r.status === "fulfilled");
+      const rejected = results.filter((r) => r.status === "rejected");
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      const reason = (rejected[0] as PromiseRejectedResult).reason as Error;
+      expect(reason.message).toBe("Already connected");
+    });
+
+    it("infers the attached daemon session state from the active thread", async () => {
+      const make = async (activeThreadId?: string): Promise<Debugger> => {
+        const inst = new Debugger({
+          protocol: "jdwp",
+          host: "127.0.0.1",
+          port: 5005,
+          timeout: 30000,
+        });
+        const daemon = fakeDaemon();
+        daemon.request.mockResolvedValue({
+          sessionId: "session-9",
+          protocol: "mock",
+          languages: [],
+          connected: true,
+          activeThreadId,
+          activeFrameIndex: 0,
+        });
+        vi.spyOn(
+          inst as unknown as { useDaemon: () => Promise<Debugger> },
+          "useDaemon",
+        ).mockResolvedValue(inst);
+        (inst as unknown as { _daemon: unknown })._daemon = daemon;
+        await inst.attachDaemonSession("session-9");
+        return inst;
+      };
+
+      const paused = await make("thread-5");
+      expect(paused.getState()).toBe("paused");
+      await paused.disconnect();
+      dbg = undefined;
+
+      const running = await make(undefined);
+      expect(running.getState()).toBe("running");
+      dbg = running;
+    });
+
+    it("runs concurrent disconnect calls serially and idempotently", async () => {
+      const instance = await connect();
+      dbg = undefined;
+
+      // The second disconnect runs only after the first finished: both
+      // resolve cleanly and the state stays consistent.
+      await expect(
+        Promise.all([instance.disconnect(), instance.disconnect()]),
+      ).resolves.toEqual([undefined, undefined]);
+      expect(instance.isConnected).toBe(false);
+      expect(instance.getState()).toBe("disconnected");
     });
   });
 });

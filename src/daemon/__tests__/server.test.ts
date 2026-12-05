@@ -414,6 +414,96 @@ describe("DaemonServer waitForEvent cursor", () => {
   });
 });
 
+describe("DaemonServer concurrency hardening", () => {
+  it("does not hand the same event to concurrent waitForEvent requests on one connection", async () => {
+    const { daemon } = await startFixture();
+    const sessionId = await startSession(daemon);
+    lastMock?.enqueue(makeEvent("output", ["once"]));
+    await vi_waitForEvents(daemon, sessionId, 1);
+
+    const [a, b] = await Promise.all([
+      daemon.request(DaemonCommands.waitForEvent, { timeoutMs: 300 }, sessionId) as Promise<DebugEvent | null>,
+      daemon.request(DaemonCommands.waitForEvent, { timeoutMs: 300 }, sessionId) as Promise<DebugEvent | null>,
+    ]);
+
+    // The consume cursor is updated atomically per connection: exactly one
+    // request observes the buffered event, the other times out with null.
+    const delivered = [a, b].filter((event) => event !== null);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]?.data).toEqual(["once"]);
+  });
+
+  it("folds repeated logpointContinue calls after one resume", async () => {
+    const { daemon } = await startFixture();
+    const sessionId = await startSession(daemon);
+    lastMock?.enqueue(makeEvent("breakpoint"));
+    await vi_waitForEvents(daemon, sessionId, 1);
+
+    const first = (await daemon.request(DaemonCommands.logpointContinue, { threadId: "1" }, sessionId)) as { continued: boolean };
+    expect(first).toEqual({ continued: true });
+    expect(lastMock?.calls["resume"]).toHaveLength(1);
+
+    const second = (await daemon.request(DaemonCommands.logpointContinue, { threadId: "1" }, sessionId)) as { continued: boolean };
+    expect(second).toEqual({ continued: false });
+    expect(lastMock?.calls["resume"]).toHaveLength(1);
+
+    // A real resume through invoke resets the paused state.
+    await daemon.request(DaemonCommands.invoke, { method: "resume", args: [] }, sessionId);
+    const third = (await daemon.request(DaemonCommands.logpointContinue, {}, sessionId)) as { continued: boolean };
+    expect(third).toEqual({ continued: false });
+    expect(lastMock?.calls["resume"]).toHaveLength(2);
+  });
+
+  it("rejects new sessions while the daemon is shutting down", async () => {
+    const { server, daemon } = await startFixture();
+    const stopping = server.stop().catch(() => {});
+    // stop() sets the flag synchronously; give the loop a tick so the
+    // request is dispatched while the daemon drains its sessions.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await expect(
+      daemon.request(DaemonCommands.debug, { config: MOCK_CONFIG }),
+    ).rejects.toMatchObject({ code: "shutting_down" });
+    await stopping;
+  });
+
+  it("does not hand the same output lines to concurrent output requests", async () => {
+    const { daemon } = await startFixture();
+    const sessionId = await startSession(daemon);
+    lastMock?.enqueue(makeEvent("output", ["line-1"]));
+    lastMock?.enqueue(makeEvent("output", ["line-2"]));
+    await vi_waitForEvents(daemon, sessionId, 2);
+
+    const [a, b] = await Promise.all([
+      daemon.request(DaemonCommands.output, {}, sessionId) as Promise<{ lines: string[] }>,
+      daemon.request(DaemonCommands.output, {}, sessionId) as Promise<{ lines: string[] }>,
+    ]);
+    // The output cursor is updated atomically per connection: lines are
+    // delivered exactly once across concurrent drain requests.
+    const all = [...a.lines, ...b.lines].sort();
+    expect(all).toEqual(["line-1", "line-2"]);
+  });
+
+  it("returns continued=false when no stop event was buffered yet", async () => {
+    const { daemon } = await startFixture();
+    const sessionId = await startSession(daemon);
+
+    const result = (await daemon.request(
+      DaemonCommands.logpointContinue,
+      {},
+      sessionId,
+    )) as { continued: boolean };
+    expect(result).toEqual({ continued: false });
+    expect(lastMock?.calls["resume"]).toBeUndefined();
+  });
+
+  it("rejects logpointContinue for an unknown session", async () => {
+    const { daemon } = await startFixture();
+    await expect(
+      daemon.request(DaemonCommands.logpointContinue, {}, "no-such-session"),
+    ).rejects.toMatchObject({ code: "session_not_found" });
+  });
+});
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 async function vi_waitForEvents(daemon: DaemonClient, sessionId: string, count: number, timeoutMs = 3000): Promise<void> {

@@ -197,6 +197,8 @@ export class Debugger {
   private _stopWatermark: number | null = null;
   /** Serialization chain for logpoint hit handling */
   private _logpointChain: Promise<void> = Promise.resolve();
+  /** Serialization chain for lifecycle operations (connect/disconnect/switch) */
+  private _lifecycleChain: Promise<unknown> = Promise.resolve();
   private _daemonSocketPath: string | undefined;
   private _launchOptions: LaunchOptions | undefined;
   private _attachOptions: AttachOptions | undefined;
@@ -422,6 +424,14 @@ export class Debugger {
     socketPath?: string,
     options?: DaemonConnectOptions,
   ): Promise<this> {
+    return this.runExclusive(() => this.doAttachDaemonSession(sessionId, socketPath, options));
+  }
+
+  private async doAttachDaemonSession(
+    sessionId: string,
+    socketPath?: string,
+    options?: DaemonConnectOptions,
+  ): Promise<this> {
     if (this._connected) {
       throw new Error("Already connected");
     }
@@ -447,7 +457,10 @@ export class Debugger {
     if (meta.config) this._config = meta.config;
     this._capabilities = meta.capabilities;
     this._connected = true;
-    this._state = "paused";
+    this._state =
+      meta.activeThreadId !== undefined && meta.activeThreadId.length > 0
+        ? "paused"
+        : "running";
     this._events.startPolling(client);
     return this;
   }
@@ -457,6 +470,10 @@ export class Debugger {
    * The config was provided at construction time.
    */
   async connect(): Promise<this> {
+    return this.runExclusive(() => this.doConnect());
+  }
+
+  private async doConnect(): Promise<this> {
     if (this._connected) {
       throw new Error("Already connected");
     }
@@ -478,6 +495,10 @@ export class Debugger {
    * Pass `terminateTarget: false` to leave the target running.
    */
   async disconnect(options?: DisconnectOptions): Promise<void> {
+    return this.runExclusive(() => this.doDisconnect(options));
+  }
+
+  private async doDisconnect(options?: DisconnectOptions): Promise<void> {
     try {
       if (this._connected) {
         this._events.stopPolling();
@@ -508,6 +529,13 @@ export class Debugger {
    */
   async terminate(): Promise<void> {
     await this.disconnect({ terminateTarget: true });
+  }
+
+  /** Run a lifecycle operation exclusively; concurrent calls queue in order */
+  private runExclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const tail = this._lifecycleChain.then(fn, fn);
+    this._lifecycleChain = tail.catch(() => {});
+    return tail;
   }
 
   /**
@@ -683,7 +711,12 @@ export class Debugger {
       return event;
     }
 
-    const mode: "since" | "new" = options.since === "new" ? "new" : "since";
+    // A captured watermark means a resume operation precedes this call and
+    // the wait is relative to it. Without one, use strict call-time "new"
+    // semantics so a bare waitForStop() never consumes the shared server
+    // await cursor (which would let concurrent consumers steal events).
+    const mode: "since" | "new" =
+      options.since === "new" || watermark === null ? "new" : "since";
     let afterSeq = mode === "since" && watermark !== null ? watermark : undefined;
     const deadline = timeout > 0 ? Date.now() + timeout : Number.POSITIVE_INFINITY;
 
@@ -698,7 +731,7 @@ export class Debugger {
         options.signal,
       )) as { seq: number; event: DebugEvent } | null;
       if (result === null) return null;
-      if (!this.isLogpointHit(result.event)) {
+      if (options.ignoreLogpoints === true || !this.isLogpointHit(result.event)) {
         this.handleProtocolEvent(result.event);
         return result.event;
       }
@@ -735,7 +768,7 @@ export class Debugger {
         signal: options.signal,
       });
       if (result === null) return null;
-      if (!this.isLogpointHit(result.event)) return result.event;
+      if (options.ignoreLogpoints === true || !this.isLogpointHit(result.event)) return result.event;
       afterSeq = result.seq;
       remaining = deadline - Date.now();
       if (remaining <= 0) return null;
@@ -1076,7 +1109,9 @@ export class Debugger {
     });
     try {
       await this.continue(options?.threadId);
-      return await this.waitForStop({ timeout: options?.timeout ?? 30000 });
+      // The temporary breakpoint must not be filtered even when it shares a
+      // location with an active logpoint.
+      return await this.waitForStop({ timeout: options?.timeout ?? 30000, ignoreLogpoints: true });
     } finally {
       await this.removeBreakpoint(breakpointId).catch(() => {});
     }
@@ -1225,7 +1260,15 @@ export class Debugger {
 
       if (this._state !== "paused") return;
       try {
-        await this.continue(event.threadId.length > 0 ? event.threadId : undefined);
+        const threadId = event.threadId.length > 0 ? event.threadId : undefined;
+        if (this._daemon !== null) {
+          // The daemon serializes logpoint continues per session and folds
+          // duplicates, so concurrent consumers cannot double-continue.
+          await this._daemon.logpointContinue(threadId);
+        } else {
+          await this.continue(threadId);
+        }
+        this._state = "running";
       } catch {
         // Logpoint auto-continue is best effort.
       }
@@ -1665,6 +1708,10 @@ export class Debugger {
    * @param sessionId - Session to make current
    */
   async switchSession(sessionId: string): Promise<this> {
+    return this.runExclusive(() => this.doSwitchSession(sessionId));
+  }
+
+  private async doSwitchSession(sessionId: string): Promise<this> {
     if (this._daemon !== null) {
       const meta = (await this._daemon.request(
         DaemonCommands.attach,
@@ -1705,7 +1752,12 @@ export class Debugger {
       this._events.stopPolling();
       this._events.startPolling(client);
     }
-    this._state = "paused";
+    // Infer the execution state the same way the daemon branch does: an
+    // active thread is recorded by the session's most recent stop event.
+    const session = this.manager.getSession(sessionId);
+    const activeThread = session?.activeThreadId;
+    this._state =
+      activeThread !== undefined && activeThread.length > 0 ? "paused" : "running";
     return this;
   }
 
@@ -1714,34 +1766,38 @@ export class Debugger {
    * The current session (and any SDK-managed target) is stopped first.
    */
   async restart(): Promise<this> {
-    const launchOptions = this._launchOptions;
-    const attachOptions = this._attachOptions;
-    const daemonSocket = this._daemonSocketPath;
-    const wasDaemon = this._daemon !== null || this._daemonSocketPath !== undefined;
-    const config = { ...this._config };
+    return this.runExclusive(async () => {
+      const launchOptions = this._launchOptions;
+      const attachOptions = this._attachOptions;
+      const daemonSocket = this._daemonSocketPath;
+      const wasDaemon = this._daemon !== null || this._daemonSocketPath !== undefined;
+      const config = { ...this._config };
 
-    await this.disconnect({ terminateTarget: true });
+      // Internal do* calls: restart already holds the lifecycle lock, so the
+      // public connect/disconnect wrappers must not be re-entered here.
+      await this.doDisconnect({ terminateTarget: true });
 
-    if (wasDaemon) {
-      await this.useDaemon(daemonSocket);
-    }
-
-    if (launchOptions !== undefined) {
-      const nextConfig = normalizeLaunchConfig(launchOptions);
-      this._config = nextConfig;
-      if (!wasDaemon) {
-        const target = await launchManagedTarget(nextConfig);
-        this._target = target;
+      if (wasDaemon) {
+        await this.useDaemon(daemonSocket);
       }
-      await this.connect();
-      if (!wasDaemon) this.startTargetOutputPump();
-      return this;
-    }
 
-    this._config =
-      attachOptions !== undefined ? normalizeAttachConfig(attachOptions) : DebugConfigSchema.parse(config);
-    await this.connect();
-    return this;
+      if (launchOptions !== undefined) {
+        const nextConfig = normalizeLaunchConfig(launchOptions);
+        this._config = nextConfig;
+        if (!wasDaemon) {
+          const target = await launchManagedTarget(nextConfig);
+          this._target = target;
+        }
+        await this.doConnect();
+        if (!wasDaemon) this.startTargetOutputPump();
+        return this;
+      }
+
+      this._config =
+        attachOptions !== undefined ? normalizeAttachConfig(attachOptions) : DebugConfigSchema.parse(config);
+      await this.doConnect();
+      return this;
+    });
   }
 
   /**

@@ -238,6 +238,19 @@ export class DaemonClient {
   }
 
   /**
+   * Request a logpoint auto-continue on the daemon side. The daemon serializes
+   * these per session and skips the resume when the target has already been
+   * resumed, so concurrent logpoint consumers cannot double-continue.
+   */
+  logpointContinue(threadId?: string, sessionId?: string): Promise<{ continued: boolean }> {
+    return this.request(
+      DaemonCommands.logpointContinue,
+      threadId !== undefined ? { threadId } : {},
+      sessionId,
+    ) as Promise<{ continued: boolean }>;
+  }
+
+  /**
    * Read the latest event sequence number for a session without consuming
    * any event. Useful for capturing a watermark before resuming execution.
    */

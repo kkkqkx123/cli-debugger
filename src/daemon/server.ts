@@ -71,12 +71,20 @@ export class DaemonServer {
   private awaitChains = new Map<string, Promise<void>>();
   /** Active await per session; aborted by the awaitCancel command */
   private activeAwaits = new Map<string, AbortController>();
+  /** Whether the target is currently paused, per session (single source of truth) */
+  private pausedStates = new Map<string, boolean>();
+  /** Per-session serialization chain for logpoint auto-continue */
+  private logpointChains = new Map<string, Promise<unknown>>();
+  /** Per-connection serialization chain for consume-cursor updates */
+  private cursorChains = new WeakMap<IpcConnection, Promise<unknown>>();
   /** Consecutive poll failures per session */
   private pollErrors = new Map<string, number>();
   /** Last poll error per session */
   private lastPollErrors = new Map<string, string>();
   private handle: IpcServerHandle | null = null;
   private running = false;
+  /** Set while stop() drains sessions; new debug/attach requests are rejected */
+  private stopping = false;
   private pollPromise: Promise<void> | null = null;
   private capacity: number;
   private pollIntervalMs: number;
@@ -129,6 +137,7 @@ export class DaemonServer {
    */
   async stop(): Promise<void> {
     if (!this.running) return;
+    this.stopping = true;
     this.running = false;
     await shutdownIpcExtensions(this.domainState);
     if (this.idleTimer) {
@@ -147,6 +156,8 @@ export class DaemonServer {
     this.awaitCursors.clear();
     this.eventCursors.clear();
     this.awaitChains.clear();
+    this.pausedStates.clear();
+    this.logpointChains.clear();
     for (const controller of this.activeAwaits.values()) {
       controller.abort();
     }
@@ -184,6 +195,8 @@ export class DaemonServer {
     this.awaitCursors.delete(id);
     this.eventCursors.delete(id);
     this.awaitChains.delete(id);
+    this.pausedStates.delete(id);
+    this.logpointChains.delete(id);
     const activeAwait = this.activeAwaits.get(id);
     if (activeAwait !== undefined) {
       activeAwait.abort();
@@ -271,21 +284,17 @@ export class DaemonServer {
       const drain = source.drainEvents;
       const drained = typeof drain === "function" ? drain.call(source) : [];
       if (drained.length > 0) {
-        const buffer = this.getBuffer(id);
-        for (const event of drained) buffer.push(event);
+        for (const event of drained) this.pushEvent(id, event);
         this.pollErrors.set(id, 0);
         this.lastPollErrors.delete(id);
         return;
       }
       const event = await source.waitForEvent(this.pollIntervalMs);
       if (event && this.running) {
-        this.getBuffer(id).push(event as DebugEvent);
+        this.pushEvent(id, event as DebugEvent);
         if (typeof drain === "function") {
           const more = drain.call(source);
-          if (more.length > 0) {
-            const buffer = this.getBuffer(id);
-            for (const extra of more) buffer.push(extra);
-          }
+          for (const extra of more) this.pushEvent(id, extra);
         }
       }
       this.pollErrors.set(id, 0);
@@ -442,6 +451,59 @@ export class DaemonServer {
     }
   }
 
+  /**
+   * Append an event to the session buffer and track the target's paused
+   * state, which the logpointContinue command relies on as its single
+   * source of truth for whether a resume must be issued.
+   */
+  private pushEvent(sessionId: string, event: DebugEvent): void {
+    this.getBuffer(sessionId).push(event);
+    if (STOP_EVENT_TYPES.includes(event.type)) {
+      this.pausedStates.set(sessionId, true);
+    }
+  }
+
+  /** Serialize logpoint auto-continue per session (independent of the await lock) */
+  private async withLogpointLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.logpointChains.get(sessionId) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = previous.then(() => gate);
+    this.logpointChains.set(sessionId, tail);
+    await previous.catch(() => {});
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.logpointChains.get(sessionId) === tail) {
+        this.logpointChains.delete(sessionId);
+      }
+    }
+  }
+
+  /**
+   * Serialize consume-cursor updates (read → fetch → write) per connection so
+   * concurrent waitForEvent/output requests on one connection cannot observe
+   * the same cursor and hand out the same events twice.
+   */
+  private async withCursorLock<T>(conn: IpcConnection, fn: () => Promise<T>): Promise<T> {
+    const previous = this.cursorChains.get(conn) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = previous.then(() => gate);
+    this.cursorChains.set(conn, tail);
+    await previous.catch(() => {});
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+
   private async dispatch(
     req: IpcRequest,
     conn?: IpcConnection,
@@ -512,6 +574,9 @@ export class DaemonServer {
         return serializeValue(this.manager.listSessions());
 
       case DaemonCommands.debug: {
+        if (this.stopping) {
+          throw new CommandError("shutting_down", "Daemon is shutting down; no new sessions");
+        }
         const config = params["config"] as DebugConfig | undefined;
         if (!config) {
           throw new CommandError("invalid_params", "debug requires a config parameter");
@@ -555,6 +620,9 @@ export class DaemonServer {
       }
 
       case DaemonCommands.attach: {
+        if (this.stopping) {
+          throw new CommandError("shutting_down", "Daemon is shutting down; no new sessions");
+        }
         const sid = this.resolveSessionId(req, conn);
         if (!sid) {
           throw new CommandError("no_session", "No active session on the daemon");
@@ -642,25 +710,34 @@ export class DaemonServer {
         if (typeof fn !== "function") {
           throw new CommandError("unsupported_operation", `Method '${method}' is not supported by this session`);
         }
-        return serializeValue(await (fn as (...a: unknown[]) => unknown).apply(client, args));
+        const result = await (fn as (...a: unknown[]) => unknown).apply(client, args);
+        // Track the paused state so logpoint auto-continue can be folded
+        // across consumers: a successful resume means the target runs again.
+        if (method === "resume") this.pausedStates.set(sid, false);
+        return serializeValue(result);
       }
 
       case DaemonCommands.waitForEvent: {
         const sid = this.requireSession(req, conn).id;
         const timeoutMs = Number(params["timeoutMs"] ?? 0) || 0;
-        const buffer = this.getBuffer(sid);
-        const cursor = this.getEventCursor(sid, conn);
-        const pending = buffer.since(cursor)[0];
-        if (pending) {
-          this.setEventCursor(sid, pending.seq, conn);
-          return serializeValue(pending.event);
-        }
-        if (timeoutMs <= 0) return serializeValue(null);
-        const buffered = await buffer.waitForAny(timeoutMs);
-        if (buffered) {
-          this.setEventCursor(sid, buffered.seq, conn);
-        }
-        return serializeValue(buffered?.event ?? null);
+        // Cursor read/fetch/write is atomic per connection so concurrent
+        // requests cannot observe the same cursor and duplicate events.
+        const fetchEvent = async (): Promise<DebugEvent | null> => {
+          const buffer = this.getBuffer(sid);
+          const cursor = this.getEventCursor(sid, conn);
+          const pending = buffer.since(cursor)[0];
+          if (pending) {
+            this.setEventCursor(sid, pending.seq, conn);
+            return pending.event;
+          }
+          if (timeoutMs <= 0) return null;
+          const buffered = await buffer.waitForAny(timeoutMs);
+          if (buffered) {
+            this.setEventCursor(sid, buffered.seq, conn);
+          }
+          return buffered?.event ?? null;
+        };
+        return serializeValue(conn ? await this.withCursorLock(conn, fetchEvent) : await fetchEvent());
       }
 
       case DaemonCommands.await: {
@@ -738,6 +815,23 @@ export class DaemonServer {
         return { cancelled: false };
       }
 
+      case DaemonCommands.logpointContinue: {
+        const sid = this.requireSession(req, conn).id;
+        const threadId = typeof params["threadId"] === "string" ? params["threadId"] : undefined;
+        const continued = await this.withLogpointLock(sid, async () => {
+          // Single source of truth for the target's paused state: only the
+          // first consumer after a stop issues the resume, later ones are
+          // folded so concurrent logpoint hits cannot double-continue.
+          if (this.pausedStates.get(sid) !== true) return false;
+          const client = this.manager.getClient(sid);
+          if (!client) return false;
+          await client.resume(threadId);
+          this.pausedStates.set(sid, false);
+          return true;
+        });
+        return { continued };
+      }
+
       case DaemonCommands.events: {
         const sid = this.requireSession(req, conn).id;
         const since = Number(params["since"] ?? 0) || 0;
@@ -750,20 +844,24 @@ export class DaemonServer {
         const supported =
           this.backends.get(sid)?.capabilities.output ??
           OUTPUT_PROTOCOLS.has(protocol);
-        const buffer = this.getBuffer(sid);
-        const cursor = this.outputCursors.get(sid) ?? 0;
-        const lines: string[] = [];
-        let newCursor = cursor;
-        for (const buffered of buffer.since(cursor)) {
-          if (buffered.event.type === "output" && buffered.event.data != null) {
-            for (const line of extractOutputLines(buffered.event.data)) {
-              lines.push(line);
+        const drain = async (): Promise<{ lines: string[]; dropped: number }> => {
+          const buffer = this.getBuffer(sid);
+          const cursor = this.outputCursors.get(sid) ?? 0;
+          const lines: string[] = [];
+          let newCursor = cursor;
+          for (const buffered of buffer.since(cursor)) {
+            if (buffered.event.type === "output" && buffered.event.data != null) {
+              for (const line of extractOutputLines(buffered.event.data)) {
+                lines.push(line);
+              }
             }
+            newCursor = Math.max(newCursor, buffered.seq);
           }
-          newCursor = Math.max(newCursor, buffered.seq);
-        }
-        this.outputCursors.set(sid, newCursor);
-        return { lines, supported, protocol, dropped: buffer.dropped };
+          this.outputCursors.set(sid, newCursor);
+          return { lines, dropped: buffer.dropped };
+        };
+        const drained = conn ? await this.withCursorLock(conn, drain) : await drain();
+        return { lines: drained.lines, supported, protocol, dropped: drained.dropped };
       }
 
       case DaemonCommands.shutdown: {

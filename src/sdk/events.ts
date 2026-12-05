@@ -112,6 +112,12 @@ export interface WaitForStopOptions {
    * event was dispatched before waitForStop was called. Internal use.
    */
   baseline?: number;
+  /**
+   * Return logpoint hits as-is instead of filtering them out. Internal use:
+   * `continueTo` waits for its own temporary breakpoint, which may share a
+   * location with a logpoint and must not be filtered.
+   */
+  ignoreLogpoints?: boolean;
 }
 
 interface StopWaiter {

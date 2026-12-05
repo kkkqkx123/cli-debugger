@@ -217,6 +217,7 @@ describe("daemon integration", () => {
 
       await instance.switchSession("s2");
       expect(daemon.request).toHaveBeenCalledWith("attach", { sessionId: "s2" }, "s2");
+      expect(instance.getState()).toBe("running");
       const manager = (instance as unknown as {
         manager: { registerSession: ReturnType<typeof vi.fn> };
       }).manager;

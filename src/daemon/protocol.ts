@@ -49,6 +49,7 @@ export const DaemonCommands = {
   waitForEvent: "waitForEvent",
   await: "await",
   awaitCancel: "awaitCancel",
+  logpointContinue: "logpointContinue",
   events: "events",
   output: "output",
   perfRun: "perfRun",
