@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket as WsServerSocket } from "ws";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { APIError } from "../../protocol/errors.js";
 import { CdpTransport, escapeRegexSpecialChars } from "../transport.js";
 
@@ -148,7 +148,7 @@ describe("CdpTransport request/response", () => {
   });
 
   it("send() resolves with the matching response result", async () => {
-    const serverSocket = serverSockets[0];
+    const serverSocket = serverSockets[0]!;
     serverSocket.on("message", (data) => {
       const msg = JSON.parse(String(data)) as { id: number };
       serverSocket.send(JSON.stringify({ id: msg.id, result: { scriptCount: 3 } }));
@@ -158,7 +158,7 @@ describe("CdpTransport request/response", () => {
   });
 
   it("send() rejects with CommandError on CDP error responses", async () => {
-    const serverSocket = serverSockets[0];
+    const serverSocket = serverSockets[0]!;
     serverSocket.on("message", (data) => {
       const msg = JSON.parse(String(data)) as { id: number };
       serverSocket.send(JSON.stringify({ id: msg.id, error: { code: -32601, message: "Method not found" } }));
@@ -180,7 +180,7 @@ describe("CdpTransport request/response", () => {
   });
 
   it("resolves an empty object when the response has no result", async () => {
-    const serverSocket = serverSockets[0];
+    const serverSocket = serverSockets[0]!;
     serverSocket.on("message", (data) => {
       const msg = JSON.parse(String(data)) as { id: number };
       serverSocket.send(JSON.stringify({ id: msg.id }));
@@ -190,7 +190,7 @@ describe("CdpTransport request/response", () => {
   });
 
   it("ignores responses for unknown ids", async () => {
-    const serverSocket = serverSockets[0];
+    const serverSocket = serverSockets[0]!;
     serverSocket.send(JSON.stringify({ id: 9999, result: { stale: true } }));
     // Still functional afterwards
     serverSocket.on("message", (data) => {
@@ -223,7 +223,7 @@ describe("CdpTransport events", () => {
   it("dispatches events to registered handlers", async () => {
     const handler = vi.fn();
     transport.onEvent("Debugger.paused", handler);
-    const serverSocket = serverSockets[0];
+    const serverSocket = serverSockets[0]!;
     serverSocket.send(JSON.stringify({ method: "Debugger.paused", params: { callFrameId: "f1" } }));
     await new Promise((r) => setTimeout(r, 50));
     expect(handler).toHaveBeenCalledWith({ callFrameId: "f1" });
@@ -232,14 +232,14 @@ describe("CdpTransport events", () => {
   it("passes empty params when an event carries none", async () => {
     const handler = vi.fn();
     transport.onEvent("Runtime.consoleAPICalled", handler);
-    const serverSocket = serverSockets[0];
+    const serverSocket = serverSockets[0]!;
     serverSocket.send(JSON.stringify({ method: "Runtime.consoleAPICalled" }));
     await new Promise((r) => setTimeout(r, 50));
     expect(handler).toHaveBeenCalledWith({});
   });
 
   it("ignores events without handlers", async () => {
-    const serverSocket = serverSockets[0];
+    const serverSocket = serverSockets[0]!;
     serverSocket.send(JSON.stringify({ method: "Unknown.event", params: {} }));
     await new Promise((r) => setTimeout(r, 20));
     expect(transport.isConnected()).toBe(true);
@@ -251,7 +251,7 @@ describe("CdpTransport close semantics", () => {
     discoveryBody = okDiscovery();
     const transport = new CdpTransport("127.0.0.1", port, 5000);
     await transport.connect(0);
-    const serverSocket = serverSockets[0];
+    const serverSocket = serverSockets[0]!;
     // Attach the rejection assertion before killing the socket so the
     // promise never sits unhandled.
     const pending = expect(transport.send("Debugger.enable")).rejects.toThrow(

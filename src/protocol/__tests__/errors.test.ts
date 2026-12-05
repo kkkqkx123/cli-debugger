@@ -68,7 +68,7 @@ describe("APIError", () => {
 
   it("toJSON omits the cause when absent", () => {
     const err = new APIError(ErrorType.ProtocolError, ErrorCodes.InvalidPacket, "bad packet");
-    expect(err.toJSON().cause).toBeUndefined();
+    expect(err.toJSON()["cause"]).toBeUndefined();
   });
 });
 

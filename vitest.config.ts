@@ -1,14 +1,14 @@
 import { defineConfig } from "vitest/config";
 
-// Coverage gates are pinned slightly below the measured baseline
-// (statements 55.9%, branches 43.1% as of the initial audit) so that
+// Coverage gates are pinned slightly below the measured state
+// (statements 67.3%, branches 54.6% as of the December 2026 sweep) so that
 // regressions fail CI while the current state still passes. Raise these
 // thresholds as coverage improves.
 const coverageThresholds = {
-  statements: 55,
-  branches: 42,
-  functions: 56,
-  lines: 55,
+  statements: 65,
+  branches: 52,
+  functions: 66,
+  lines: 65,
 };
 
 export default defineConfig({

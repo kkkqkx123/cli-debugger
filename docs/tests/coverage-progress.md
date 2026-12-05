@@ -66,10 +66,37 @@
 6. **覆盖率门槛上调**：当前 thresholds（statements 55 / branches 42）已落后于现状（61.67% / 48.19%），建议上调至 statements 60 / branches 46，随收割进度逐步收紧。
 7. **E2E 补充**：daemon-e2e 扩充 perf watch 事件跨进程 await 语义；CI 中将 `npm test` 与 `npm run test:e2e`（js/python 场景可跑）拆为独立 job。
 
-## 四、验证命令
+## 四、第三批（2026-12-05，本节之前为 a81f4 批次）
+
+针对第三节剩余任务 1–6 的收割成果：
+
+| 新测试文件 | 用例 | 覆盖目标（前 → 后） | 方法 |
+|---|---|---|---|
+| `src/perf/compose/__tests__/hang.test.ts` | 12 | hang.ts 0% → 全覆盖 | mock threads/go/python/jvm，5 类 verdict + JVM off-CPU 改判 |
+| `src/perf/compose/__tests__/io.test.ts` | 8 | io.ts 0% → 全覆盖 | mock analysis/system，IO_WAIT_HIGH 阈值 |
+| `src/perf/compose/__tests__/jfr-analysis.test.ts` | 17 | jfr-analysis.ts 0% → 全覆盖 | mock profilers/jvm，5 类 finding + include 过滤 |
+| `src/perf/compose/__tests__/cpu-profile.test.ts` | 17 | cpu-profile.ts 回退链补齐 | mock runtime/profilers/native，符号化成功/降级 |
+| `src/perf/compose/__tests__/baseline.test.ts` | 9 | baseline.ts 0% → 全覆盖 | mock checkup/fs/cpu-diff |
+| `src/perf/compose/checkup/__tests__/collect.test.ts` | 21 | collect.ts 13% → 全覆盖 | mock 分析器群，provider 三态 × 4 能力 |
+| `src/protocol/dlv/__tests__/rpc.test.ts`（重写） | 30 | dlv/rpc.ts 10% → 全覆盖 | hoisted mock node:net，错误映射表全分支（原 doMock 未生效仅浅覆盖） |
+| `src/protocol/dap/__tests__/transport.test.ts` | 24 | dap/transport.ts 22% → 全覆盖 | fake socket + Content-Length 半包/粘包边界 |
+| `src/perf/tools/__tests__/python-tools.test.ts` | 23 | tools/python.ts 10% → 全覆盖 | mock capability/proc/runner/fs |
+| `src/perf/tools/__tests__/php-tools.test.ts` | 21 | tools/php.ts 14% → 大幅覆盖 | mock capability/ptrace/runner/fs |
+| `src/perf/tools/__tests__/perf-valgrind-syscall.test.ts` | 33 | perf.ts 0%、valgrind/syscall 补齐 | mock capability/proc/runner/fs，四类失败矩阵 |
+| `src/perf/profilers/__tests__/node-profiler.test.ts` | 24 | profilers/node.ts 5% → 大幅覆盖 | mock CdpTransport/parsers/tools |
+| `src/perf/profilers/__tests__/jvm-profiler.test.ts` | 20 | profilers/jvm.ts 1% → 大幅覆盖 | mock jfr/async-profiler/jdk/remote |
+| `src/cli/commands/perf/__tests__/legacy.test.ts` | 23 | legacy.ts 0% → 注册+校验+分发 | partial mock shared + exitOverride + process.exit spy |
+
+过程修复（a81f4 批次遗留，未改动源码逻辑）：
+
+1. **typecheck 修复**：`client-commands.test.ts`、`cdp-client.test.ts`、`errors.test.ts`、`cdp/transport.test.ts`、`gc-memory-compose.test.ts`、`cpu-diff.test.ts` 中的 noUncheckedIndexedAccess 空值断言、错误导入路径与 `vi.mocked` 类型问题——`npm run typecheck` 从失败恢复为全绿。
+2. **源码竞态修复**（`rpc.ts` / `dap/transport.ts`）：connect 失败（error / timeout）后，排队的 `socket.connect` 回调仍会把 `connected` 置 true，导致后续请求写入已销毁的 socket。修复方式：connect Promise 内引入 `settled` 标志，失败路径统一清理（removeAllListeners + destroy + socket 置 null），成功回调在 settled 后直接忽略；error 路径补齐了原本缺失的 socket destroy。对应测试断言已由"记录该竞态"改为验证失败后 `isConnected()` 保持 false。
+3. **覆盖率门槛上调**：thresholds 由 (55/42/56/55) 上调至 **(65/52/66/65)**，对应实测 67.32% / 54.62% / 68.41% / 67.69%。
+
+## 五、验证命令
 
 ```bash
-npm test                  # 全量单测（142 文件 / 1571 用例，确定性）
+npm test                  # 全量单测（156 文件 / 1883 用例，确定性）
 npm run test:coverage     # 覆盖率报告（thresholds 卡点 + json-summary）
 DEBUGGER_JMX_LIVE=1 npm run test:coverage   # 含 JMX live 集成用例（需 JDK + 可用 RMI 环境）
 npm run test:e2e          # e2e（工具链缺失场景自动跳过）

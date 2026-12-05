@@ -10,7 +10,7 @@ import * as net from "node:net";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { JDWPClient } from "../client.js";
-import { APIError, ErrorCodes } from "../../errors.js";
+import { APIError } from "../../errors.js";
 
 // ---------------------------------------------------------------------------
 // Fake JVM server
@@ -29,7 +29,7 @@ type CommandHandler = (
 
 let server: net.Server;
 let port = 0;
-let clientSockets: net.Socket[] = [];
+const clientSockets: net.Socket[] = [];
 
 /** Commands received since last reset (handshake not included) */
 let receivedCommands: CmdRecord[] = [];
@@ -153,7 +153,7 @@ beforeAll(async () => {
     let buffer = Buffer.alloc(0);
     let handshakeDone = false;
     let handshakeBuf = Buffer.alloc(0);
-    socket.on("data", (chunk) => {
+    socket.on("data", (chunk: Buffer) => {
       buffer = Buffer.concat([buffer, chunk]);
       processBuffer();
     });
@@ -180,8 +180,8 @@ beforeAll(async () => {
         if (buffer.length < length) break;
         const cmd: CmdRecord = {
           id: buffer.readUInt32BE(4),
-          commandSet: buffer[9],
-          command: buffer[10],
+          commandSet: buffer[9]!,
+          command: buffer[10]!,
           data: buffer.subarray(11, length),
         };
         buffer = buffer.subarray(length);
@@ -392,7 +392,7 @@ describe("JDWPClient event pipeline", () => {
     const payload = compositeEventPayload(6 /* ThreadStart */, 42, THREAD_A);
     const packet = makeCommandPacket(7, 64, 100, payload);
     const pending = client.waitForEvent(1500);
-    setTimeout(() => serverSocket.write(packet), 50);
+    setTimeout(() => serverSocket!.write(packet), 50);
     const evt = await pending;
     expect(evt).not.toBeNull();
     expect(evt?.type).toBe("thread_start");
@@ -404,7 +404,7 @@ describe("JDWPClient event pipeline", () => {
     const client = new JDWPClient(makeConfig());
     await client.connect();
     const serverSocket = clientSockets[clientSockets.length - 1];
-    serverSocket.write(makeCommandPacket(8, 64, 100, compositeEventPayload(7 /* ThreadDeath */, 43, THREAD_B)));
+    serverSocket!.write(makeCommandPacket(8, 64, 100, compositeEventPayload(7 /* ThreadDeath */, 43, THREAD_B)));
     await new Promise((r) => setTimeout(r, 100));
     const events = client.drainEvents();
     expect(events).toHaveLength(1);

@@ -46,13 +46,34 @@ export class DlvRpcClient {
       this.socket = new net.Socket();
       this.socket.setTimeout(connectTimeout);
 
+      let settled = false;
+
       const cleanup = () => {
         this.socket?.removeAllListeners();
       };
 
-      this.socket.on("error", (err) => {
+      const fail = (error: APIError) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
         cleanup();
-        reject(
+        this.socket?.destroy();
+        this.socket = null;
+        reject(error);
+      };
+
+      const succeed = () => {
+        if (settled || this.socket === null) {
+          return;
+        }
+        settled = true;
+        this.connected = true;
+        resolve();
+      };
+
+      this.socket.on("error", (err) => {
+        fail(
           new APIError(
             ErrorType.ConnectionError,
             ErrorCodes.ConnectionFailed,
@@ -64,9 +85,7 @@ export class DlvRpcClient {
       });
 
       this.socket.on("timeout", () => {
-        cleanup();
-        this.socket?.destroy();
-        reject(
+        fail(
           new APIError(
             ErrorType.ConnectionError,
             ErrorCodes.ConnectionTimeout,
@@ -85,8 +104,7 @@ export class DlvRpcClient {
       });
 
       this.socket.connect(port, host, () => {
-        this.connected = true;
-        resolve();
+        succeed();
       });
     });
   }

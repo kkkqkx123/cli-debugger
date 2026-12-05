@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { cpuDiff } from "../cpu-diff.js";
-import type { CpuProfile } from "../types/index.js";
+import type { CpuProfile } from "../../types/index.js";
 
 function profile(entries: Array<[symbol: string, percentage: number]>): CpuProfile {
   return {

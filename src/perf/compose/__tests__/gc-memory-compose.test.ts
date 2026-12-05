@@ -69,13 +69,13 @@ beforeEach(() => {
   histogramMock.mockReset();
   massifMock.mockReset();
   // Default provider registration is empty; tests opt in per branch
-  resolveRuntimeProvider.mockReset();
-  resolveRuntimeProvider.mockReturnValue(undefined);
+  vi.mocked(resolveRuntimeProvider).mockReset();
+  vi.mocked(resolveRuntimeProvider).mockReturnValue(undefined);
 });
 
 describe("gcAnalysis", () => {
   it("returns the provider result verbatim when one is available", async () => {
-    resolveRuntimeProvider.mockReturnValue({
+    vi.mocked(resolveRuntimeProvider).mockReturnValue({
       runtime: "jvm",
       gc: gcMock.mockResolvedValue({
         runtime: "jvm",
@@ -155,7 +155,7 @@ describe("gcAnalysis", () => {
 
 describe("memoryProfile", () => {
   it("maps provider results into the unified shape", async () => {
-    resolveRuntimeProvider.mockReturnValue({
+    vi.mocked(resolveRuntimeProvider).mockReturnValue({
       runtime: "jvm",
       memory: memoryMock.mockResolvedValue({
         tool: "ruby-memory-profiler",

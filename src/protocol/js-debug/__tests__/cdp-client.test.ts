@@ -14,10 +14,10 @@ import type { AddressInfo } from "node:net";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket as WsServerSocket } from "ws";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { APIError } from "../../errors.js";
 import { CdpDebugClient } from "../cdp-client.js";
-import type { DebugConfig } from "../../types/config.js";
+import type { DebugConfig } from "../../../types/config.js";
 
 // ---------------------------------------------------------------------------
 // Fake inspector server
@@ -164,7 +164,7 @@ async function makeConnectedClient(extra: Record<string, unknown> = {}): Promise
 
 /** Push a raw CDP event to the most recent server-side socket */
 function pushEvent(method: string, params: Record<string, unknown>): void {
-  const socket = serverSockets[serverSockets.length - 1];
+  const socket = serverSockets[serverSockets.length - 1]!;
   socket.send(JSON.stringify({ method, params }));
 }
 

@@ -75,8 +75,30 @@ export class DAPTransport {
       this.socket = new net.Socket();
       this.socket.setTimeout(this.timeout);
 
+      let settled = false;
+
+      const fail = (error: APIError) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        this.socket?.destroy();
+        this.socket = null;
+        reject(error);
+      };
+
+      const succeed = () => {
+        if (settled || this.socket === null) {
+          return;
+        }
+        settled = true;
+        this.connected = true;
+        this.socket.on("data", this.onDataBound);
+        resolve();
+      };
+
       this.socket.on("error", (err) => {
-        reject(
+        fail(
           new APIError(
             ErrorType.ConnectionError,
             ErrorCodes.ConnectionFailed,
@@ -88,8 +110,7 @@ export class DAPTransport {
       });
 
       this.socket.on("timeout", () => {
-        this.socket?.destroy();
-        reject(
+        fail(
           new APIError(
             ErrorType.ConnectionError,
             ErrorCodes.ConnectionTimeout,
@@ -117,8 +138,8 @@ export class DAPTransport {
       });
 
       this.socket.connect(this.port, this.host, () => {
-        if (!this.socket) {
-          reject(
+        if (this.socket === null) {
+          fail(
             new APIError(
               ErrorType.ConnectionError,
               ErrorCodes.ConnectionClosed,
@@ -127,9 +148,7 @@ export class DAPTransport {
           );
           return;
         }
-        this.connected = true;
-        this.socket.on("data", this.onDataBound);
-        resolve();
+        succeed();
       });
     });
   }
