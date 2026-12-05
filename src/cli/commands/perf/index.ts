@@ -15,7 +15,6 @@ import type { PerfCommandContext } from "./shared.js";
 import { registerDiagnosisCommands } from "./diagnosis.js";
 import { registerDiscoveryCommands } from "./discovery.js";
 import { registerHistoryCommands } from "./history.js";
-import { registerLegacyCommands } from "./legacy.js";
 import { registerRunCommands } from "./run.js";
 
 export function registerPerfCommands(
@@ -58,5 +57,4 @@ export function registerPerfCommands(
   registerRunCommands(perf, context);
   registerDiagnosisCommands(perf, context);
   registerHistoryCommands(perf, context);
-  registerLegacyCommands(perf, context);
 }

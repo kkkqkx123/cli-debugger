@@ -2,7 +2,7 @@
  * Perf result schema and envelope
  *
  * New perf commands return a stable envelope so that scripts and AI agents
- * can pin a schema version while legacy commands keep their original JSON.
+ * can pin a schema version while the result shape stays stable.
  */
 
 import { randomUUID } from "node:crypto";

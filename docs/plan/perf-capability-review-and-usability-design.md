@@ -582,7 +582,7 @@ export interface GateResult {
 | 通用参数生效 | `--output-file` / `--format` 多数命令忽略 | 抽统一 `emitPerfResult(result, options, context)`：统一保存、格式、脱敏、退出码 |
 | 时间单位 | 各命令 `--duration` 默认值不同，单位仅毫秒 | 统一支持 `500ms` / `5s` / `2m`，并保留纯数字按毫秒解析 |
 | 退出码 | 覆盖不全 | 采用 4.7 的退出码契约，`exitCodeFor` 集中映射 |
-| 结果 schema | 无版本 | 新增 `schemaVersion` envelope；新命令默认启用，旧命令通过 `--envelope` 可选启用 |
+| 结果 schema | 无版本 | 新增 `schemaVersion` envelope；新命令默认启用，也可通过 `--envelope` 显式启用 |
 | 报告截断 | Markdown 每节截断 4000 字符且无标记 | 移除静默截断；HTML / JSON 完整输出，Markdown 用折叠代码块 |
 | 门禁一致性 | `jmap` 标注 high，但非 live 的 `histo` 不要求确认 | 明确“只读 high”与“停顿 high”的区别；`checkup` 触发的 jmap 只读操作在 doctor 中提示开销 |
 | 产物管理 | 无 CLI | 新增 `dap perf artifacts list/pull/clean`，复用 daemon `perfArtifact` |
@@ -816,7 +816,7 @@ tests/e2e/scenarios/perf/
 | run store 增长 | 磁盘占用 | 默认保留 30 天 / 200 个 run；`runs rm` 与 `clean`；大产物只存路径 |
 | HTML / bundle 泄漏敏感信息 | 安全风险 | 统一 `redactValue` + `sanitizeArgs` + `assertNoCredentialLeak`，bundle 生成前强制扫描 |
 | 远程 watch 复杂度 | daemon 协议膨胀 | P2 再做；优先本地与 SSH；复用 `perfRun` 流式扩展而非新帧格式 |
-| schema 演进破坏下游 | 自动化失效 | 新命令使用 envelope + `schemaVersion`；旧命令保持不变 |
+| schema 演进破坏下游 | 自动化失效 | 新命令使用 envelope + `schemaVersion`，结果契约稳定 |
 | 平台差异（macOS / Windows） | 能力不一致 | doctor 显式列出替代方案（`sample` / `wpr`），不伪装可用 |
 | 符号化依赖外部工具 | 结果不稳定 | `--symbolize` 可选；失败记录 degradation，不阻断主流程 |
 | 与现有 `docs/perf/roadmap.md` 重复 | 文档漂移 | 本文作为“诊断 / 易用性”增量设计；实施后同步更新 roadmap 与 README |
@@ -885,7 +885,7 @@ dap perf artifacts clean --older-than 7d
 
 ## 10. 命令整合与面向 AI Agent 的输出专项分析
 
-本章回应两个新增问题：一是 68 个平铺子命令是否应整合（例如收敛为参数），二是是否应额外提供 Markdown 等供 AI Agent 使用的输出。结论先行：**应当整合，但不删除旧命令；应当提供 Markdown 与机器可读清单两条通道，而不是只加一种“人类可读”格式。**
+本章回应两个新增问题：一是 68 个平铺子命令是否应整合（例如收敛为参数），二是是否应额外提供 Markdown 等供 AI Agent 使用的输出。结论先行：**应当整合并移除旧命令；应当提供 Markdown 与机器可读清单两条通道，而不是只加一种“人类可读”格式。**
 
 ### 10.1 现状：命令面过大的具体成本
 
@@ -895,13 +895,13 @@ dap perf artifacts clean --older-than 7d
 | 命名不一致 | 同类能力命名分裂：`cpu` / `cpu-stat` / `async-cpu` / `go-cpu` / `node-cpu` / `py-record` / `rust-cpu` / `dotnet-cpu` / `ruby-cpu` / `php-cpu`；JVM 用 `histo`，Go 用 `go-heap`，Node 用 `node-heap` |
 | 参数漂移 | 通用参数（`--format` / `--output-file` / `--duration`）在各命令中被忽略或单位不同；`probe --all/--go/--python/--node` 已声明却未生效 |
 | 脚本与 Agent 难枚举 | 没有“能力清单”接口，Agent 只能 grep 帮助文本；不知道某能力是否破坏性、需要哪些参数、输出什么结构 |
-| 帮助降噪不可行 | commander 没有原生的子命令隐藏；直接删除旧命令会破坏兼容与既有测试 |
+| 帮助降噪不可行 | commander 没有原生的子命令隐藏，平铺命令过多导致帮助噪声大 |
 
 因此“命令太多”是真实问题，但解法不是简单地把语义不同的命令硬压成一个参数（例如把 `cpu` 与 `off-cpu`、`c2c` 合成一个 `--mode` 会造成参数组合爆炸、帮助更难读）。
 
 ### 10.2 整合方案：规范入口 + 参数化能力 + 能力清单
 
-采用“**二级命名空间 + capability 参数**”的规范入口，旧命令原样保留为 legacy：
+采用“**二级命名空间 + capability 参数**”的规范入口，旧命令已完全移除，仅保留规范入口：
 
 ```bash
 # 规范入口：能力名作为参数
@@ -919,45 +919,45 @@ dap perf agent [<capability>] [--format json|md]
 
 1. **run 只做编排，不复制采样逻辑**：每个 capability 直接调用既有 `PerfAnalyzer` 方法，保持原子命令是唯一实现。
 2. **只把“同一资源的不同视图”参数化**：CPU 的 `profile/stat/offcpu/c2c/async` 收敛到 `cpu.*`；内存的 `heap/histo/dump/diff` 收敛到 `mem.*`；线程的 `dump/hang/lock` 收敛到 `thread.*`。语义差异大的能力仍是独立 capability，而不是同一个命令的互斥参数。
-3. **旧命令保留**：`dap perf cpu`、`dap perf go-heap` 等继续可用；文档与 `--help` 把 `run` 标为推荐路径，把旧命令标注为 legacy / advanced。这样避免破坏兼容、测试与现有脚本。
+3. **旧命令完全移除**：旧的平铺命令不再提供，`run` 是唯一采样入口；文档与 `--help` 只展示规范能力入口。
 4. **help 降噪靠分组而非删除**：`perf --help` 顶部给出 Getting started / Diagnose / Delivery / Advanced 分组；`list` 提供可筛选的完整目录。
 5. **未知 capability 直接报错并给相近建议**，退出码 2，避免 Agent 猜错后静默成功。
 
-### 10.3 能力命名与旧命令映射
+### 10.3 能力命名与底层 API 映射
 
-命名统一为 `<domain>.<action>`，全小写，点号分隔。下表为规范能力与 legacy 命令、底层 API 的映射（部分）：
+命名统一为 `<domain>.<action>`，全小写，点号分隔。下表为规范能力与底层 API 的映射（部分）：
 
-| capability | 旧命令 | 底层 API | 说明 |
-|------------|--------|----------|------|
-| `cpu.profile` | `cpu` | `compose.cpuProfile` | 跨运行时 CPU 采样 |
-| `cpu.stat` | `cpu-stat` | `cpu.stat` | `perf stat` 计数器 |
-| `cpu.offcpu` | `off-cpu` | `jvm.wall` / `goTrace.fgprof` / `native.offCpu` | off-CPU / wall |
-| `cpu.c2c` | `c2c` | `native.c2c` | 伪共享 |
-| `cpu.async` | `async-cpu` | `jvm.asyncCpu` | JVM async-profiler |
-| `mem.heap` | `heap` | `heap.inspect` | JVM 堆概览 |
-| `mem.histo` | `histo` | `heap.histogram` | 对象直方图（`--live` 破坏性） |
-| `mem.dump` | `dump` | `heap.dump` | 堆转储（破坏性） |
-| `mem.diff` | `diff` | `compose.heapDiff` | 增长 / 泄漏 |
-| `mem.profile` | `memory` | `compose.memoryProfile` | 跨运行时内存画像 |
-| `thread.dump` | `threads` | `threads.dump` | 线程 / 栈 |
-| `thread.hang` | `hang` | `compose.hang` | 卡死 / 死锁 |
-| `thread.lock` | `lock` | `compose.lock` | 锁竞争 / 竞态 |
-| `gc.sample` | `gc` | `compose.gcAnalysis` | GC 统计 |
-| `gc.jfr` | `jfr` | `compose.jfrAnalysis` | JFR 录制 / 摘要 |
-| `trace.run` | `trace` / `go-trace` | `compose.traceAnalysis` | 执行轨迹 |
-| `io.profile` | `io` | `compose.ioProfile` | IO 画像 |
-| `syscall.summary` | `syscalls` | `syscall.summary` | 系统调用汇总 |
-| `system.snapshot` | `system` | `system.*` | 进程 / 系统 / cgroup |
-| `vm.jinfo` / `vm.nmt` / `vm.jattach` | `jinfo` / `nmt` / `jattach` | `jvm.*` | JVM 运行时信息 |
-| `checkup` | `checkup` | `compose.checkup` | 全量体检 |
-| `baseline` | `baseline` | `compose.baseline` | 基线采集 / 对比 |
-| `go.*` | `go-cpu/go-heap/go-goroutine/go-trace/go-bench` | `go.*` / `goTrace.*` | Go 专属 |
-| `python.*` | `py-dump/py-record/py-instrument/py-scalene/py-line` | `python.*` | Python 专属 |
-| `node.*` | `node-cpu/node-heap/node-gc/node-report/node-loop/node-snapshot` | `node.*` / `nodeDiagnostics.*` | Node 专属 |
-| `rust.*` / `dotnet.*` / `ruby.*` / `php.*` | 同名 `*-*` | 对应 Profiler | 运行时专属 |
-| `flame.render` / `speedscope.convert` / `push.continuous` | `flame` / `speedscope` / `push` | `visualize.*` / `continuous.*` | 可视化与持续 profiling |
+| capability | 底层 API | 说明 |
+|------------|----------|------|
+| `cpu.profile` | `compose.cpuProfile` | 跨运行时 CPU 采样 |
+| `cpu.stat` | `cpu.stat` | `perf stat` 计数器 |
+| `cpu.offcpu` | `jvm.wall` / `goTrace.fgprof` / `native.offCpu` | off-CPU / wall |
+| `cpu.c2c` | `native.c2c` | 伪共享 |
+| `cpu.async` | `jvm.asyncCpu` | JVM async-profiler |
+| `mem.heap` | `heap.inspect` | JVM 堆概览 |
+| `mem.histo` | `heap.histogram` | 对象直方图（`--live` 破坏性） |
+| `mem.dump` | `heap.dump` | 堆转储（破坏性） |
+| `mem.diff` | `compose.heapDiff` | 增长 / 泄漏 |
+| `mem.profile` | `compose.memoryProfile` | 跨运行时内存画像 |
+| `thread.dump` | `threads.dump` | 线程 / 栈 |
+| `thread.hang` | `compose.hang` | 卡死 / 死锁 |
+| `thread.lock` | `compose.lock` | 锁竞争 / 竞态 |
+| `gc.sample` | `compose.gcAnalysis` | GC 统计 |
+| `gc.jfr` | `compose.jfrAnalysis` | JFR 录制 / 摘要 |
+| `trace.run` | `compose.traceAnalysis` | 执行轨迹 |
+| `io.profile` | `compose.ioProfile` | IO 画像 |
+| `syscall.summary` | `syscall.summary` | 系统调用汇总 |
+| `system.snapshot` | `system.*` | 进程 / 系统 / cgroup |
+| `vm.jinfo` / `vm.nmt` / `vm.jattach` | `jvm.*` | JVM 运行时信息 |
+| `checkup` | `compose.checkup` | 全量体检 |
+| `baseline` | `compose.baseline` | 基线采集 / 对比 |
+| `go.*` | `go.*` / `goTrace.*` | Go 专属 |
+| `python.*` | `python.*` | Python 专属 |
+| `node.*` | `node.*` / `nodeDiagnostics.*` | Node 专属 |
+| `rust.*` / `dotnet.*` / `ruby.*` / `php.*` | 对应 Profiler | 运行时专属 |
+| `flame.render` / `speedscope.convert` / `push.continuous` | `visualize.*` / `continuous.*` | 可视化与持续 profiling |
 
-参数化边界：`run` 继承全部目标参数（`--pid/--port/--name/--endpoint/--jmx/--remote/--session/--runtime`），并提供与旧命令一致的通用参数（`--duration/--interval/--top/--timeout/--json/--format/--output-file/--yes/--allow-destructive`）。能力专属参数按需出现，未提供时报明确错误而不是静默忽略。
+参数化边界：`run` 继承全部目标参数（`--pid/--port/--name/--endpoint/--jmx/--remote/--session/--runtime`），并提供统一的通用参数（`--duration/--interval/--top/--timeout/--json/--format/--output-file/--yes/--allow-destructive`）。能力专属参数按需出现，未提供时报明确错误而不是静默忽略。
 
 ### 10.4 为什么需要面向 AI Agent 的输出（而不只是人类可读）
 
@@ -997,7 +997,6 @@ export interface PerfCapabilityManifest {
   group: string;
   description: string;
   runtimes: PerfRuntime[] | "all";
-  legacy?: string;
   destructive: boolean;
   outputKind: string;
   options: Array<{ flag: string; description: string; value?: string }>;
@@ -1015,7 +1014,7 @@ export interface PerfResultEnvelope<T> {
 }
 ```
 
-- 新命令（`run` / `list` / `agent` / `doctor` / `diagnose`）默认使用 envelope；旧命令通过 `--envelope` 可选启用，默认保持旧字段不变。
+- 新命令（`run` / `list` / `agent` / `doctor` / `diagnose`）默认使用 envelope；也可通过 `--envelope` 显式启用。
 - capability 清单既用于 `list` 渲染，也用于 `agent` 的机器契约；`run` 在启动时校验 capability 是否存在，并对未知名字给出相近建议。
 - 退出码沿用 4.7 契约：0 成功、1 通用失败、2 目标/参数无效、3 工具不可用、4 权限/确认、5 门禁失败、6 部分成功、130 取消。
 
@@ -1042,8 +1041,8 @@ P0.5 的落地顺序（也是本次代码修改顺序）：
 
 ### 10.7 兼容与迁移
 
-- **旧命令默认隐藏、按需启用**：`run` 覆盖全部能力后，默认不再注册旧平铺命令；设置 `DEBUGGER_PERF_LEGACY=1` 可恢复，作为兼容逃生口。帮助输出只保留规范入口，降低噪声。
-- **JSON 契约稳定**：旧命令 JSON 字段不删不改名；envelope 只用于新命令或显式 `--envelope`。
+- **旧命令完全移除**：`run` 覆盖全部能力，旧的平铺命令已从 CLI 删除，不保留任何恢复开关。帮助输出只保留规范入口。
+- **JSON 契约稳定**：envelope 只用于新命令或显式 `--envelope`，未启用时保持既有结果字段。
 - **`--format` 语义统一**：`text | json | md | markdown`；未指定时沿用全局输出模式，不再默认 `json`。
 - **能力命名冻结**：`<domain>.<action>` 一经发布不重命名；新增能力只追加，避免 Agent 缓存失效。
 - **未知字段容忍**：Markdown / JSON 消费者应忽略未知字段；渲染层新增区块不影响旧解析器。
@@ -1061,6 +1060,6 @@ P0.5 的落地顺序（也是本次代码修改顺序）：
 落地细节：
 
 - **能力全量覆盖**：`run` 现已覆盖 `diagnose`、`go.bench`、`rust.bench` 等此前未实现的能力，所有目录项 `implemented: true`。
-- **旧命令默认移除**：旧的 68 个平铺命令不再默认注册；`DEBUGGER_PERF_LEGACY=1` 可恢复。`probe`、`doctor` 与交付类命令保留为规范入口。
+- **旧命令完全移除**：旧的平铺命令已从 CLI 删除，`run` 为唯一入口；`probe`、`doctor` 与交付类命令保留为规范入口。
 - **存储**：新增 `plugins.perf.storageDir`（默认 `.dap/perf`）与 `DEBUGGER_PERF_STORAGE_DIR`；运行记录写入 `runs/<id>/{meta,report}.json`，不可写时降级为内存。
 - **验证**：`npm run typecheck`、`npm run lint`、`npm run build` 通过；单元测试 1205 项中 1202 通过，3 项既有 JMX live streaming 用例因无本地 JMX 端点失败（环境依赖，与本次改动无关）。新增 store/gate/diagnostics/html/bundle/artifacts 共 20 项用例全部通过。

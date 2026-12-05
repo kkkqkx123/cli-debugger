@@ -352,7 +352,7 @@ export function registerRunCommands(perf: Command, context: PerfCommandContext):
         throw new PerfError(
           PerfErrorCode.NotImplemented,
           `Capability '${capability.name}' has no dispatcher`,
-          [`Use the legacy command \`dap perf ${capability.legacy ?? capability.name}\`.`],
+          ["Run `dap perf list` to see all capabilities."],
         );
     }
   };
@@ -404,7 +404,7 @@ export function registerRunCommands(perf: Command, context: PerfCommandContext):
         );
       }
       if (capability.destructive === true || (capability.name === "mem.histo" && options.live === true)) {
-        confirmDestructive(options, capability.legacy ?? capability.name, outputMode);
+        confirmDestructive(options, capability.name, outputMode);
       }
       const result = await runCapability(capability, options);
       const content = perfCommandState.format === "md"

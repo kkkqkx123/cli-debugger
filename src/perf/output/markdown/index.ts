@@ -120,7 +120,7 @@ export function renderCapabilityListMarkdown(
         : `${entry.description} (prefer \`${entry.supersededBy}\`)`,
       entry.runtimes === "all" ? "all" : entry.runtimes.join(", "),
       entry.destructive === true ? "yes" : "no",
-      entry.implemented ? "yes" : `legacy: ${entry.legacy ?? "-"}`,
+      entry.implemented ? "yes" : "no",
     ]);
     lines.push(
       ...table(["capability", "description", "runtimes", "destructive", "run"], rows),
@@ -205,9 +205,6 @@ export function renderAgentManifestMarkdown(manifest: PerfAgentManifest): string
       }
       lines.push(`- Destructive: ${entry.destructive === true ? "yes" : "no"}`);
       lines.push(`- Output: ${entry.outputKind}`);
-      if (entry.legacy !== undefined) {
-        lines.push(`- Legacy command: \`dap perf ${entry.legacy}\``);
-      }
       if (entry.options !== undefined) {
         for (const option of entry.options) {
           lines.push(

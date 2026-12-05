@@ -13,7 +13,7 @@ CLI 使用 **Commander** 库实现，入口在 `src/cli/index.ts`。二进制名
 | `breakpoints.ts` | `break` 及子命令 |
 | `inspection.ts` | `frame` / `context` / `eval` / `inspect` / `threads` / `thread` |
 | `daemon.ts` | `daemon` / `await` / `output` |
-| `perf/index.ts` + `perf-*.ts` | `perf` 命令组（shared / discovery / run / diagnosis / history / legacy） |
+| `perf/index.ts` + `perf-*.ts` | `perf` 命令组（shared / discovery / run / diagnosis / history） |
 
 命令之间共享的状态集中在 `src/cli/context.ts` 的 `CliContext`（session manager、输出模式、daemon 连接、上下文行数）以及 `requireClient` / `loadSessionState` / `saveSessionState` / `resolveThreadId` / `buildAutoContext` / `emitAutoContext` 等辅助方法。新增命令时通过参数接收 `Command`，使用 `context` 单例，不要新增模块级可变全局变量。
 

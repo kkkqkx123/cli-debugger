@@ -35,8 +35,6 @@ export interface PerfCapability {
   description: string;
   /** Supported runtimes, or "all" for cross-runtime capabilities */
   runtimes: PerfRuntime[] | "all";
-  /** Equivalent legacy flat command, when one exists */
-  legacy?: string;
   /** Whether the capability needs --allow-destructive and --yes */
   destructive?: boolean;
   /** Human-readable shape of the result */

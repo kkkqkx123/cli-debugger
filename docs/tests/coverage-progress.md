@@ -57,14 +57,12 @@
 
 ## 三、剩余任务（按优先级）
 
-1. **`src/cli/commands/perf/legacy.ts`（1257 行，全项目最大文件，仍无测试）**
-   - 建议：按 `breakpoints.test.ts` 模式 mock `CliContext` + perf 域入口，先覆盖命令注册与参数解析，再逐子命令补数据路径。
-2. **`src/perf/compose/` 其余文件**：`hang.ts`（199 行）、`cpu-profile.ts`（197 行）、`gc-analysis`/`memory-profile` 的 trace-gc 日志解析路径、`jfr-analysis.ts`、`io.ts`、`trace-analysis` 的文件路径分支、`checkup/collect.ts`（99 行未覆盖）。
-3. **`src/perf/tools/`（20.6% → 需补齐）**：`dotnet.ts`、`php.ts`、`ruby.ts`、`python.ts` 等工具运行器的"命令不存在 / 非零退出码 / 输出为空 / 超时"四类失败矩阵，可抽公共测试 helper。
-4. **`src/perf/profilers/` 采样路径**：`jvm.ts`（157 行未覆盖）、`node.ts`、`dotnet.ts` 等，沿 `runtime-profilers.test.ts` 的 mock transport 模式补齐。
-5. **`src/protocol/dlv/rpc.ts`（10%）、`dap/transport.ts`（22%）**：RPC 往返与 DAP 传输边界。
-6. **覆盖率门槛上调**：当前 thresholds（statements 55 / branches 42）已落后于现状（61.67% / 48.19%），建议上调至 statements 60 / branches 46，随收割进度逐步收紧。
-7. **E2E 补充**：daemon-e2e 扩充 perf watch 事件跨进程 await 语义；CI 中将 `npm test` 与 `npm run test:e2e`（js/python 场景可跑）拆为独立 job。
+1. **`src/perf/compose/` 其余文件**：`hang.ts`（199 行）、`cpu-profile.ts`（197 行）、`gc-analysis`/`memory-profile` 的 trace-gc 日志解析路径、`jfr-analysis.ts`、`io.ts`、`trace-analysis` 的文件路径分支、`checkup/collect.ts`（99 行未覆盖）。
+2. **`src/perf/tools/`（20.6% → 需补齐）**：`dotnet.ts`、`php.ts`、`ruby.ts`、`python.ts` 等工具运行器的"命令不存在 / 非零退出码 / 输出为空 / 超时"四类失败矩阵，可抽公共测试 helper。
+3. **`src/perf/profilers/` 采样路径**：`jvm.ts`（157 行未覆盖）、`node.ts`、`dotnet.ts` 等，沿 `runtime-profilers.test.ts` 的 mock transport 模式补齐。
+4. **`src/protocol/dlv/rpc.ts`（10%）、`dap/transport.ts`（22%）**：RPC 往返与 DAP 传输边界。
+5. **覆盖率门槛上调**：当前 thresholds（statements 55 / branches 42）已落后于现状（61.67% / 48.19%），建议上调至 statements 60 / branches 46，随收割进度逐步收紧。
+6. **E2E 补充**：daemon-e2e 扩充 perf watch 事件跨进程 await 语义；CI 中将 `npm test` 与 `npm run test:e2e`（js/python 场景可跑）拆为独立 job。
 
 ## 四、第三批（2026-12-05，本节之前为 a81f4 批次）
 
@@ -85,7 +83,6 @@
 | `src/perf/tools/__tests__/perf-valgrind-syscall.test.ts` | 33 | perf.ts 0%、valgrind/syscall 补齐 | mock capability/proc/runner/fs，四类失败矩阵 |
 | `src/perf/profilers/__tests__/node-profiler.test.ts` | 24 | profilers/node.ts 5% → 大幅覆盖 | mock CdpTransport/parsers/tools |
 | `src/perf/profilers/__tests__/jvm-profiler.test.ts` | 20 | profilers/jvm.ts 1% → 大幅覆盖 | mock jfr/async-profiler/jdk/remote |
-| `src/cli/commands/perf/__tests__/legacy.test.ts` | 23 | legacy.ts 0% → 注册+校验+分发 | partial mock shared + exitOverride + process.exit spy |
 
 过程修复（a81f4 批次遗留，未改动源码逻辑）：
 

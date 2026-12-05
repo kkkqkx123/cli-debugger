@@ -43,9 +43,7 @@ describe("perf capability catalog", () => {
     expect(getPerfCapability("go.trace")?.supersededBy).toBe("trace.run");
   });
 
-  it("keeps legacy mappings and examples for migrated capabilities", () => {
-    const withLegacy = PERF_CAPABILITIES.filter((entry) => entry.legacy !== undefined);
-    expect(withLegacy.length).toBeGreaterThan(50);
+  it("provides copy-paste examples for every capability", () => {
     for (const entry of PERF_CAPABILITIES) {
       expect(entry.example.startsWith("dap perf run ")).toBe(true);
     }
