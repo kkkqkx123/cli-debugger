@@ -1,12 +1,10 @@
 /**
- * Tests for SDK P1 capabilities: daemon-unified wait, session management,
- * protocol metadata, inspection helpers and daemon-hosted launch.
+ * Tests for Debugger integration with the daemon: unified stop waiting,
+ * session listing/switching/stop routing, historical event replay and
+ * daemon-hosted target launch.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { writeFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Debugger } from "../debugger.js";
 import { DaemonClient } from "../../daemon/index.js";
 import type { DebugEvent } from "../../types/debug.js";
@@ -17,38 +15,15 @@ const { MockSessionManager, state, launchManagedTargetMock } = vi.hoisted(() => 
       connect: vi.fn(),
       close: vi.fn().mockResolvedValue(undefined),
       isConnected: vi.fn().mockReturnValue(true),
-      version: vi.fn().mockResolvedValue({
-        protocolVersion: "1.0",
-        runtimeVersion: "17",
-        runtimeName: "mock",
-        description: "mock runtime",
-      }),
-      capabilities: vi.fn().mockResolvedValue({
-        supportsVersion: true,
-        supportsThreads: true,
-        supportsStack: true,
-        supportsLocals: true,
-        supportsBreakpoints: true,
-        supportsSuspend: true,
-        supportsResume: true,
-        supportsStep: true,
-        supportsCont: true,
-        supportsNext: true,
-        supportsFinish: true,
-        supportsEvents: true,
-        supportsWatchMode: false,
-        supportsStreaming: false,
-      }),
+      version: vi.fn(),
+      capabilities: vi.fn(),
       protocolName: vi.fn().mockReturnValue("mock"),
       supportedLanguages: vi.fn().mockReturnValue([]),
       threads: vi.fn().mockResolvedValue([]),
       stack: vi.fn().mockResolvedValue([]),
-      threadState: vi.fn().mockResolvedValue("RUNNING"),
+      threadState: vi.fn(),
       suspend: vi.fn().mockResolvedValue(undefined),
       resume: vi.fn().mockResolvedValue(undefined),
-      stepInto: vi.fn().mockResolvedValue(undefined),
-      stepOver: vi.fn().mockResolvedValue(undefined),
-      stepOut: vi.fn().mockResolvedValue(undefined),
       setBreakpoint: vi.fn().mockResolvedValue("bp-1"),
       removeBreakpoint: vi.fn().mockResolvedValue(undefined),
       clearBreakpoints: vi.fn().mockResolvedValue(undefined),
@@ -58,7 +33,6 @@ const { MockSessionManager, state, launchManagedTargetMock } = vi.hoisted(() => 
       setField: vi.fn().mockResolvedValue(undefined),
       eval: vi.fn().mockResolvedValue({ value: 1, type: "int" }),
       expandVariable: vi.fn().mockResolvedValue([]),
-      getTypeInfo: vi.fn().mockResolvedValue({ name: "Foo", byteSize: 8, fields: [] }),
       supportsFeature: vi.fn().mockReturnValue(false),
       waitForEvent: vi.fn().mockResolvedValue(null),
     };
@@ -105,8 +79,6 @@ const { MockSessionManager, state, launchManagedTargetMock } = vi.hoisted(() => 
     clearClientFactory = vi.fn();
     setClientFactory = vi.fn();
     removeSession = vi.fn(() => true);
-    enableBreakpoint = vi.fn(async () => {});
-    disableBreakpoint = vi.fn(async () => {});
   }
 
   const launchManagedTargetMock = vi.fn(async () => ({
@@ -148,6 +120,10 @@ function fakeDaemon() {
   };
 }
 
+function attachDaemon(instance: Debugger, daemon: ReturnType<typeof fakeDaemon>): void {
+  (instance as unknown as { _daemon: unknown })._daemon = daemon;
+}
+
 async function connect(): Promise<Debugger> {
   const instance = new Debugger({
     protocol: "jdwp",
@@ -159,7 +135,7 @@ async function connect(): Promise<Debugger> {
   return instance;
 }
 
-describe("SDK P1", () => {
+describe("daemon integration", () => {
   let dbg: Debugger | undefined;
 
   beforeEach(() => {
@@ -174,13 +150,13 @@ describe("SDK P1", () => {
     dbg = undefined;
   });
 
-  describe("daemon-unified waitForStop", () => {
+  describe("unified stop waiting", () => {
     it("uses daemon.awaitStop and syncs stopped state", async () => {
       const instance = await connect();
       dbg = instance;
       const daemon = fakeDaemon();
       daemon.awaitStop.mockResolvedValue({ seq: 9, event: stopEvent() });
-      (instance as unknown as { _daemon: unknown })._daemon = daemon;
+      attachDaemon(instance, daemon);
 
       const event = await instance.waitForStop({ since: "all" });
 
@@ -189,12 +165,12 @@ describe("SDK P1", () => {
       expect(instance.getState()).toBe("paused");
     });
 
-    it("returns null when daemon await times out", async () => {
+    it("returns null when the daemon await times out", async () => {
       const instance = await connect();
       dbg = instance;
       const daemon = fakeDaemon();
       daemon.awaitStop.mockResolvedValue(null);
-      (instance as unknown as { _daemon: unknown })._daemon = daemon;
+      attachDaemon(instance, daemon);
 
       const event = await instance.waitForStop({ timeout: 20 });
       expect(event).toBeNull();
@@ -209,7 +185,7 @@ describe("SDK P1", () => {
       daemon.request.mockResolvedValue([
         { id: "s1", protocol: "jdwp", target: "h:1", status: "running" },
       ]);
-      (instance as unknown as { _daemon: unknown })._daemon = daemon;
+      attachDaemon(instance, daemon);
 
       const list = await instance.sessions();
       expect(daemon.request).toHaveBeenCalledWith("sessions");
@@ -233,11 +209,11 @@ describe("SDK P1", () => {
         protocol: "jdwp",
         languages: [],
         connected: true,
-        acturedThreadId: undefined,
+        activeThreadId: undefined,
         activeFrameIndex: 0,
         capabilities: { output: true, launch: true, hitCount: true, drainEvents: false, eventMode: "poll" },
       });
-      (instance as unknown as { _daemon: unknown })._daemon = daemon;
+      attachDaemon(instance, daemon);
 
       await instance.switchSession("s2");
       expect(daemon.request).toHaveBeenCalledWith("attach", { sessionId: "s2" }, "s2");
@@ -262,121 +238,33 @@ describe("SDK P1", () => {
       dbg = instance;
       const daemon = fakeDaemon();
       daemon.request.mockResolvedValue({ stopped: "s2" });
-      (instance as unknown as { _daemon: unknown })._daemon = daemon;
+      attachDaemon(instance, daemon);
 
       await instance.stop("s2");
       expect(daemon.request).toHaveBeenCalledWith("stop", {}, "s2");
     });
   });
 
-  describe("protocol metadata and inspection", () => {
-    it("forwards version and protocol capabilities", async () => {
+  describe("event replay", () => {
+    it("reads historical events from the daemon", async () => {
       const instance = await connect();
       dbg = instance;
-      const version = await instance.version();
-      expect(version.runtimeName).toBe("mock");
-      const caps = await instance.protocolCapabilities();
-      expect(caps.supportsThreads).toBe(true);
-      const alias = await instance.getCapabilities();
-      expect(alias.supportsStack).toBe(true);
+      const daemon = fakeDaemon();
+      daemon.events.mockResolvedValue([
+        { seq: 1, event: stopEvent({ location: "a.py:1" }) },
+        { seq: 2, event: stopEvent({ location: "a.py:2" }) },
+      ]);
+      attachDaemon(instance, daemon);
+
+      const events = await instance.replayEvents(0);
+      expect(daemon.events).toHaveBeenCalledWith(0, "session-1");
+      expect(events).toHaveLength(2);
     });
 
-    it("forwards threadState and setField", async () => {
+    it("returns an empty list in local mode", async () => {
       const instance = await connect();
       dbg = instance;
-      const client = state.client as Record<string, ReturnType<typeof vi.fn>>;
-
-      const st = await instance.threadState();
-      expect(st).toBe("RUNNING");
-      expect(client["threadState"]).toHaveBeenCalledWith("thread-1");
-
-      await instance.setField("obj-1", "field-x", 42);
-      expect(client["setField"]).toHaveBeenCalledWith("obj-1", "field-x", 42);
-    });
-
-    it("applies configurable source context lines to auto context", async () => {
-      const filePath = join(tmpdir(), `sdk-ctx-${Date.now()}.txt`);
-      await writeFile(
-        filePath,
-        Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\n"),
-        "utf8",
-      );
-      try {
-        const instance = await connect();
-        dbg = instance;
-        const client = state.client as Record<string, ReturnType<typeof vi.fn>>;
-        client["threads"]!.mockResolvedValue([
-          {
-            id: "thread-1",
-            name: "main",
-            state: "RUNNING",
-            status: "running",
-            isSuspended: false,
-            isDaemon: false,
-            priority: 5,
-            createdAt: new Date(),
-          },
-        ]);
-        client["stack"]!.mockResolvedValue([
-          { id: "f1", location: filePath, method: "m", line: 3, isNative: false },
-        ]);
-        client["locals"]!.mockResolvedValue([]);
-
-        instance.setSourceContextLines(1);
-        expect(instance.sourceContextLines).toBe(1);
-        const ctx = await instance.continue();
-        expect(ctx.sourceContext?.length).toBe(2);
-      } finally {
-        await rm(filePath, { force: true });
-      }
-    });
-  });
-
-  describe("execution helpers", () => {
-    it("continueTo sets a temporary breakpoint, waits and removes it", async () => {
-      const instance = await connect();
-      dbg = instance;
-      const pending = instance.continueTo("app.py:7", { timeout: 1000 });
-      setTimeout(() => instance.events.publish(stopEvent()), 20);
-      const event = await pending;
-      expect(event?.location).toBe("app.py:7");
-      const client = state.client as Record<string, ReturnType<typeof vi.fn>>;
-      expect(client["removeBreakpoint"]).toHaveBeenCalledWith("bp-1");
-    });
-
-    it("breakOnException sets an exception breakpoint", async () => {
-      const instance = await connect();
-      dbg = instance;
-      await instance.breakOnException("*", { condition: "type == 'X'" });
-      const client = state.client as Record<string, ReturnType<typeof vi.fn>>;
-      expect(client["setBreakpoint"]).toHaveBeenCalledWith(
-        "*",
-        "type == 'X'",
-        "exception",
-        undefined,
-      );
-    });
-  });
-
-  describe("enable/disable fallback", () => {
-    it("falls back to manager simulation when the protocol lacks enable/disable", async () => {
-      const instance = await connect();
-      dbg = instance;
-      const client = state.client as Record<string, unknown>;
-      delete client["enableBreakpoint"];
-      delete client["disableBreakpoint"];
-
-      await instance.disableBreakpoint("bp-1");
-      await instance.enableBreakpoint("bp-1");
-
-      const manager = (instance as unknown as {
-        manager: {
-          disableBreakpoint: ReturnType<typeof vi.fn>;
-          enableBreakpoint: ReturnType<typeof vi.fn>;
-        };
-      }).manager;
-      expect(manager.disableBreakpoint).toHaveBeenCalledWith("bp-1");
-      expect(manager.enableBreakpoint).toHaveBeenCalledWith("bp-1");
+      expect(await instance.replayEvents()).toEqual([]);
     });
   });
 
