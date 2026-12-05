@@ -2,9 +2,14 @@
  * Unit tests for JMX JFR streaming (pure-JMX read path)
  *
  * Covers endpoint parsing, helper JSON mapping, JFR magic validation,
- * credential plumbing (env only, never config files) and a live capture
- * against a local JVM with only JMX open. The live test needs a JDK and
- * is skipped gracefully without one.
+ * credential plumbing (env only, never config files). All tests are
+ * deterministic: network and child processes are mocked or skipped.
+ *
+ * The live capture against a local JVM with only JMX open is an
+ * INTEGRATION test: it only runs when DEBUGGER_JMX_LIVE=1 is exported
+ * and a JDK is present. It is skipped by default so `npm test` and
+ * `npm run test:coverage` stay deterministic (a spawned JVM interferes
+ * with the v8 coverage report).
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -61,6 +66,13 @@ import { resolveJmxCredentials } from "../connection.js";
 
 const JMX_PORT = 19998;
 
+/**
+ * Integration gate: the live JVM-based tests only run when explicitly
+ * requested via DEBUGGER_JMX_LIVE=1. By default they are skipped so the
+ * unit suite stays deterministic and the v8 coverage report is intact.
+ */
+const LIVE_ENABLED = process.env["DEBUGGER_JMX_LIVE"] === "1";
+
 let jvm: LaunchedJVM | null = null;
 let javaAvailable = false;
 let jmxLaunched = false;
@@ -79,7 +91,7 @@ async function waitForPort(port: number, timeoutMs = 15000): Promise<boolean> {
 
 beforeAll(async () => {
   javaAvailable = await checkJavaAvailable();
-  if (!javaAvailable) {
+  if (!javaAvailable || !LIVE_ENABLED) {
     return;
   }
   // Launch a JVM with ONLY JMX open (no JDWP): proves the no-Attach path.
@@ -211,7 +223,7 @@ describe("jmx credential safety", () => {
 
 describe("jmx live streaming", () => {
   it("probes FlightRecorder without Attach", async ({ skip }) => {
-    if (!javaAvailable || !jmxLaunched) {
+    if (!LIVE_ENABLED || !javaAvailable || !jmxLaunched) {
       skip();
       return;
     }
@@ -225,7 +237,7 @@ describe("jmx live streaming", () => {
   }, 60000);
 
   it("captures JFR remotely and parses the summary", async ({ skip }) => {
-    if (!javaAvailable || !jmxLaunched) {
+    if (!LIVE_ENABLED || !javaAvailable || !jmxLaunched) {
       skip();
       return;
     }
