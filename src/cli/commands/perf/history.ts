@@ -1,6 +1,10 @@
-import type { PerfCommandContext } from "./shared.js";
-import { perfConfigCache, PerfError, PerfErrorCode, caliberNoteFor, cleanArtifacts, computeUnifiedTrendStats, createAnalyzer, createBundle, emitResult, emitTable, evaluateGate, extractUnifiedMetrics, formatMetricValue, handleFailure, hasTargetFlag, listArtifacts, outputModeOf, parseDurationMs, parseThreshold, perfCommandState, readReportRef, readUnifiedMetrics, renderHtmlReport, renderResultMarkdown, renderTrendMarkdown, resolveTarget, runtimeOf, storeFor, targetFlags, toInt, writeMessage, writeOutputFile, writeSuccess } from "./shared.js";
-import type { Command, PerfTargetOptions, TrendMetricName, UnifiedMetric } from "./shared.js";
+import type { Command, PerfCommandContext, PerfTargetOptions, TrendMetricName, UnifiedMetric } from "./shared.js";
+import { targetFlags } from "./meta.js";
+
+type Shared = typeof import("./shared.js");
+
+/** Perf-domain helpers load on first execution, not at registration time. */
+const loadShared = (): Promise<Shared> => import("./shared.js");
 
 export function registerHistoryCommands(perf: Command, context: PerfCommandContext): void {
   const runs = perf.command("runs").description("List, show and remove stored perf runs");
@@ -12,6 +16,14 @@ export function registerHistoryCommands(perf: Command, context: PerfCommandConte
     .option("--json", "Output in JSON format")
     .option("--format <format>", "Output format: text, json, md or markdown")
     .action(async (options: PerfTargetOptions) => {
+      const {
+        emitTable,
+        handleFailure,
+        outputModeOf,
+        perfCommandState,
+        storeFor,
+        toInt,
+      } = await loadShared();
       const outputMode = outputModeOf(options, context);
       try {
         const records = await storeFor().list({
@@ -46,6 +58,12 @@ export function registerHistoryCommands(perf: Command, context: PerfCommandConte
     .option("--json", "Output in JSON format")
     .option("--format <format>", "Output format: text, json, md or markdown")
     .action(async (id: string, options: PerfTargetOptions) => {
+      const {
+        emitResult,
+        handleFailure,
+        outputModeOf,
+        storeFor,
+      } = await loadShared();
       const outputMode = outputModeOf(options, context);
       try {
         const store = storeFor();
@@ -63,6 +81,15 @@ export function registerHistoryCommands(perf: Command, context: PerfCommandConte
     .option("--older-than <time>", "Remove runs older than this duration, e.g. 30d")
     .option("--json", "Output in JSON format")
     .action(async (id: string | undefined, options: PerfTargetOptions) => {
+      const {
+        PerfError,
+        PerfErrorCode,
+        handleFailure,
+        outputModeOf,
+        parseDurationMs,
+        storeFor,
+        writeSuccess,
+      } = await loadShared();
       const outputMode = outputModeOf(options, context);
       try {
         const store = storeFor();
@@ -94,6 +121,17 @@ export function registerHistoryCommands(perf: Command, context: PerfCommandConte
     .option("--json", "Output in JSON format")
     .option("--format <format>", "Output format: text, json, md or markdown")
     .action(async (baselineRef: string, currentRef: string, options: PerfTargetOptions & { metrics?: string }) => {
+      const {
+        caliberNoteFor,
+        emitTable,
+        formatMetricValue,
+        handleFailure,
+        outputModeOf,
+        perfCommandState,
+        readUnifiedMetrics,
+        storeFor,
+        writeMessage,
+      } = await loadShared();
       const outputMode = outputModeOf(options, context);
       try {
         const store = storeFor();
@@ -173,6 +211,23 @@ export function registerHistoryCommands(perf: Command, context: PerfCommandConte
       .option("--metrics <list>", "Comma list overriding --metric, e.g. rss,heap,gcPause")
       .option("--last <n>", "Number of runs to include", "20"),
   ).action(async (options: PerfTargetOptions & { metric?: string; metrics?: string; runtime?: string; last?: string }) => {
+    const {
+      PerfError,
+      PerfErrorCode,
+      caliberNoteFor,
+      computeUnifiedTrendStats,
+      emitResult,
+      emitTable,
+      extractUnifiedMetrics,
+      formatMetricValue,
+      handleFailure,
+      outputModeOf,
+      perfCommandState,
+      renderTrendMarkdown,
+      storeFor,
+      toInt,
+      writeMessage,
+    } = await loadShared();
     const outputMode = outputModeOf(options, context);
     try {
       const store = storeFor();
@@ -347,6 +402,17 @@ export function registerHistoryCommands(perf: Command, context: PerfCommandConte
     .option("--out <path>", "Write the report to a file")
     .option("--format <format>", "Output format: json, md or markdown")
     .action(async (ref: string, options: PerfTargetOptions & { html?: boolean; md?: boolean }) => {
+      const {
+        handleFailure,
+        outputModeOf,
+        perfCommandState,
+        readReportRef,
+        renderHtmlReport,
+        renderResultMarkdown,
+        storeFor,
+        writeOutputFile,
+        writeSuccess,
+      } = await loadShared();
       const outputMode = outputModeOf(options, context);
       try {
         const store = storeFor();
@@ -376,6 +442,13 @@ export function registerHistoryCommands(perf: Command, context: PerfCommandConte
     .option("--no-redact", "Disable credential and path redaction")
     .option("--json", "Output in JSON format")
     .action(async (ref: string, options: PerfTargetOptions & { out?: string; includeArtifacts?: boolean; redact?: boolean }) => {
+      const {
+        createBundle,
+        emitResult,
+        handleFailure,
+        outputModeOf,
+        storeFor,
+      } = await loadShared();
       const outputMode = outputModeOf(options, context);
       try {
         const store = storeFor();
@@ -408,6 +481,18 @@ export function registerHistoryCommands(perf: Command, context: PerfCommandConte
       maxRssRegression?: string;
       maxGcPauseRegression?: string;
     }) => {
+      const {
+        PerfError,
+        PerfErrorCode,
+        evaluateGate,
+        handleFailure,
+        outputModeOf,
+        parseThreshold,
+        perfCommandState,
+        readReportRef,
+        renderResultMarkdown,
+        storeFor,
+      } = await loadShared();
       const outputMode = outputModeOf(options, context);
       try {
         if (options.baseline === undefined) {
@@ -458,9 +543,17 @@ export function registerHistoryCommands(perf: Command, context: PerfCommandConte
     .option("--json", "Output in JSON format")
     .option("--format <format>", "Output format: text, json, md or markdown")
     .action(async (options: PerfTargetOptions & { dir?: string }) => {
+      const shared = await loadShared();
+      const {
+        emitTable,
+        handleFailure,
+        listArtifacts,
+        outputModeOf,
+        perfCommandState,
+      } = shared;
       const outputMode = outputModeOf(options, context);
       try {
-        const directory = options.dir ?? perfConfigCache.outputDir ?? ".";
+        const directory = options.dir ?? shared.perfConfigCache.outputDir ?? ".";
         const entries = await listArtifacts(directory);
         const json = outputMode === "json" || perfCommandState.format === "json";
         if (json) {
@@ -483,9 +576,17 @@ export function registerHistoryCommands(perf: Command, context: PerfCommandConte
     .option("--older-than <time>", "Minimum age, e.g. 7d", "7d")
     .option("--json", "Output in JSON format")
     .action(async (options: PerfTargetOptions & { dir?: string }) => {
+      const shared = await loadShared();
+      const {
+        cleanArtifacts,
+        emitResult,
+        handleFailure,
+        outputModeOf,
+        parseDurationMs,
+      } = shared;
       const outputMode = outputModeOf(options, context);
       try {
-        const directory = options.dir ?? perfConfigCache.outputDir ?? ".";
+        const directory = options.dir ?? shared.perfConfigCache.outputDir ?? ".";
         const result = await cleanArtifacts(directory, parseDurationMs(options.olderThan, 7 * 86_400_000));
         emitResult("artifacts.clean", result, outputMode);
       } catch (error) {
@@ -503,6 +604,17 @@ export function registerHistoryCommands(perf: Command, context: PerfCommandConte
       .option("--node", "Only list Node processes")
       .option("--all", "List all discoverable processes"),
   ).action(async (options: PerfTargetOptions & { jvm?: boolean; go?: boolean; python?: boolean; node?: boolean; all?: boolean }) => {
+    const {
+      createAnalyzer,
+      emitResult,
+      emitTable,
+      handleFailure,
+      hasTargetFlag,
+      outputModeOf,
+      resolveTarget,
+      runtimeOf,
+      writeMessage,
+    } = await loadShared();
     const outputMode = outputModeOf(options, context);
     try {
       const analyzer = createAnalyzer(options, context);

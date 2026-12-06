@@ -1,6 +1,10 @@
-import type { PerfCommandContext } from "./shared.js";
-import { PerfError, PerfErrorCode, confirmDestructive, createAnalyzer, getPerfCapability, handleFailure, outputModeOf, parseDurationMs, perfCommandState, renderResultMarkdown, requireWrappedCommand, resolveTarget, runDoctor, suggestPerfCapabilities, targetFlags, toInt, wrapPerfResult, writeOutputFile } from "./shared.js";
-import type { Command, PerfCapability, PerfTarget, PerfTargetOptions } from "./shared.js";
+import type { Command, PerfCapability, PerfCommandContext, PerfTarget, PerfTargetOptions } from "./shared.js";
+import { targetFlags } from "./meta.js";
+
+type Shared = typeof import("./shared.js");
+
+/** Perf-domain helpers load on first execution, not at registration time. */
+const loadShared = (): Promise<Shared> => import("./shared.js");
 
 export function registerRunCommands(perf: Command, context: PerfCommandContext): void {
   // ─── Canonical capability dispatcher ────────────────────────────────────
@@ -9,6 +13,17 @@ export function registerRunCommands(perf: Command, context: PerfCommandContext):
     capability: PerfCapability,
     options: PerfTargetOptions,
   ): Promise<unknown> => {
+    const {
+      PerfError,
+      PerfErrorCode,
+      createAnalyzer,
+      parseDurationMs,
+      perfCommandState,
+      requireWrappedCommand,
+      resolveTarget,
+      runDoctor,
+      toInt,
+    } = await loadShared();
     const analyzer = createAnalyzer(
       capability.destructive === true ? { ...options, allowDestructive: true } : options,
       context,
@@ -390,6 +405,19 @@ export function registerRunCommands(perf: Command, context: PerfCommandContext):
       .option("--binary <path>", "Explicit unstripped binary for symbolization")
       .option("--debuginfod-url <url>", "debuginfod server URL for system-library symbols"),
   ).action(async (capabilityName: string, options: PerfTargetOptions) => {
+    const {
+      PerfError,
+      PerfErrorCode,
+      confirmDestructive,
+      getPerfCapability,
+      handleFailure,
+      outputModeOf,
+      perfCommandState,
+      renderResultMarkdown,
+      suggestPerfCapabilities,
+      wrapPerfResult,
+      writeOutputFile,
+    } = await loadShared();
     const outputMode = outputModeOf(options, context);
     try {
       const capability = getPerfCapability(capabilityName);

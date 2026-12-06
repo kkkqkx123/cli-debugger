@@ -8,7 +8,7 @@
  */
 
 import process from "node:process";
-import "../protocol/index.js";
+import { registerBuiltinProtocolsLazily } from "../protocol/lazy.js";
 import { Command } from "commander";
 import {
   DaemonClient,
@@ -32,6 +32,8 @@ import { registerSessionCommands } from "./commands/session.js";
 // ─── Program Setup ───────────────────────────────────────────────────────────
 
 const program = new Command();
+
+registerBuiltinProtocolsLazily();
 
 program
   .name("dap")

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cli-debugger-daemon-client"
+version = "0.1.0"
+description = "Pure-stdlib Python client for the cli-debugger daemon IPC protocol (protocol version 1)"
+requires-python = ">=3.10"
+license = "MIT"
+readme = "README.md"
+keywords = ["debugger", "cli-debugger", "daemon", "ipc", "jdwp", "dlv"]
+classifiers = [
+  "Intended Audience :: Developers",
+  "Operating System :: POSIX",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Debuggers",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cli_debugger_daemon"]

@@ -1,6 +1,10 @@
-import type { Command, PerfCommandContext } from "./shared.js";
-import { DaemonCommandRunner, PerfError, PerfErrorCode, buildWatchTuiLines, checkWatchPointAlerts, createAnalyzer, decideWatchPresentation, ensurePerfConfig, formatWatchTargetLabel, handleFailure, hasTargetFlag, normalizeWatchSignals, outputModeOf, parseDurationMs, perfCommandState, renderResultMarkdown, resolveTarget, runDiagnose, runWatch, runtimeOf, storeFor, targetFlags, toInt, watchPointValue, watchTuiFallbackHint, wrapPerfResult, writeOutputFile } from "./shared.js";
-import type { PerfTarget, PerfTargetOptions } from "./shared.js";
+import type { Command, PerfCommandContext, PerfTarget, PerfTargetOptions } from "./shared.js";
+import { targetFlags } from "./meta.js";
+
+type Shared = typeof import("./shared.js");
+
+/** Perf-domain helpers load on first execution, not at registration time. */
+const loadShared = (): Promise<Shared> => import("./shared.js");
 
 export function registerDiagnosisCommands(perf: Command, context: PerfCommandContext): void {
   // ─── Diagnosis, watch, history and delivery ─────────────────────────────
@@ -14,6 +18,19 @@ export function registerDiagnosisCommands(perf: Command, context: PerfCommandCon
       .option("--save", "Store the run for later comparison")
       .option("--tag <tag>", "Tag for a stored run"),
   ).action(async (options: PerfTargetOptions & { save?: boolean; tag?: string }) => {
+    const {
+      createAnalyzer,
+      handleFailure,
+      outputModeOf,
+      parseDurationMs,
+      perfCommandState,
+      renderResultMarkdown,
+      resolveTarget,
+      runDiagnose,
+      storeFor,
+      wrapPerfResult,
+      writeOutputFile,
+    } = await loadShared();
     const outputMode = outputModeOf(options, context);
     try {
       const analyzer = createAnalyzer(options, context);
@@ -67,6 +84,28 @@ export function registerDiagnosisCommands(perf: Command, context: PerfCommandCon
       failOnAlert?: boolean;
     },
   ) => {
+    const {
+      DaemonCommandRunner,
+      PerfError,
+      PerfErrorCode,
+      buildWatchTuiLines,
+      checkWatchPointAlerts,
+      decideWatchPresentation,
+      ensurePerfConfig,
+      formatWatchTargetLabel,
+      handleFailure,
+      hasTargetFlag,
+      normalizeWatchSignals,
+      outputModeOf,
+      parseDurationMs,
+      resolveTarget,
+      runWatch,
+      runtimeOf,
+      storeFor,
+      toInt,
+      watchPointValue,
+      watchTuiFallbackHint,
+    } = await loadShared();
     const outputMode = outputModeOf(options, context);
     const controller = new AbortController();
     const onSigint = (): void => controller.abort();

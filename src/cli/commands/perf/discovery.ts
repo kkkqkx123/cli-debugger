@@ -1,6 +1,10 @@
-import type { Command, PerfCommandContext } from "./shared.js";
-import { PerfError, PerfErrorCode, buildAgentManifest, createAnalyzer, filterPerfCapabilities, getPerfCapability, handleFailure, hasTargetFlag, outputModeOf, perfCommandState, renderAgentManifestMarkdown, renderCapabilityListMarkdown, renderResultMarkdown, resolveTarget, runDoctor, runtimeOf, suggestPerfCapabilities, targetFlags, wrapPerfResult, writeOutputFile } from "./shared.js";
-import type { PerfTargetOptions } from "./shared.js";
+import type { Command, PerfCommandContext, PerfTargetOptions } from "./shared.js";
+import { targetFlags } from "./meta.js";
+
+type Shared = typeof import("./shared.js");
+
+/** Perf-domain helpers load on first execution, not at registration time. */
+const loadShared = (): Promise<Shared> => import("./shared.js");
 
 export function registerDiscoveryCommands(perf: Command, context: PerfCommandContext): void {
   // ─── Capability discovery ───────────────────────────────────────────────
@@ -16,6 +20,15 @@ export function registerDiscoveryCommands(perf: Command, context: PerfCommandCon
     .option("--format <format>", "Output format: text, json, md or markdown")
     .option("--output-file <path>", "Write the listing to a file")
     .action(async (options: PerfTargetOptions & { preferred?: boolean }) => {
+      const {
+        filterPerfCapabilities,
+        handleFailure,
+        outputModeOf,
+        perfCommandState,
+        renderCapabilityListMarkdown,
+        runtimeOf,
+        writeOutputFile,
+      } = await loadShared();
       try {
         const runtime = runtimeOf(options.runtime);
         const capabilities = filterPerfCapabilities({
@@ -45,6 +58,20 @@ export function registerDiscoveryCommands(perf: Command, context: PerfCommandCon
     .option("--format <format>", "Output format: json, md or markdown")
     .option("--output-file <path>", "Write the manifest to a file")
     .action(async (capability: string | undefined, options: PerfTargetOptions & { preferred?: boolean }) => {
+      const {
+        PerfError,
+        PerfErrorCode,
+        buildAgentManifest,
+        filterPerfCapabilities,
+        getPerfCapability,
+        handleFailure,
+        outputModeOf,
+        perfCommandState,
+        renderAgentManifestMarkdown,
+        runtimeOf,
+        suggestPerfCapabilities,
+        writeOutputFile,
+      } = await loadShared();
       const outputMode = outputModeOf(options, context);
       try {
         let capabilities = filterPerfCapabilities({
@@ -80,6 +107,18 @@ export function registerDiscoveryCommands(perf: Command, context: PerfCommandCon
       .command("doctor")
       .description("Check tools, permissions, config and endpoints without sampling (preflight before `run`/`diagnose`)"),
   ).action(async (options: PerfTargetOptions) => {
+    const {
+      createAnalyzer,
+      handleFailure,
+      hasTargetFlag,
+      outputModeOf,
+      perfCommandState,
+      renderResultMarkdown,
+      resolveTarget,
+      runDoctor,
+      wrapPerfResult,
+      writeOutputFile,
+    } = await loadShared();
     const outputMode = outputModeOf(options, context);
     try {
       const analyzer = createAnalyzer(options, context);

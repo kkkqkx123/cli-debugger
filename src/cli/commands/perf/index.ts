@@ -10,7 +10,6 @@
  */
 
 import type { Command } from "commander";
-import { ensurePerfConfig, formatFromOptions, perfCommandState } from "./shared.js";
 import type { PerfCommandContext } from "./shared.js";
 import { registerDiagnosisCommands } from "./diagnosis.js";
 import { registerDiscoveryCommands } from "./discovery.js";
@@ -43,11 +42,14 @@ export function registerPerfCommands(
   );
 
   perf.hook("preAction", async (_thisCommand, actionCommand) => {
+    // Load the shared helper module (and with it the perf domain) only when
+    // a perf command actually executes, not when the CLI merely registers.
     const opts = actionCommand.optsWithGlobals() as {
       json?: boolean;
       format?: string;
       envelope?: boolean;
     };
+    const { formatFromOptions, perfCommandState, ensurePerfConfig } = await import("./shared.js");
     perfCommandState.format = formatFromOptions(opts);
     perfCommandState.envelope = opts.envelope === true;
     await ensurePerfConfig();
