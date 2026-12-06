@@ -19,6 +19,7 @@ import type { DebugProtocol } from "../protocol/base.js";
 import { isEventPushCapable } from "../protocol/base.js";
 import type { ExtendedDebugProtocol } from "../protocol/extended.js";
 import { hasFeature } from "../protocol/extended.js";
+import { APIError, serializeAPIError } from "../protocol/errors.js";
 import { createIpcServer, resolveSocketPath } from "../ipc/index.js";
 import type { IpcServerHandle, IpcConnection } from "../ipc/index.js";
 import { EventBuffer, STOP_EVENT_TYPES } from "./eventBuffer.js";
@@ -409,7 +410,14 @@ export class DaemonServer {
     } catch (err) {
       const code = err instanceof CommandError ? err.code : "internal_error";
       const message = err instanceof Error ? err.message : String(err);
-      response = { id: req.id, ok: false, error: { code, message }, seq: this.latestSeq(sid) };
+      const error: NonNullable<IpcResponse["error"]> = { code, message };
+      // Preserve the protocol layer's structured error so clients can
+      // distinguish input/connection/protocol failures across the IPC
+      // boundary instead of seeing a generic internal_error.
+      if (err instanceof APIError) {
+        Object.assign(error, serializeAPIError(err));
+      }
+      response = { id: req.id, ok: false, error, seq: this.latestSeq(sid) };
     }
     this.resetIdleTimer();
     return response;

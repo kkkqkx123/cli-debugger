@@ -24,6 +24,11 @@ export class LaunchError extends Error {
     super(message);
     this.name = "LaunchError";
   }
+
+  /** Convert to JSON-serializable object */
+  toJSON(): Record<string, unknown> {
+    return { name: this.name, code: this.code, message: this.message };
+  }
 }
 
 /** Resolved command used to start a target or adapter */

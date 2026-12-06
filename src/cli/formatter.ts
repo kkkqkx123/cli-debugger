@@ -7,6 +7,7 @@
 
 import type { AutoContext } from "../session/manager.js";
 import type { OutputMode } from "../session/manager.js";
+import { APIError, ErrorType, formatErrorSummary, isPerfErrorLike } from "../protocol/errors.js";
 
 // ─── Truncation Strategy ────────────────────────────────────────────────────
 
@@ -190,15 +191,70 @@ export function writeMessage(msg: string, mode: OutputMode): void {
 }
 
 /** Write an error message */
-export function writeError(msg: string, mode: OutputMode): void {
+/** Optional structured error fields surfaced in writeError output */
+export interface WriteErrorDetail {
+  /** ErrorType of an APIError (e.g. "input", "connection") */
+  type?: string;
+  /** Numeric APIError code or daemon-style string code */
+  code?: number | string;
+}
+
+/** Exit codes per ErrorType for scripted/CI usage */
+const ERROR_EXIT_CODES: Record<ErrorType, number> = {
+  [ErrorType.InputError]: 1,
+  [ErrorType.ConnectionError]: 2,
+  [ErrorType.ProtocolError]: 3,
+  [ErrorType.CommandError]: 4,
+  [ErrorType.InternalError]: 5,
+};
+
+/** Exit code used when the error shape carries no ErrorType */
+const DEFAULT_ERROR_EXIT_CODE = 1;
+
+/**
+ * Write an error to stderr, keeping stdout clean for result piping.
+ * JSON mode emits `{type:"error", errorType?, errorCode?, message}`.
+ */
+export function writeError(msg: string, mode: OutputMode, detail?: WriteErrorDetail): void {
   process.exitCode = 1;
   if (mode === "json") {
-    process.stdout.write(
-      JSON.stringify({ type: "error", message: msg }) + "\n",
-    );
+    const payload: Record<string, unknown> = { type: "error", message: msg };
+    if (detail?.type !== undefined) payload["errorType"] = detail.type;
+    if (detail?.code !== undefined) payload["errorCode"] = detail.code;
+    process.stderr.write(JSON.stringify(payload) + "\n");
+  } else if (detail) {
+    const tag = `[${detail.type ?? "error"}:${detail.code ?? "?"}]`;
+    process.stderr.write(`\x1b[31mError:\x1b[0m ${tag} ${msg}\n`);
   } else {
-    process.stdout.write(`\x1b[31mError:\x1b[0m ${msg}\n`);
+    process.stderr.write(`\x1b[31mError:\x1b[0m ${msg}\n`);
   }
+}
+
+/**
+ * Write an unknown error value with structural detail when available.
+ * Recognizes APIError (type/code), PerfError-like values (code) and
+ * daemon-style coded errors (DaemonError/LaunchError/IpcCommandError);
+ * falls back to plain writeError otherwise. Sets process.exitCode based
+ * on the ErrorType so scripts can branch on the failure class.
+ */
+export function writeCliError(err: unknown, mode: OutputMode, prefix?: string): void {
+  const summary = formatErrorSummary(err);
+  const label = prefix ? `${prefix}: ${summary}` : summary;
+
+  let detail: WriteErrorDetail | undefined;
+  let exitCode = DEFAULT_ERROR_EXIT_CODE;
+
+  if (err instanceof APIError) {
+    detail = { type: err.type, code: err.code };
+    exitCode = ERROR_EXIT_CODES[err.type] ?? DEFAULT_ERROR_EXIT_CODE;
+  } else if (isPerfErrorLike(err)) {
+    detail = { type: err.type, code: err.code };
+  } else if (err instanceof Error && typeof (err as { code?: unknown }).code === "string") {
+    detail = { code: (err as { code?: unknown }).code as string };
+  }
+
+  writeError(label, mode, detail);
+  process.exitCode = exitCode;
 }
 
 /** Write success message */

@@ -312,3 +312,77 @@ export function internalError(
 ): APIError {
   return new APIError(ErrorType.InternalError, code, message, context, cause);
 }
+
+// ─── IPC-safe Serialization ──────────────────────────────────────────────────
+
+/**
+ * Wire format for an APIError crossing a process boundary (daemon IPC).
+ * The daemon server embeds this in `IpcResponse.error`; the daemon client
+ * rebuilds an APIError from it so type/code/context survive the trip.
+ */
+export interface SerializedAPIError {
+  errorType: ErrorType;
+  errorCode: number;
+  message: string;
+  context?: Record<string, unknown>;
+}
+
+/** Check whether an IPC error payload carries a serialized APIError */
+export function isSerializedAPIError(value: unknown): value is SerializedAPIError {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v["errorType"] === "string" &&
+    (Object.values(ErrorType) as string[]).includes(v["errorType"]) &&
+    typeof v["errorCode"] === "number" &&
+    typeof v["message"] === "string"
+  );
+}
+
+/** Serialize an APIError for transmission over IPC */
+export function serializeAPIError(err: APIError): SerializedAPIError {
+  const payload: SerializedAPIError = {
+    errorType: err.type,
+    errorCode: err.code,
+    message: err.message,
+  };
+  if (err.context && Object.keys(err.context).length > 0) {
+    payload.context = err.context;
+  }
+  return payload;
+}
+
+/** Rebuild an APIError from its serialized wire format */
+export function deserializeAPIError(payload: SerializedAPIError): APIError {
+  return new APIError(payload.errorType, payload.errorCode, payload.message, payload.context);
+}
+
+// ─── Structural Error Guards ─────────────────────────────────────────────────
+
+/**
+ * Duck-typed shape of the perf domain's PerfError. Declared here (instead of
+ * importing `perf/errors.js`) so the protocol layer stays independent of perf.
+ */
+export interface PerfErrorLike {
+  type: "perf";
+  code: string;
+  message: string;
+  suggestions: string[];
+}
+
+/** Check whether an unknown value looks like a PerfError without importing the perf domain */
+export function isPerfErrorLike(value: unknown): value is PerfErrorLike {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    v["type"] === "perf" &&
+    typeof v["code"] === "string" &&
+    typeof v["message"] === "string" &&
+    Array.isArray(v["suggestions"])
+  );
+}
+
+/** One-line human-readable summary of an unknown error */
+export function formatErrorSummary(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}

@@ -204,6 +204,15 @@ await dbg.continue();
 - Environment variables must use the `DEBUGGER_` prefix uniformly
 - Configuration validation errors should throw `APIError` with `InputError` type
 
+### Error Handling Standards
+
+- Use the structured error factories from `src/protocol/errors.ts` (`inputError`, `connectionError`, `protocolError`, `commandError`, `internalError`) instead of bare `throw new Error(...)` in protocol, session, SDK and CLI layers. Bare `Error` is acceptable only for programmer mistakes (assertions, unreachable states).
+- Error classification: invalid user input → `InputError`; connection/transport failures → `ConnectionError`; protocol decoding/encoding → `ProtocolError`; resource-not-found and unsupported operations → `CommandError`; unexpected internal failures → `InternalError`.
+- Never let an `APIError` lose its `type`/`code`/`context` when crossing the daemon IPC boundary: the server serializes it with `serializeAPIError` and the client rebuilds it with `deserializeAPIError` (see `src/daemon/server.ts` / `src/daemon/client.ts`). Do not flatten it to a string message.
+- The perf domain keeps its own `PerfError` with `perf.*` string codes and `suggestions`; do not convert perf failures into `APIError`.
+- CLI error output goes through `writeError`/`writeCliError` in `src/cli/formatter.ts`. Errors are written to **stderr** (stdout is reserved for result data and piping). `writeCliError` maps `ErrorType` to exit codes: input=1, connection=2, protocol=3, command=4, internal=5. Use `writeCliError(err, mode, prefix)` for caught unknown errors instead of hand-rolling `err instanceof Error ? err.message : String(err)`.
+- Deliberately swallowed errors must have a comment explaining why (best-effort cleanup, optional feature probing, etc.).
+
 ### Type Safety
 
 - Use strict TypeScript compiler options

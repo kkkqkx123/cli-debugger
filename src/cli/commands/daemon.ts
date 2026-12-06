@@ -3,7 +3,7 @@ import type { Command } from "commander";
 import { DaemonClient, DaemonError, STOP_EVENT_TYPES, spawnDaemon } from "../../daemon/index.js";
 import { resolveTokenPath } from "../../ipc/index.js";
 import { context, formatOutputData, waitForFileRemoval } from "../context.js";
-import { writeError, writeMessage, writeResult, writeSuccess, writeTable } from "../formatter.js";
+import { writeError, writeMessage, writeResult, writeSuccess, writeTable, writeCliError } from "../formatter.js";
 
 export function registerDaemonCommands(program: Command): void {
 // ─── daemon - Manage the persistent debug daemon ────────────────────────────
@@ -79,7 +79,7 @@ daemonCmd
         );
       }
     } catch (err) {
-      writeError(`Daemon start failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Daemon start failed");
     }
   });
 
@@ -250,7 +250,7 @@ program
       process.exitCode = 3;
       writeMessage("Timed out waiting for a stop event", context.outputMode);
     } catch (err) {
-      writeError(`Await failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Await failed");
     }
   });
 
@@ -373,7 +373,7 @@ program
         }
       }
     } catch (err) {
-      writeError(`Output flush failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Output flush failed");
     }
   });
 }

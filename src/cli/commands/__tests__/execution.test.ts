@@ -48,16 +48,22 @@ function makeProgram(): Command {
 }
 
 let stdout: string[] = [];
-let writeSpy: ReturnType<typeof vi.spyOn>;
+let writeSpies: Array<ReturnType<typeof vi.spyOn>> = [];
 
 beforeEach(() => {
   vi.resetAllMocks();
   stdout = [];
-  writeSpy?.mockRestore();
-  writeSpy = vi.spyOn(process.stdout, "write").mockImplementation(((chunk: unknown) => {
-    stdout.push(String(chunk));
-    return true;
-  }) as never);
+  writeSpies.forEach((s) => s.mockRestore());
+  writeSpies = [
+    vi.spyOn(process.stdout, "write").mockImplementation(((chunk: unknown) => {
+      stdout.push(String(chunk));
+      return true;
+    }) as never),
+    vi.spyOn(process.stderr, "write").mockImplementation(((chunk: unknown) => {
+      stdout.push(String(chunk));
+      return true;
+    }) as never),
+  ];
   mockClient.stepOver.mockResolvedValue(undefined);
   mockClient.stepInto.mockResolvedValue(undefined);
   mockClient.stepOut.mockResolvedValue(undefined);

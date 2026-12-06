@@ -6,6 +6,7 @@
  */
 
 import { createClient } from "../protocol/client.js";
+import { commandError, ErrorCodes } from "../protocol/errors.js";
 import type { DebugProtocol } from "../protocol/base.js";
 import type { ExtendedDebugProtocol } from "../protocol/extended.js";
 import type { DebugConfig } from "../types/config.js";
@@ -318,7 +319,7 @@ export class SessionManager {
   async disableBreakpoint(id: string, sessionId?: string): Promise<void> {
     const session = this.sessions.get(sessionId ?? this.currentSessionId ?? "");
     if (!session) {
-      throw new Error(`Session not found: ${sessionId ?? this.currentSessionId}`);
+      throw commandError(ErrorCodes.ResourceNotFound, `Session not found: ${sessionId ?? this.currentSessionId}`);
     }
 
     const ext = session.client as ExtendedDebugProtocol;
@@ -330,7 +331,7 @@ export class SessionManager {
     const bps = await session.client.breakpoints();
     const bp = bps.find((b) => b.id === id);
     if (!bp) {
-      throw new Error(`Breakpoint '${id}' not found`);
+      throw commandError(ErrorCodes.ResourceNotFound, `Breakpoint '${id}' not found`);
     }
     await session.client.removeBreakpoint(id);
     session.disabledBreakpoints.set(id, { location: bp.location, condition: bp.condition });
@@ -346,7 +347,7 @@ export class SessionManager {
   async enableBreakpoint(id: string, sessionId?: string): Promise<void> {
     const session = this.sessions.get(sessionId ?? this.currentSessionId ?? "");
     if (!session) {
-      throw new Error(`Session not found: ${sessionId ?? this.currentSessionId}`);
+      throw commandError(ErrorCodes.ResourceNotFound, `Session not found: ${sessionId ?? this.currentSessionId}`);
     }
 
     const ext = session.client as ExtendedDebugProtocol;
@@ -357,7 +358,7 @@ export class SessionManager {
 
     const disabled = session.disabledBreakpoints.get(id);
     if (!disabled) {
-      throw new Error(`Breakpoint '${id}' is not disabled or was not recorded`);
+      throw commandError(ErrorCodes.InvalidInput, `Breakpoint '${id}' is not disabled or was not recorded`);
     }
     await session.client.setBreakpoint(disabled.location, disabled.condition);
     session.disabledBreakpoints.delete(id);

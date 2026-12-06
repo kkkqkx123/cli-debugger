@@ -21,7 +21,7 @@ import {
 import type { RemoteSessionMeta } from "../daemon/index.js";
 import { resolveProjectSocketPath, resolveSocketPath } from "../ipc/index.js";
 import { context } from "./context.js";
-import { writeError } from "./formatter.js";
+import { writeCliError, writeError } from "./formatter.js";
 import { registerBreakpointCommands } from "./commands/breakpoints.js";
 import { registerDaemonCommands } from "./commands/daemon.js";
 import { registerExecutionCommands } from "./commands/execution.js";
@@ -58,10 +58,7 @@ program
       try {
         context.daemonSocketPath = resolveProjectSocketPath(project);
       } catch (err) {
-        writeError(
-          `Invalid project name: ${err instanceof Error ? err.message : String(err)}`,
-          context.outputMode,
-        );
+        writeCliError(err, context.outputMode, "Invalid project name");
         process.exit(1);
       }
     }
@@ -164,10 +161,7 @@ export async function runCli(argv: string[] = process.argv): Promise<void> {
   try {
     await program.parseAsync(argv);
   } catch (err) {
-    writeError(
-      `Unexpected error: ${err instanceof Error ? err.message : String(err)}`,
-      "text",
-    );
+    writeCliError(err, "text", "Unexpected error");
     process.exit(1);
   } finally {
     // Daemon mode: sessions live in the daemon process — keep them running.

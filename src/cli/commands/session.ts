@@ -6,7 +6,7 @@ import type { DebugConfig } from "../../types/config.js";
 import type { BreakpointInfo } from "../../types/debug.js";
 import type { SessionInfo } from "../../session/manager.js";
 import { context } from "../context.js";
-import { writeError, writeMessage, writeResult, writeSuccess, writeTable } from "../formatter.js";
+import { writeError, writeMessage, writeResult, writeSuccess, writeTable, writeCliError } from "../formatter.js";
 
 export function registerSessionCommands(program: Command): void {
 // ─── debug - Start a debug session ──────────────────────────────────────────
@@ -133,7 +133,7 @@ program
 
       await context.emitAutoContext();
     } catch (err) {
-      writeError(`Failed to start debug session: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Failed to start debug session");
       process.exit(1);
     }
   });
@@ -159,7 +159,7 @@ program
       await context.sessionManager.closeSession(sid);
       writeSuccess(`Session ${sid} stopped`, context.outputMode);
     } catch (err) {
-      writeError(`Failed to stop session: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Failed to stop session");
     }
   });
 
@@ -210,7 +210,7 @@ program
       writeSuccess(`Session restarted: ${sid} -> ${newSessionId}`, context.outputMode);
       await context.emitAutoContext();
     } catch (err) {
-      writeError(`Failed to restart session: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Failed to restart session");
     }
   });
 
@@ -265,7 +265,7 @@ program
         context.outputMode,
       );
     } catch (err) {
-      writeError(`List sessions failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "List sessions failed");
     }
   });
 }

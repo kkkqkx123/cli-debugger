@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import { context } from "../context.js";
-import { writeContext, writeError, writeMessage, writeResult, writeSuccess, writeTable } from "../formatter.js";
+import { writeContext, writeError, writeMessage, writeResult, writeSuccess, writeTable, writeCliError } from "../formatter.js";
 
 export function registerInspectionCommands(program: Command): void {
 // ─── frame - Select the active stack frame ───────────────────────────────────
@@ -42,7 +42,7 @@ program
       writeSuccess(`Active frame: ${index}`, context.outputMode);
       await context.emitAutoContext();
     } catch (err) {
-      writeError(`Frame switch failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Frame switch failed");
     }
   });
 
@@ -85,7 +85,7 @@ program
 
       writeContext(ctx, context.outputMode);
     } catch (err) {
-      writeError(`Context failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Context failed");
     }
   });
 
@@ -136,7 +136,7 @@ program
         }
       }
     } catch (err) {
-      writeError(`Eval failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Eval failed");
     }
   });
 
@@ -183,7 +183,7 @@ program
         );
       }
     } catch (err) {
-      writeError(`Inspect failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Inspect failed");
     }
   });
 
@@ -213,7 +213,7 @@ program
         context.outputMode,
       );
     } catch (err) {
-      writeError(`List threads failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "List threads failed");
     }
   });
 
@@ -236,7 +236,7 @@ program
       writeSuccess(`Switched to thread ${id}: ${thread.name}`, context.outputMode);
       await context.emitAutoContext(id);
     } catch (err) {
-      writeError(`Switch thread failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Switch thread failed");
     }
   });
 }

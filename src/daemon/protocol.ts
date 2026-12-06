@@ -31,7 +31,14 @@ export interface IpcResponse {
   id: number;
   ok: boolean;
   result?: unknown;
-  error?: { code: string; message: string };
+  error?: {
+    code: string;
+    message: string;
+    /** Present when the failure was an APIError forwarded from the protocol layer */
+    errorType?: string;
+    errorCode?: number;
+    context?: Record<string, unknown>;
+  };
   /** Latest event-buffer sequence number for the addressed session */
   seq?: number;
 }

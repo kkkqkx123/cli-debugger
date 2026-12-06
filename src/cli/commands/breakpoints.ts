@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import { context } from "../context.js";
-import { writeError, writeMessage, writeSuccess, writeTable } from "../formatter.js";
+import { writeError, writeMessage, writeSuccess, writeTable, writeCliError } from "../formatter.js";
 
 export function registerBreakpointCommands(program: Command): void {
 // ─── break - Breakpoint management ─────────────────────────────────────────
@@ -34,7 +34,7 @@ breakCmd
         context.outputMode,
       );
     } catch (err) {
-      writeError(`List breakpoints failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "List breakpoints failed");
     }
   });
 
@@ -85,7 +85,7 @@ breakCmd
       );
       await context.emitAutoContext();
     } catch (err) {
-      writeError(`Add breakpoint failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Add breakpoint failed");
     }
   });
 
@@ -101,7 +101,7 @@ breakCmd
       writeSuccess(`Breakpoint ${id} removed`, context.outputMode);
       await context.emitAutoContext();
     } catch (err) {
-      writeError(`Remove breakpoint failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Remove breakpoint failed");
     }
   });
 
@@ -115,7 +115,7 @@ breakCmd
       writeSuccess("All breakpoints cleared", context.outputMode);
       await context.emitAutoContext();
     } catch (err) {
-      writeError(`Clear breakpoints failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Clear breakpoints failed");
     }
   });
 
@@ -131,7 +131,7 @@ breakCmd
       writeSuccess(`Breakpoint ${id} enabled`, context.outputMode);
       await context.emitAutoContext();
     } catch (err) {
-      writeError(`Enable breakpoint failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Enable breakpoint failed");
     }
   });
 
@@ -147,7 +147,7 @@ breakCmd
       writeSuccess(`Breakpoint ${id} disabled`, context.outputMode);
       await context.emitAutoContext();
     } catch (err) {
-      writeError(`Disable breakpoint failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Disable breakpoint failed");
     }
   });
 }

@@ -4,10 +4,14 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-// Mock process.stdout.write before importing
+// Mock process.stdout/stderr write before importing
 const stdoutWrite = vi.fn();
+const stderrWrite = vi.fn();
 beforeEach(() => {
+  stdoutWrite.mockClear();
+  stderrWrite.mockClear();
   vi.spyOn(process.stdout, "write").mockImplementation(stdoutWrite);
+  vi.spyOn(process.stderr, "write").mockImplementation(stderrWrite);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -17,10 +21,12 @@ import {
   writeContext,
   writeMessage,
   writeError,
+  writeCliError,
   writeSuccess,
   writeResult,
   writeTable,
 } from "../formatter.js";
+import { APIError, ErrorType, ErrorCodes } from "../../protocol/errors.js";
 
 describe("CLI Formatter", () => {
   describe("writeMessage", () => {
@@ -36,14 +42,54 @@ describe("CLI Formatter", () => {
   });
 
   describe("writeError", () => {
-    it("should write an error in text mode", () => {
+    it("should write an error to stderr in text mode", () => {
       writeError("something went wrong", "text");
-      expect(stdoutWrite).toHaveBeenCalledWith(expect.stringContaining("something went wrong"));
+      expect(stderrWrite).toHaveBeenCalledWith(expect.stringContaining("something went wrong"));
+      expect(stdoutWrite).not.toHaveBeenCalled();
     });
 
-    it("should write an error in json mode", () => {
+    it("should write an error to stderr in json mode", () => {
       writeError("err", "json");
-      expect(stdoutWrite).toHaveBeenCalledWith(expect.stringContaining("err"));
+      expect(stderrWrite).toHaveBeenCalledWith(expect.stringContaining("err"));
+      expect(stdoutWrite).not.toHaveBeenCalled();
+    });
+
+    it("should include structured detail in json mode", () => {
+      writeError("boom", "json", { type: "connection", code: 2001 });
+      const output = stderrWrite.mock.calls.map((c: unknown[]) => String(c[0])).join("");
+      expect(output).toContain('"errorType":"connection"');
+      expect(output).toContain('"errorCode":2001');
+    });
+
+    it("should include structured detail in text mode", () => {
+      writeError("boom", "text", { type: "input", code: 3002 });
+      const output = stderrWrite.mock.calls.map((c: unknown[]) => String(c[0])).join("");
+      expect(output).toContain("[input:3002]");
+    });
+  });
+
+  describe("writeCliError", () => {
+    it("should map an APIError to a type-specific exit code", () => {
+      writeCliError(new APIError(ErrorType.ConnectionError, ErrorCodes.ConnectionFailed, "no route"), "text");
+      const output = stderrWrite.mock.calls.map((c: unknown[]) => String(c[0])).join("");
+      expect(output).toContain("no route");
+      expect(output).toContain("[connection:2001]");
+      expect(process.exitCode).toBe(2);
+    });
+
+    it("should default to exit code 1 for plain errors", () => {
+      writeCliError(new Error("plain failure"), "text", "Prefix");
+      const output = stderrWrite.mock.calls.map((c: unknown[]) => String(c[0])).join("");
+      expect(output).toContain("Prefix: plain failure");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("should emit errorCode/errorType fields in json mode", () => {
+      writeCliError(new APIError(ErrorType.InputError, ErrorCodes.InvalidInput, "bad arg"), "json");
+      const output = stderrWrite.mock.calls.map((c: unknown[]) => String(c[0])).join("");
+      expect(output).toContain('"errorType":"input"');
+      expect(output).toContain('"errorCode":3002');
+      expect(process.exitCode).toBe(1);
     });
   });
 
@@ -104,8 +150,9 @@ describe("CLI Formatter", () => {
     });
 
     it("should write context without location", () => {
-      writeContext({}, "text");
-      expect(stdoutWrite).toHaveBeenCalled();
+      writeContext({ locals: [] }, "text");
+      const output = stdoutWrite.mock.calls.map((c: unknown[]) => String(c[0])).join("");
+      expect(output).toContain("(none)");
     });
 
     it("should write context with threads", () => {

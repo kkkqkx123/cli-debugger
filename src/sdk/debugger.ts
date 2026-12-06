@@ -18,6 +18,7 @@
  * ```
  */
 
+import { inputError, commandError, connectionError, internalError, ErrorCodes } from "../protocol/errors.js";
 import { SessionManager } from "../session/manager.js";
 import type { AutoContext } from "../session/manager.js";
 import type { DebugProtocol } from "../protocol/base.js";
@@ -407,7 +408,7 @@ export class Debugger {
    */
   async useDaemon(socketPath?: string, options?: DaemonConnectOptions): Promise<this> {
     if (this._connected) {
-      throw new Error("Already connected");
+      throw inputError(ErrorCodes.InvalidInput, "Already connected");
     }
     this._daemonSocketPath = socketPath;
     if (this._daemon) {
@@ -448,11 +449,11 @@ export class Debugger {
     options?: DaemonConnectOptions,
   ): Promise<this> {
     if (this._connected) {
-      throw new Error("Already connected");
+      throw inputError(ErrorCodes.InvalidInput, "Already connected");
     }
     await this.useDaemon(socketPath, options);
     if (!this._daemon) {
-      throw new Error("Daemon connection is not available");
+      throw connectionError(ErrorCodes.ConnectionFailed, "Daemon connection is not available");
     }
     const meta = (await this._daemon.request(
       DaemonCommands.attach,
@@ -490,12 +491,12 @@ export class Debugger {
 
   private async doConnect(): Promise<this> {
     if (this._connected) {
-      throw new Error("Already connected");
+      throw inputError(ErrorCodes.InvalidInput, "Already connected");
     }
     const sessionId = await this.manager.createSession(this._config);
     const session = this.manager.getSession(sessionId);
     if (!session) {
-      throw new Error("Failed to create session");
+      throw internalError(ErrorCodes.InternalError, "Failed to create session");
     }
     this._connected = true;
     this._state = "paused";
@@ -590,7 +591,7 @@ export class Debugger {
    */
   setSourceContextLines(lines: number): this {
     if (!Number.isFinite(lines) || lines < 0) {
-      throw new Error("sourceContextLines must be a non-negative number");
+      throw inputError(ErrorCodes.InvalidInput, "sourceContextLines must be a non-negative number");
     }
     this._sourceContextLines = Math.floor(lines);
     return this;
@@ -647,7 +648,7 @@ export class Debugger {
    */
   async waitForStop(options?: WaitForStopOptions): Promise<DebugEvent | null> {
     if (!this._connected) {
-      throw new Error("No active debug session");
+      throw commandError(ErrorCodes.ResourceNotFound, "No active debug session");
     }
     const opts = options ?? {};
     const watermark = this._stopWatermark;
@@ -895,7 +896,7 @@ export class Debugger {
   private requireClient(): DebugProtocol {
     const client = this.manager.getCurrentClient();
     if (!client) {
-      throw new Error("No active debug session");
+      throw commandError(ErrorCodes.ResourceNotFound, "No active debug session");
     }
     return client;
   }
@@ -918,7 +919,7 @@ export class Debugger {
     const threads = await client.threads();
     const firstThread = threads[0];
     if (firstThread === undefined) {
-      throw new Error("No threads available");
+      throw commandError(ErrorCodes.ResourceNotFound, "No threads available");
     }
     const first = firstThread.id;
     this.manager.setActiveThread(first);
@@ -1390,12 +1391,12 @@ export class Debugger {
 
   /** Reverse debugging is not implemented by any supported protocol yet. */
   async reverseContinue(): Promise<never> {
-    throw new Error("Reverse debugging is not supported by this session");
+    throw commandError(ErrorCodes.UnsupportedCommand, "Reverse debugging is not supported by this session");
   }
 
   /** Reverse debugging is not implemented by any supported protocol yet. */
   async stepBack(): Promise<never> {
-    throw new Error("Reverse debugging is not supported by this session");
+    throw commandError(ErrorCodes.UnsupportedCommand, "Reverse debugging is not supported by this session");
   }
 
   /**
@@ -1416,7 +1417,8 @@ export class Debugger {
       await manager.enableBreakpoint(id);
       return;
     }
-    throw new Error(
+    throw commandError(
+      ErrorCodes.UnsupportedCommand,
       `Enable/disable breakpoint is not supported by the '${this._config.protocol}' protocol`,
     );
   }
@@ -1439,7 +1441,8 @@ export class Debugger {
       await manager.disableBreakpoint(id);
       return;
     }
-    throw new Error(
+    throw commandError(
+      ErrorCodes.UnsupportedCommand,
       `Enable/disable breakpoint is not supported by the '${this._config.protocol}' protocol`,
     );
   }
@@ -1473,7 +1476,8 @@ export class Debugger {
     const frameIndex = this.manager.getActiveFrameIndex();
 
     if (typeof client.eval !== "function") {
-      throw new Error(
+      throw commandError(
+        ErrorCodes.UnsupportedCommand,
         `Expression evaluation is not supported by the '${this._config.protocol}' protocol`,
       );
     }
@@ -1514,7 +1518,8 @@ export class Debugger {
   async expand(objectId: string, depth = 1): Promise<ExpandedVariable[]> {
     const client = this.requireExtendedClient();
     if (typeof client.expandVariable !== "function") {
-      throw new Error(
+      throw commandError(
+        ErrorCodes.UnsupportedCommand,
         `Variable expansion is not supported by the '${this._config.protocol}' protocol`,
       );
     }
@@ -1760,7 +1765,7 @@ export class Debugger {
       getClient?: (id: string) => DebugProtocol | undefined;
     };
     if (typeof manager.setCurrentSession !== "function" || !manager.setCurrentSession(sessionId)) {
-      throw new Error(`Session '${sessionId}' not found`);
+      throw commandError(ErrorCodes.ResourceNotFound, `Session '${sessionId}' not found`);
     }
     const client = manager.getClient?.(sessionId);
     if (client !== undefined) {
@@ -1906,7 +1911,8 @@ export class Debugger {
   ): Promise<WatchHandle> {
     const client = this.requireExtendedClient();
     if (typeof client.eval !== "function") {
-      throw new Error(
+      throw commandError(
+        ErrorCodes.UnsupportedCommand,
         `Expression evaluation is not supported by the '${this._config.protocol}' protocol`,
       );
     }

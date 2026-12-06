@@ -1,7 +1,7 @@
 import type { Command } from "commander";
 import { STOP_EVENT_TYPES } from "../../daemon/index.js";
 import { context } from "../context.js";
-import { writeError, writeMessage, writeSuccess } from "../formatter.js";
+import { writeError, writeMessage, writeSuccess, writeCliError } from "../formatter.js";
 
 export function registerExecutionCommands(program: Command): void {
 // ─── step - Step execution ──────────────────────────────────────────────────
@@ -31,7 +31,7 @@ program
 
       await context.emitAutoContext(tid);
     } catch (err) {
-      writeError(`Step failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Step failed");
     }
   });
 
@@ -109,7 +109,7 @@ program
         await context.emitAutoContext(tid);
       }
     } catch (err) {
-      writeError(`Continue failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Continue failed");
     }
   });
 
@@ -127,7 +127,7 @@ program
       writeSuccess("Program paused", context.outputMode);
       await context.emitAutoContext(tid);
     } catch (err) {
-      writeError(`Pause failed: ${err instanceof Error ? err.message : String(err)}`, context.outputMode);
+      writeCliError(err, context.outputMode, "Pause failed");
     }
   });
 }

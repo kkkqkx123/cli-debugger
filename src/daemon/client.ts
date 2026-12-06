@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import { createIpcConnection, resolveSocketPath, resolveTokenPath } from "../ipc/index.js";
 import type { IpcConnection } from "../ipc/index.js";
+import { deserializeAPIError, isSerializedAPIError } from "../protocol/errors.js";
 import { DaemonCommands, PROTOCOL_VERSION, deserializeValue } from "./protocol.js";
 import type { AwaitMode, IpcRequest, IpcResponse } from "./protocol.js";
 
@@ -25,6 +26,11 @@ export class DaemonError extends Error {
   ) {
     super(message);
     this.name = "DaemonError";
+  }
+
+  /** Convert to JSON-serializable object */
+  toJSON(): Record<string, unknown> {
+    return { name: this.name, code: this.code, message: this.message };
   }
 }
 
@@ -391,9 +397,16 @@ export class DaemonClient {
     if (res.ok) {
       entry.resolve(deserializeValue(res.result));
     } else {
-      entry.reject(
-        new DaemonError(res.error?.code ?? "unknown", res.error?.message ?? "Unknown daemon error"),
-      );
+      const payload = res.error;
+      if (payload && isSerializedAPIError(payload)) {
+        // The server forwarded a structured APIError from the protocol
+        // layer — rebuild it so type/code/context survive the IPC trip.
+        entry.reject(deserializeAPIError(payload));
+      } else {
+        entry.reject(
+          new DaemonError(payload?.code ?? "unknown", payload?.message ?? "Unknown daemon error"),
+        );
+      }
     }
   }
 }

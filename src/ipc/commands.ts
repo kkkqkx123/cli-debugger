@@ -13,6 +13,12 @@ export class IpcCommandError extends Error {
     message: string,
   ) {
     super(message);
+    this.name = "IpcCommandError";
+  }
+
+  /** Convert to JSON-serializable object */
+  toJSON(): Record<string, unknown> {
+    return { name: this.name, code: this.code, message: this.message };
   }
 }
 

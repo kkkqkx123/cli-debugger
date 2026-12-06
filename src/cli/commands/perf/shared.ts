@@ -447,7 +447,8 @@ export function confirmDestructive(options: PerfTargetOptions, tool: string, out
 
 export function handleFailure(error: unknown, outputMode: OutputMode): void {
   const message = error instanceof Error ? error.message : String(error);
-  writeError(`perf failed: ${message}`, outputMode);
+  const detail = error instanceof PerfError ? { type: error.type, code: error.code } : undefined;
+  writeError(`perf failed: ${message}`, outputMode, detail);
   if (error instanceof PerfError) {
     for (const suggestion of error.suggestions) {
       writeMessage(`  suggestion: ${suggestion}`, outputMode);
