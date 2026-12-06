@@ -12,7 +12,7 @@
  *     python -m debugpy --listen 5678 --wait-for-client app.py
  */
 
-import { Debugger } from "../src/sdk/index.js";
+import { Debugger } from "cli-debugger";
 
 async function main() {
   // 1. Create a Debugger instance for Python debugging

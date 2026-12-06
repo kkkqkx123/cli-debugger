@@ -1,0 +1,12 @@
+{
+  "entryPoints": ["src/index.ts", "src/perf/index.ts"],
+  "entryPointStrategy": "resolve",
+  "out": "docs/api",
+  "name": "cli-debugger",
+  "readme": "README.md",
+  "excludeInternal": true,
+  "excludePrivate": true,
+  "includeVersion": true,
+  "treatWarningsAsErrors": false,
+  "logLevel": "Warn"
+}

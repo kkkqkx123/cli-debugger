@@ -49,6 +49,7 @@ import { supportsPerf } from "../perf/index.js";
 import { createPerfClient } from "./perf/index.js";
 import type { PerfClient } from "./perf/index.js";
 import { ConfigBuilder } from "./config/builder.js";
+import { resolveDebugConfig } from "./config/index.js";
 import { OutputCollector } from "./output.js";
 import type { OutputLine, OutputQueryOptions } from "./output.js";
 import { normalizeAttachConfig, normalizeLaunchConfig, launchManagedTarget } from "./launch.js";
@@ -227,22 +228,29 @@ export class Debugger {
   /**
    * Create and connect a Debugger instance in one step.
    *
-   * @param config - Debug configuration or protocol name string
+   * @param config - Debug configuration or protocol name string.
+   *   When omitted, the connection is resolved from the standard config chain
+   *   (defaults → global config.toml → project .debugger.toml → DEBUGGER_* env)
+   *   via {@link resolveDebugConfig}. Explicit configs take priority and are
+   *   never partially merged with files or environment.
    * @returns Connected Debugger instance
    *
    * @example
    * ```ts
    * const dbg = await Debugger.connect({ protocol: 'jdwp', port: 5005 });
    * const dbg2 = await Debugger.connect('jdwp'); // uses defaults
+   * const dbg3 = await Debugger.connect(); // resolves from files + DEBUGGER_* env
    * ```
    */
   static async connect(
-    config: DebugConfig | PartialDebugConfig | string,
+    config?: DebugConfig | PartialDebugConfig | string,
   ): Promise<Debugger> {
     const cfg =
-      typeof config === "string"
-        ? DebugConfigSchema.parse({ protocol: config })
-        : DebugConfigSchema.parse(config);
+      config === undefined
+        ? await resolveDebugConfig()
+        : typeof config === "string"
+          ? DebugConfigSchema.parse({ protocol: config })
+          : DebugConfigSchema.parse(config);
     const dbg = new Debugger(cfg);
     await dbg.connect();
     return dbg;
@@ -273,24 +281,31 @@ export class Debugger {
    * Sessions survive across daemon client connections; events and state
    * live in the daemon process.
    *
-   * @param config - Debug configuration or protocol name string
+   * @param config - Debug configuration or protocol name string.
+   *   When omitted, the connection is resolved from the standard config chain
+   *   (defaults → global config.toml → project .debugger.toml → DEBUGGER_* env)
+   *   via {@link resolveDebugConfig}. Explicit configs take priority and are
+   *   never partially merged with files or environment.
    * @param socketPath - Daemon socket path (defaults to CLI_DEBUGGER_SOCK or platform default)
    * @returns Connected Debugger instance
    *
    * @example
    * ```ts
    * const dbg = await Debugger.connectViaDaemon({ protocol: 'jdwp', port: 5005 });
+   * const dbg2 = await Debugger.connectViaDaemon(); // resolves from files + DEBUGGER_* env
    * ```
    */
   static async connectViaDaemon(
-    config: DebugConfig | PartialDebugConfig | string,
+    config?: DebugConfig | PartialDebugConfig | string,
     socketPath?: string,
     options?: DaemonConnectOptions,
   ): Promise<Debugger> {
     const cfg =
-      typeof config === "string"
-        ? DebugConfigSchema.parse({ protocol: config })
-        : DebugConfigSchema.parse(config);
+      config === undefined
+        ? await resolveDebugConfig()
+        : typeof config === "string"
+          ? DebugConfigSchema.parse({ protocol: config })
+          : DebugConfigSchema.parse(config);
     const dbg = new Debugger(cfg);
     await dbg.useDaemon(socketPath, options);
     await dbg.connect();

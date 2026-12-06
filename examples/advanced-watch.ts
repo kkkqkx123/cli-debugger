@@ -11,7 +11,7 @@
  * running debug session, notifying on changes.
  */
 
-import { Debugger } from "../src/sdk/index.js";
+import { Debugger } from "cli-debugger";
 
 async function main() {
   const dbg = new Debugger({

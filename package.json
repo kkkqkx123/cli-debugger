@@ -57,7 +57,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "build:watch": "tsc --watch",
-    "clean": "rimraf dist",
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "test": "vitest run src",
     "test:watch": "vitest src",
     "test:coverage": "vitest run src --coverage",
@@ -68,6 +68,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
+    "docs:api": "typedoc",
     "prepublishOnly": "npm run clean && npm run build"
   },
   "keywords": [
@@ -82,6 +83,11 @@
   ],
   "author": "",
   "license": "MIT",
+  "homepage": "https://atomgit.com/2301_79774860/cli-debugger",
+  "repository": {
+    "type": "git",
+    "url": "git+https://atomgit.com/2301_79774860/cli-debugger.git"
+  },
   "engines": {
     "node": ">=22.0.0"
   },
@@ -100,12 +106,14 @@
     "@vitest/coverage-v8": "^4.0.18",
     "eslint": "^10.2.0",
     "prettier": "^3.8.2",
+    "typedoc": "^0.28.20",
     "typescript": "^6.0.2",
     "typescript-eslint": "^8.58.1",
     "vitest": "^4.1.4"
   },
   "files": [
     "dist",
+    "examples",
     "README.md"
   ]
 }

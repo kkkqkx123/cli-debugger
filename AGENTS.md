@@ -125,6 +125,8 @@ const client = await createClient({
 
 The SDK is the public programmatic surface: `Debugger` (chainable and event-driven), `query`, `assert`, `format`, `config` and the `sdk/perf` facade. The former `DebugDSL` module no longer exists; use `Debugger` instead.
 
+The `dap` CLI does NOT wrap the `Debugger` SDK class: CLI commands operate on `SessionManager` protocol clients directly (or issue `DaemonClient` IPC requests), sharing only `query.readSourceContext` and `config.detectProtocol` with the SDK. Both surfaces inject the same `remoteClientFactory` in daemon mode.
+
 ### 4. Performance Domain (`src/perf/`)
 
 `perf` is a self-contained domain organized by responsibility: language profilers (`profilers/`), generic analyzers (`analysis/`), tool runners (`tools/`, `runners/`), artifact parsers (`parsers/`), composition workflows (`compose/`), diagnostics, reporting and the capability catalog. Protocol clients expose `PerfTargetHint` from `types/`; the perf domain must not be imported by `protocol/`.
@@ -140,6 +142,10 @@ Configuration is loaded from TOML files and environment variables, then validate
 5. Command-line flags
 
 Use `ConfigBuilder`/`Presets` for programmatic configuration and `ConfigLoader` for file/environment loading.
+
+**Scope note**: `Debugger.connect()` and `Debugger.connectViaDaemon()` fall back to `resolveDebugConfig()` (defaults → global config.toml → project .debugger.toml → `DEBUGGER_*` env) when called without arguments. Passing an explicit config keeps the previous behavior — no implicit partial merge with files/env. `Debugger.launch()`/`attach()` require an explicit `program` and never read configs automatically. The automatic consumer of the raw config chain is the `dap perf` CLI command group. Use `resolveDebugConfig(overrides)` for mixed semantics.
+
+**API reference**: JSDoc in `src/` is the single source of truth for API docs; regenerate the typedoc HTML reference with `npm run docs:api` (output `docs/api/` is gitignored, never commit it). User-facing error handling is documented in `docs/errors.md` — keep its tables in sync with `ErrorCodes` / `PerfErrorCode` / daemon error codes when adding new ones.
 
 ### 6. Output and Formatting
 

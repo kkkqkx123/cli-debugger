@@ -4,5 +4,13 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
-  }
+  },
+  "exclude": [
+    "node_modules",
+    "dist",
+    "test",
+    "ref",
+    "docs",
+    "src/**/__tests__"
+  ]
 }

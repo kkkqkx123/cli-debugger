@@ -77,7 +77,7 @@ export type {
 
 // ─── Config ───
 
-export { ConfigBuilder, Presets, detectProtocol } from "./config/index.js";
+export { ConfigBuilder, Presets, detectProtocol, resolveDebugConfig } from "./config/index.js";
 export type { DebugConfig } from "../types/config.js";
 export type { VersionInfo, Capabilities } from "../types/metadata.js";
 

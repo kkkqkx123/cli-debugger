@@ -13,7 +13,7 @@ import {
   Debugger,
   detectProtocol,
   ConfigBuilder,
-} from "../src/sdk/index.js";
+} from "cli-debugger";
 
 async function main() {
   // 1. Auto-detect protocol from program path

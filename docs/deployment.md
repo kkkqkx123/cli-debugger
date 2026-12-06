@@ -1,0 +1,131 @@
+# 部署与运维指南
+
+面向部署环境的安装、配置与 daemon 运维说明。SDK 执行机制（无头进程内 / daemon 两条路径）的原理分析见 `docs/plan/sdk-release-and-docs-remediation-plan.md`。
+
+## 环境要求
+
+- Node.js **22+**（ESM-only 包；npm `engines` 默认仅警告不拦截，部署前请确认运行时版本）
+- 各协议运行时按需安装：JDK（JDWP/JFR/jcmd）、Delve（DLV）、LLDB + Python、debugpy、Node.js inspector
+
+## 安装
+
+```bash
+# 全局安装（获得 dap 命令）
+npm install -g cli-debugger
+
+# 局部安装（SDK 集成）
+npm install cli-debugger
+
+# 免安装执行 CLI
+npx -p cli-debugger dap --help
+```
+
+包内容：`dist/` 编译产物（不含测试代码）、`examples/` 可运行示例（通过包自引用导入）、README。
+
+## CLI 使用
+
+```bash
+# 无状态直连模式：每条命令独立运行，退出时关闭自建会话
+dap --host 192.168.1.100 --port 5005 threads
+
+# daemon 持久会话模式：会话与事件缓冲托管在常驻进程
+dap daemon start                      # 启动 daemon
+dap --daemon debug --program ./app &
+dap --daemon break add main.go:10
+dap --daemon await -t 30000
+dap daemon status
+dap daemon stop
+```
+
+## SDK 集成
+
+```typescript
+import { Debugger, resolveDebugConfig } from "cli-debugger";
+
+// 显式配置（Debugger 入口不自动读取文件/环境变量）
+const dbg = await Debugger.connect({ protocol: "jdwp", port: 5005 });
+
+// 从 TOML 文件 + DEBUGGER_* 环境变量解析连接配置
+const dbg2 = await Debugger.connect(await resolveDebugConfig());
+
+// 无头闭环（CI / AI Agent）
+const d3 = await Debugger.launch({ program: "app.py" });
+const stop = await d3.waitForStop({ timeout: 30_000 });
+await d3.terminate();
+```
+
+注意：本包为 ESM-only，CommonJS 项目需用动态 `import()`。
+
+## Daemon 运维
+
+### 进程与 socket
+
+| 项 | 默认值 | 说明 |
+| --- | --- | --- |
+| socket 路径 | `$XDG_RUNTIME_DIR/cli-debugger-daemon.sock`；无 XDG 时 `$TMPDIR/cli-debugger-<uid>/` | 可用 `dap daemon start --socket` 或 CLI `--socket` 覆盖；`--project <name>` 使用项目级隔离 socket |
+| token | 启动时生成 32 字节随机值，写入 socket 旁 0600 token 文件 | 客户端握手自动校验；`--no-auth` 关闭（仅测试环境） |
+| 日志 | `$XDG_STATE_HOME/cli-debugger/daemon.log`（目录 0700 / 文件 0600） | 无 `$XDG_STATE_HOME` 时回落至 `~/.local/state` |
+| 空闲退出 | `--idle-timeout <ms>`，0 为常驻 | 无请求且无活跃会话时自动退出 |
+| 自动拉起 | `--auto-start`（CLI）或 `CLI_DEBUGGER_AUTO_START=1` | 连接失败时 spawn detached daemon，最多 25×200ms 健康检查；`protocol_mismatch` 不重试 |
+
+### 权限
+
+- socket 文件 0600，所在目录 0700；daemon 启动前校验目标必须是 socket 文件，不会删除普通文件
+- 远程调用采用方法白名单（`daemon/protocol.ts` 的 `INVOKE_METHODS`），未列入白名单的方法被拒绝
+
+### systemd 用户级服务示例
+
+```ini
+# ~/.config/systemd/user/cli-debugger-daemon.service
+[Unit]
+Description=cli-debugger persistent daemon
+
+[Service]
+ExecStart=%h/.npm-global/bin/dap daemon start --idle-timeout 0
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+容器环境注意：单容器单 daemon；若容器内无 `$XDG_RUNTIME_DIR`，socket 落在 `$TMPDIR/cli-debugger-<uid>/`，挂载 volume 时需一并持久化该目录与 token 文件。
+
+## 环境变量清单
+
+### 通用
+
+| 变量 | 说明 |
+| --- | --- |
+| `DEBUGGER_PROTOCOL` / `DEBUGGER_HOST` / `DEBUGGER_PORT` / `DEBUGGER_TIMEOUT` | 连接参数（经 `resolveDebugConfig()` 或 perf CLI 生效） |
+| `DEBUGGER_OUTPUT` / `DEBUGGER_COLOR` / `DEBUGGER_VERBOSE` | 输出行为 |
+| `DEBUGGER_WATCH` / `DEBUGGER_INTERVAL` | watch 行为 |
+| `CLI_DEBUGGER_AUTO_START` | 置 `1` 时 CLI 连接失败自动拉起 daemon |
+
+### 路径类
+
+| 变量 | 说明 |
+| --- | --- |
+| `DEBUGGER_CONFIG_PATH` | 覆盖全局配置目录（默认 `~/.config/debugger`） |
+| `DEBUGGER_CACHE_PATH` | 覆盖缓存目录（默认 `~/.cache/debugger`） |
+| `DEBUGGER_LOG_PATH` | 覆盖日志目录 |
+
+### perf 专用
+
+`DEBUGGER_PERF_JDK_HOME` / `DEBUGGER_PERF_GO_PPROF_ENDPOINT` / `DEBUGGER_PERF_JMX_ENDPOINT` / `DEBUGGER_PERF_DOTNET_MONITOR` / `DEBUGGER_PERF_RUBY_SAMPLER` / `DEBUGGER_PERF_OUTPUT_DIR` / `DEBUGGER_PERF_STORAGE_DIR` / `DEBUGGER_PERF_DEBUGINFOD_URL` / `DEBUGGER_PERF_TIMEOUT` / `DEBUGGER_PERF_SAMPLE_INTERVAL` / `DEBUGGER_PERF_NODE_INSPECTOR_PORT` / `DEBUGGER_PERF_MAX_OUTPUT_BYTES` / `DEBUGGER_PERF_ALLOW_DESTRUCTIVE` / `DEBUGGER_PERF_KEEP_ARTIFACTS` / `DEBUGGER_PERF_REDACT` / `DEBUGGER_PERF_USE_DAEMON` / `DEBUGGER_PERF_JMX_USER` / `DEBUGGER_PERF_JMX_PASSWORD`（JMX 口令仅接受环境变量与命令行，永不写入配置文件/日志/报告）
+
+## 退出码
+
+| 码 | 含义 |
+| --- | --- |
+| 0 | 成功 |
+| 1 | 常规错误 |
+| 2 | 目标不可达 / daemon 连接失败 |
+| 3 | 工具不可用 |
+| 4 | 权限不足 |
+
+## 常见问题
+
+- **`protocol_mismatch`**：daemon 由旧版本启动，先 `dap daemon stop` 后重启。
+- **`Cannot connect to debug daemon`**：daemon 未启动或 socket 路径不符；用 `dap daemon start` 或加 `--auto-start`。
+- **SDK 设置 `DEBUGGER_HOST` 无效**：设计如此——`Debugger` 入口只吃显式配置，需经 `resolveDebugConfig()` 桥接（见上文）。
+- **高风险 perf 命令被拒**：`dump`、`histo --live` 需同时满足 `allowDestructive`（配置）与 `--yes`（命令行）。

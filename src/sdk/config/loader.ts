@@ -7,8 +7,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import TOML from "@iarna/toml";
-import type { AppConfig } from "../../types/config.js";
-import { createDefaultConfig, PerfConfigSchema } from "../../types/config.js";
+import type { AppConfig, DebugConfig, PartialDebugConfig } from "../../types/config.js";
+import { createDefaultConfig, DebugConfigSchema, PerfConfigSchema } from "../../types/config.js";
 import { validateAppConfig } from "./validator.js";
 import { getConfigPath } from "./paths.js";
 
@@ -280,4 +280,31 @@ export class ConfigLoader {
       current[lastKey] = value;
     }
   }
+}
+
+/**
+ * Resolve a DebugConfig for the SDK Debugger from the standard config chain
+ * (defaults → global config.toml → project .debugger.toml → DEBUGGER_* env),
+ * with explicit overrides taking the highest priority.
+ *
+ * Note: Debugger entry points do NOT read files or environment variables
+ * automatically. Use this helper to bridge the config system into
+ * programmatic API calls.
+ *
+ * @param overrides - Explicit connection overrides (highest priority)
+ * @param options - Loader options (e.g. cliOptions for programmatic merges)
+ * @returns A validated DebugConfig ready for `Debugger.connect()`
+ *
+ * @example
+ * ```ts
+ * import { Debugger, resolveDebugConfig } from 'cli-debugger';
+ * const dbg = await Debugger.connect(await resolveDebugConfig({ port: 5006 }));
+ * ```
+ */
+export async function resolveDebugConfig(
+  overrides?: PartialDebugConfig,
+  options?: LoadOptions,
+): Promise<DebugConfig> {
+  const app = await new ConfigLoader().load(options);
+  return DebugConfigSchema.parse({ ...app.connection, ...overrides });
 }

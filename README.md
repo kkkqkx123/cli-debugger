@@ -2,6 +2,8 @@
 
 多语言调试 CLI 客户端,采用插件化架构,使用 TypeScript 实现。
 
+> 环境要求：Node.js 22+（npm `engines` 默认仅警告不拦截，部署前请确认运行时版本）。
+
 ## 项目状态
 
 ✅ 核心协议层（JDWP/DLV/LLDB/py-debug/js-debug）与会话管理
@@ -88,6 +90,38 @@ interface DebugProtocol {
   waitForEvent(timeout?: number): Promise<DebugEvent | null>;
 }
 ```
+
+## 配置系统
+
+配置来自 TOML 文件与环境变量，经 Zod 校验后合并，优先级从低到高：
+
+1. 默认值（Zod schema）
+2. 全局配置（`~/.config/debugger/config.toml`，`[defaults]` 表）
+3. 项目配置（`.debugger.toml`）
+4. 环境变量（`DEBUGGER_*`，完整清单见 [docs/deployment.md](docs/deployment.md)）
+5. 命令行选项 / 显式参数
+
+**范围说明**：`Debugger.connect()` / `Debugger.connectViaDaemon()` **无参调用时会自动**走上述合并链（defaults → config.toml → .debugger.toml → `DEBUGGER_*`）；**显式传入 config 时行为完全不变**——不做显式参数与文件/环境的隐式部分合并，需要混合语义时用 `resolveDebugConfig(overrides)` 显式表达：
+
+```typescript
+import { Debugger, resolveDebugConfig } from "cli-debugger";
+
+// 无参：从文件 + DEBUGGER_* 环境变量解析连接配置
+const dbg = await Debugger.connect();
+
+// 混合语义：文件/环境打底，显式覆盖优先
+const dbg2 = await Debugger.connect(await resolveDebugConfig({ port: 5006 }));
+```
+
+`Debugger.launch()` / `Debugger.attach()` 不支持无参（`program` 为必需字段）。
+
+## CLI 与 SDK 的关系
+
+`dap` CLI 与 `Debugger` SDK 是两条并列的公共消费面，共享底层 `SessionManager` 与 daemon 通道，但互不依赖对方的上层封装：
+
+- CLI 命令直接操作 `SessionManager` 中的协议客户端（daemon 模式下为 `DaemonProtocolClient`），或直接发送 `DaemonClient` IPC 请求（如 `continue --to` 的 await 语义）；
+- SDK 面向编程用户，提供链式、事件驱动的 `Debugger` 门面（无头调试闭环、多目标编排）；
+- 两者在 daemon 模式下使用相同的 clientFactory 注入手法（`remoteClientFactory`）；CLI 仅复用 SDK 的 `query.readSourceContext` 与 `config.detectProtocol` 两个工具。
 
 ## 使用示例
 

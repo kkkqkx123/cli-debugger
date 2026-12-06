@@ -12,7 +12,7 @@
  *     java -agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=*:5005 App
  */
 
-import { Debugger, Presets } from "../src/sdk/index.js";
+import { Debugger, Presets } from "cli-debugger";
 
 async function main() {
   // 1. Create a Debugger instance with JDWP preset

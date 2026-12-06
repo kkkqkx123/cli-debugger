@@ -12,6 +12,9 @@ pnpm-lock.yaml
 dist/
 *.tsbuildinfo
 
+# Generated API docs (npm run docs:api)
+docs/api/
+
 # Test coverage
 coverage/
 
