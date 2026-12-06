@@ -12,7 +12,7 @@ from __future__ import annotations
 import itertools
 import socket
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from .errors import DaemonError, error_from_response
 from .protocol import (
@@ -80,6 +80,9 @@ class DaemonClient:
         self._request_timeout_ms = request_timeout_ms
         self._last_seq: Dict[str, int] = {}
         self._closed = False
+        self._close_lock = threading.Lock()
+        self._close_notified = False
+        self._close_handlers: List[Callable[[], None]] = []
         self._decoder = FrameDecoder()
         self._reader = threading.Thread(
             target=self._reader_loop, name="cli-debugger-daemon-reader", daemon=True
@@ -206,7 +209,12 @@ class DaemonClient:
                 for message in messages:
                     self._dispatch(message)
         finally:
+            # The peer closed or the stream desynchronized: mark the client
+            # closed so later requests fail immediately instead of waiting for
+            # the request timeout (matches TS onClose behavior).
+            self._closed = True
             self._fail_pending()
+            self._notify_closed()
 
     def _dispatch(self, message: Dict[str, Any]) -> None:
         request_id = message.get("id")
@@ -217,7 +225,7 @@ class DaemonClient:
         if pending is None:
             return
         seq = message.get("seq")
-        if isinstance(seq, int) and pending.session_id:
+        if isinstance(seq, int) and pending.session_id and pending.is_await:
             self._last_seq[pending.session_id] = max(
                 self._last_seq.get(pending.session_id, 0), seq
             )
@@ -249,10 +257,42 @@ class DaemonClient:
             return self._last_seq.get(session_id, 0)
         return max(self._last_seq.values()) if self._last_seq else 0
 
+    def on_close(self, handler: Callable[[], None]) -> None:
+        """Register a callback invoked once when the connection closes.
+
+        Mirrors the TypeScript ``onClose`` hook. When the client is already
+        closed the handler runs immediately so callers never miss the event;
+        handler exceptions are swallowed to keep the close path clean.
+        """
+        with self._close_lock:
+            if not self._close_notified:
+                self._close_handlers.append(handler)
+                return
+        try:
+            handler()
+        except Exception:
+            pass
+
+    def _notify_closed(self) -> None:
+        with self._close_lock:
+            if self._close_notified:
+                return
+            self._close_notified = True
+            handlers = list(self._close_handlers)
+            self._close_handlers.clear()
+        for handler in handlers:
+            try:
+                handler()
+            except Exception:
+                pass
+
     def close(self) -> None:
-        """Close the connection; in-flight requests fail immediately."""
-        if self._closed:
-            return
+        """Close the connection; in-flight requests fail immediately.
+
+        Idempotent. Even when the reader already detected EOF and flipped
+        ``_closed``, the socket is still released here so the descriptor is
+        not leaked; the current thread is never joined.
+        """
         self._closed = True
         try:
             self._sock.shutdown(socket.SHUT_RDWR)
@@ -263,8 +303,10 @@ class DaemonClient:
         except OSError:
             pass
         self._fail_pending()
-        if self._reader.is_alive():
-            self._reader.join(timeout=1.0)
+        reader = self._reader
+        if reader.is_alive() and reader is not threading.current_thread():
+            reader.join(timeout=1.0)
+        self._notify_closed()
 
     def __enter__(self) -> "DaemonClient":
         return self
@@ -281,7 +323,11 @@ class DaemonClient:
         return self.request(COMMAND_STATUS, timeout_ms=timeout_ms)
 
     def shutdown(self) -> Dict[str, Any]:
-        return self.request(COMMAND_SHUTDOWN)
+        """Stop the daemon and close this connection (mirrors TS shutdown)."""
+        try:
+            return self.request(COMMAND_SHUTDOWN)
+        finally:
+            self.close()
 
     def sessions(self) -> Any:
         return self.request(COMMAND_SESSIONS)

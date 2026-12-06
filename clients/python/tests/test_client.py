@@ -4,6 +4,7 @@ import datetime as dt
 import socket
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -12,7 +13,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from cli_debugger_daemon.client import DaemonClient, client_deadline_ms
 from cli_debugger_daemon.errors import DaemonAPIError, DaemonError
-from cli_debugger_daemon.protocol import INVOKE_METHODS, PROTOCOL_VERSION
+from cli_debugger_daemon.protocol import (
+    INVOKE_FEATURE_REQUIREMENTS,
+    INVOKE_METHOD_SPECS,
+    INVOKE_METHODS,
+    PROTOCOL_VERSION,
+    _parse_iso_datetime,
+)
 from cli_debugger_daemon.transport import FrameDecoder, frame_encode
 
 
@@ -117,6 +124,18 @@ class InvokeWhitelistTests(unittest.TestCase):
         for name in ("threads", "stack", "suspend", "resume", "eval", "supportsPerf"):
             self.assertIn(name, INVOKE_METHODS)
 
+    def test_feature_requirements_cover_gated_methods(self):
+        self.assertEqual(len(INVOKE_METHODS), len(INVOKE_METHOD_SPECS))
+        self.assertEqual(INVOKE_FEATURE_REQUIREMENTS["eval"], "eval")
+        self.assertEqual(
+            INVOKE_FEATURE_REQUIREMENTS["expandVariable"], "expandVariable"
+        )
+        self.assertEqual(
+            INVOKE_FEATURE_REQUIREMENTS["getBreakpointInfo"],
+            "extendedBreakpointInfo",
+        )
+        self.assertNotIn("threads", INVOKE_FEATURE_REQUIREMENTS)
+
 
 class RequestRoundtripTests(unittest.TestCase):
     def test_result_decoding(self):
@@ -204,6 +223,33 @@ class RequestRoundtripTests(unittest.TestCase):
         finally:
             client.close()
             fake.close()
+
+    def test_incomplete_api_error_payload_is_plain_daemon_error(self):
+        fake, client = make_client(
+            lambda req: fake.respond(
+                req["id"],
+                ok=False,
+                error={
+                    "code": "internal_error",
+                    "message": "boom",
+                    "errorType": "Bogus",
+                    "errorCode": 1,
+                },
+            )
+        )
+        try:
+            with self.assertRaises(DaemonError) as ctx:
+                client.request("ping")
+            self.assertNotIsInstance(ctx.exception, DaemonAPIError)
+            self.assertEqual(ctx.exception.code, "internal_error")
+        finally:
+            client.close()
+            fake.close()
+
+    def test_iso_date_with_z_is_utc(self):
+        parsed = _parse_iso_datetime("2026-12-06T10:00:00.000Z")
+        self.assertEqual(parsed.tzinfo, dt.timezone.utc)
+        self.assertEqual(parsed.hour, 10)
 
 
 class HandshakeTests(unittest.TestCase):
@@ -309,6 +355,27 @@ class WatermarkAndAwaitTests(unittest.TestCase):
             client.close()
             fake.close()
 
+    def test_non_await_response_does_not_advance_watermark(self):
+        seen: List[Dict[str, Any]] = []
+
+        def handler(req):
+            seen.append(req)
+            if req["command"] == "invoke":
+                fake.respond(req["id"], result=[], seq=50)
+            else:
+                fake.respond(req["id"], result=None, seq=0)
+
+        fake, client = make_client(handler)
+        try:
+            client.invoke("threads", session_id="s1")
+            self.assertEqual(client.last_seq("s1"), 0)
+            client.await_stop(timeout_ms=50, session_id="s1")
+            await_request = [r for r in seen if r["command"] == "await"][-1]
+            self.assertNotIn("afterSeq", await_request["params"])
+        finally:
+            client.close()
+            fake.close()
+
 
 class InvokeAndSugarTests(unittest.TestCase):
     def test_invoke_params_shape(self):
@@ -380,6 +447,29 @@ class InvokeAndSugarTests(unittest.TestCase):
             client.close()
             fake.close()
 
+    def test_cyclic_params_encoded_as_cycle(self):
+        fake, client = make_client(lambda req: fake.respond(req["id"], result=None))
+        loop: Dict[str, Any] = {}
+        loop["self"] = loop
+        try:
+            client.request("x", params={"loop": loop})
+            params = fake.last_request()["params"]
+            self.assertEqual(params["loop"], {"self": {"__cycle": True}})
+        finally:
+            client.close()
+            fake.close()
+
+    def test_non_finite_params_encoded_as_null(self):
+        fake, client = make_client(lambda req: fake.respond(req["id"], result=None))
+        try:
+            client.request("x", params={"nan": float("nan"), "inf": float("inf")})
+            params = fake.last_request()["params"]
+            self.assertIsNone(params["nan"])
+            self.assertIsNone(params["inf"])
+        finally:
+            client.close()
+            fake.close()
+
 
 class ConnectionLifecycleTests(unittest.TestCase):
     def test_closed_client_rejects_requests(self):
@@ -417,6 +507,51 @@ class ConnectionLifecycleTests(unittest.TestCase):
         self.assertIsInstance(errors[0], DaemonError)
         assert errors[0] is not None
         self.assertEqual(errors[0].code, "connection_closed")
+
+    def test_reader_eof_marks_client_closed(self):
+        fake, client = make_client()
+        closed: List[int] = []
+        client.on_close(lambda: closed.append(1))
+        try:
+            # Close only the daemon side; the client reader observes EOF.
+            fake.sock.close()
+            deadline = time.time() + 2.0
+            while time.time() < deadline and not client.is_closed:
+                time.sleep(0.01)
+            self.assertTrue(client.is_closed)
+            with self.assertRaises(DaemonError) as ctx:
+                client.request("ping", timeout_ms=1000)
+            self.assertEqual(ctx.exception.code, "connection_closed")
+            self.assertEqual(closed, [1])
+        finally:
+            client.close()
+            fake.close()
+
+    def test_close_is_idempotent(self):
+        fake, client = make_client()
+        client.close()
+        client.close()
+        self.assertTrue(client.is_closed)
+        fake.close()
+
+    def test_on_close_after_close_runs_immediately(self):
+        fake, client = make_client()
+        client.close()
+        called: List[int] = []
+        client.on_close(lambda: called.append(1))
+        self.assertEqual(called, [1])
+        fake.close()
+
+    def test_shutdown_closes_connection(self):
+        fake, client = make_client(
+            lambda req: fake.respond(req["id"], result={"shuttingDown": True})
+        )
+        try:
+            result = client.shutdown()
+            self.assertTrue(result["shuttingDown"])
+            self.assertTrue(client.is_closed)
+        finally:
+            fake.close()
 
 
 if __name__ == "__main__":

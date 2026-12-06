@@ -72,7 +72,7 @@ client.request("perfRun", params={"capability": "cpu.profile", "pid": 3421})
 | --- | --- |
 | `DaemonError` | daemon 返回 `ok:false`（`code` + `message`），或本地超时/连接关闭 |
 | `DaemonAPIError(DaemonError)` | 错误源自协议层 `APIError`（附加 `error_type`/`error_code`/`context`） |
-| `FrameError` | 帧超限（32 MB）或载荷非法 |
+| `FrameError` | 帧超限（32 MB）、载荷非法或不可序列化为 JSON |
 | `FileNotFoundError` | 端点不存在（daemon 未启动） |
 
 本地产生的错误码：`timeout`（请求超时）、`connection_closed`、`protocol_mismatch`（握手阶段）。
@@ -81,13 +81,15 @@ client.request("perfRun", params={"capability": "cpu.profile", "pid": 3421})
 
 - daemon 返回的 `__date` 标签还原为 `datetime`；`__bigint` 还原为 `int`；
 - `__undefined` / `__cycle` 还原为 `None`（Python 无对应语义，见协议规范 §5）；
-- 请求侧 `datetime` 自动编码为 `__date` 标签。
+- 请求侧 `datetime` 自动编码为 `__date` 标签；循环引用编码为 `__cycle` 标签，`NaN`/`Infinity` 编码为 `null`（与 TS `JSON.stringify` 一致，避免 daemon 端 `JSON.parse` 失败）。
 
 ## 客户端行为约定
 
 - 单连接内请求按 id 匹配、线程安全；reader 线程在后台分发响应；
-- 所有成功响应都会推进每会话水位（`seq`），`await_stop(mode="since")` 复用该水位，与 TS 客户端语义一致；
-- `close()` 立即以 `connection_closed` 失败所有在途请求；
+- **仅 `await` 响应推进每会话水位**（`seq`），`await_stop(mode="since")` 复用该水位，与 TS 客户端语义一致；`invoke`/`events` 等普通响应即使携带 `seq` 也不推进，避免跳过未消费的 stop 事件；
+- 连接关闭（主动 `close()` 或 reader 检测到对端断开）都会立即以 `connection_closed` 失败所有在途请求，并将 `is_closed` 置为 `True`；
+- 可用 `on_close(handler)` 注册一次性关闭回调（已关闭时注册会立即触发）；
+- `shutdown()` 在停止 daemon 后自动关闭连接；
 - 握手超时 5s、默认请求超时 30s、`await_stop` 客户端超时取 `max(timeout_ms + 5000, 10000)`。
 
 ## 运行测试

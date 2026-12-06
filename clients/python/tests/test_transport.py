@@ -62,6 +62,14 @@ class FrameCodecTests(unittest.TestCase):
         with self.assertRaises(FrameError):
             decoder.feed((3).to_bytes(4, "big") + b"{!!")
 
+    def test_frame_encode_rejects_non_finite_numbers(self):
+        with self.assertRaises(FrameError):
+            frame_encode({"value": float("nan")})
+
+    def test_frame_encode_rejects_non_serializable_values(self):
+        with self.assertRaises(FrameError):
+            frame_encode({"value": object()})
+
 
 class SocketPathTests(unittest.TestCase):
     def test_explicit_path_passthrough(self):
@@ -112,6 +120,12 @@ class SocketPathTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             resolve_project_socket_path("---")
+
+    def test_project_slug_is_ascii_only(self):
+        # Non-ASCII names slugify to an empty string and fall back, matching
+        # resolveProjectSocketPath in src/ipc/transport.ts.
+        with self.assertRaises(ValueError):
+            resolve_project_socket_path("我的项目")
 
 
 class TokenTests(unittest.TestCase):

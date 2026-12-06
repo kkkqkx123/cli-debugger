@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import stat
 import tempfile
@@ -56,8 +57,19 @@ class FrameDecoder:
 
 
 def frame_encode(payload: Any) -> bytes:
-    """Encode a JSON-serializable payload into a complete frame."""
-    body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    """Encode a JSON-serializable payload into a complete frame.
+
+    ``allow_nan=False`` keeps the payload valid JSON: the daemon parses frames
+    with ``JSON.parse``, which rejects ``NaN``/``Infinity`` and would drop the
+    connection. Non-serializable values surface as ``FrameError`` instead of a
+    bare ``TypeError``.
+    """
+    try:
+        body = json.dumps(
+            payload, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        ).encode("utf-8")
+    except (TypeError, ValueError) as err:
+        raise FrameError(f"IPC frame payload is not JSON-serializable: {err}") from err
     if len(body) > MAX_FRAME_SIZE:
         raise FrameError(f"IPC frame exceeds maximum size: {len(body)} bytes")
     return len(body).to_bytes(HEADER_SIZE, "big") + body
@@ -83,8 +95,10 @@ def default_socket_dir() -> str:
 
 
 def _project_slug(project: str) -> str:
-    slug = project.strip().lower()
-    slug = "".join(char if char.isalnum() or char in "._-" else "-" for char in slug)
+    # Must stay byte-for-byte compatible with ``resolveProjectSocketPath`` in
+    # ``src/ipc/transport.ts``: only ASCII letters/digits/._- survive, so both
+    # clients resolve the same endpoint for the same project name.
+    slug = re.sub(r"[^a-z0-9._-]+", "-", project.strip().lower())
     return slug.strip("-")
 
 

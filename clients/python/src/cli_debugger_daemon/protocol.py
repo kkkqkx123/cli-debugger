@@ -8,7 +8,8 @@ Date-like and oversized integer values across the JSON transport.
 from __future__ import annotations
 
 import datetime as _dt
-from typing import Any
+import math
+from typing import Any, Optional
 
 # Fixed at 1 for the open beta; mismatches are rejected, never migrated.
 PROTOCOL_VERSION = 1
@@ -49,41 +50,53 @@ AWAIT_MODE_SINCE = "since"
 AWAIT_MODE_NEW = "new"
 AWAIT_MODE_ALL = "all"
 
-# Methods allowed by the daemon's invoke command. Methods marked with a
-# feature requirement are enforced server-side; listed here for reference.
-INVOKE_METHODS: tuple[str, ...] = (
-    "threads",
-    "stack",
-    "threadState",
-    "suspend",
-    "resume",
-    "stepInto",
-    "stepOver",
-    "stepOut",
-    "setBreakpoint",
-    "removeBreakpoint",
-    "clearBreakpoints",
-    "breakpoints",
-    "locals",
-    "fields",
-    "setField",
-    "version",
-    "capabilities",
-    "protocolName",
-    "supportedLanguages",
-    "isConnected",
-    "eval",
-    "enableBreakpoint",
-    "disableBreakpoint",
-    "getBreakpointInfo",
-    "expandVariable",
-    "getTargetMetadata",
-    "getTypeInfo",
-    "getSymbol",
-    "getThreadBatchInfo",
-    "resolvePerfTargetHint",
-    "supportsPerf",
+# Declarative invoke surface, mirrored from ``INVOKE_METHODS`` in
+# ``src/daemon/protocol.ts``. The second element is the extended feature the
+# session must support (see FeatureNames); enforcement stays server-side, the
+# metadata is exposed so callers can anticipate ``unsupported_operation``.
+INVOKE_METHOD_SPECS: tuple[tuple[str, Optional[str]], ...] = (
+    ("threads", None),
+    ("stack", None),
+    ("threadState", None),
+    ("suspend", None),
+    ("resume", None),
+    ("stepInto", None),
+    ("stepOver", None),
+    ("stepOut", None),
+    ("setBreakpoint", None),
+    ("removeBreakpoint", None),
+    ("clearBreakpoints", None),
+    ("breakpoints", None),
+    ("locals", None),
+    ("fields", None),
+    ("setField", None),
+    ("version", None),
+    ("capabilities", None),
+    ("protocolName", None),
+    ("supportedLanguages", None),
+    ("isConnected", None),
+    ("eval", "eval"),
+    ("enableBreakpoint", None),
+    ("disableBreakpoint", None),
+    ("getBreakpointInfo", "extendedBreakpointInfo"),
+    ("expandVariable", "expandVariable"),
+    ("getTargetMetadata", "targetMetadata"),
+    ("getTypeInfo", "typeInfo"),
+    ("getSymbol", "symbolInfo"),
+    ("getThreadBatchInfo", "threadBatchInfo"),
+    ("resolvePerfTargetHint", None),
+    ("supportsPerf", None),
 )
+
+# Methods allowed by the daemon's invoke command.
+INVOKE_METHODS: tuple[str, ...] = tuple(method for method, _ in INVOKE_METHOD_SPECS)
+
+# Method name -> required extended feature, for methods that are capability-gated.
+INVOKE_FEATURE_REQUIREMENTS: dict[str, str] = {
+    method: feature
+    for method, feature in INVOKE_METHOD_SPECS
+    if feature is not None
+}
 
 _DATE_TAG = "__date"
 _BIGINT_TAG = "__bigint"
@@ -91,20 +104,53 @@ _UNDEFINED_TAG = "__undefined"
 _CYCLE_TAG = "__cycle"
 
 
-def encode_value(value: Any) -> Any:
+def _parse_iso_datetime(text: str) -> _dt.datetime:
+    """Parse an ISO 8601 timestamp emitted by the daemon.
+
+    ``Date.toISOString()`` always ends with ``Z``. Python's
+    ``datetime.fromisoformat`` only accepts ``Z`` from 3.11 onwards, so the
+    suffix is normalized to an explicit UTC offset to honour the declared
+    ``requires-python >= 3.10`` floor.
+    """
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    return _dt.datetime.fromisoformat(text)
+
+
+def encode_value(value: Any, _seen: Optional[set] = None) -> Any:
     """Encode Python values into tagged transport form.
 
     ``datetime``/``date`` objects become ``{"__date": "<ISO 8601>"}``.
     Python ints are emitted as plain JSON numbers (arbitrary precision is a
     property of the receiver's JSON parser); ``None`` stays ``null`` because
-    the protocol has no outbound undefined representation.
+    the protocol has no outbound undefined representation. Cyclic containers
+    become ``{"__cycle": true}`` and non-finite floats become ``null``,
+    matching ``JSON.stringify`` semantics on the TypeScript side.
     """
+    if _seen is None:
+        _seen = set()
     if isinstance(value, (_dt.datetime, _dt.date)):
         return {_DATE_TAG: value.isoformat()}
+    if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
+        return None
     if isinstance(value, dict):
-        return {key: encode_value(item) for key, item in value.items()}
+        marker = id(value)
+        if marker in _seen:
+            return {_CYCLE_TAG: True}
+        _seen.add(marker)
+        try:
+            return {key: encode_value(item, _seen) for key, item in value.items()}
+        finally:
+            _seen.discard(marker)
     if isinstance(value, (list, tuple)):
-        return [encode_value(item) for item in value]
+        marker = id(value)
+        if marker in _seen:
+            return {_CYCLE_TAG: True}
+        _seen.add(marker)
+        try:
+            return [encode_value(item, _seen) for item in value]
+        finally:
+            _seen.discard(marker)
     return value
 
 
@@ -117,7 +163,7 @@ def decode_value(value: Any) -> Any:
     """
     if isinstance(value, dict):
         if len(value) == 1 and isinstance(value.get(_DATE_TAG), str):
-            return _dt.datetime.fromisoformat(value[_DATE_TAG])
+            return _parse_iso_datetime(value[_DATE_TAG])
         if len(value) == 1 and isinstance(value.get(_BIGINT_TAG), str):
             text = value[_BIGINT_TAG]
             try:

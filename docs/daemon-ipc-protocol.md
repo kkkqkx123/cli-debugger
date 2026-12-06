@@ -127,7 +127,7 @@ POSIX 下显式路径若不含分隔符，同样展开到默认目录。
 | `output` | - | `{ lines, supported, protocol, dropped }` | 增量拉取目标进程输出；不支持时 `supported:false`（不静默） |
 | `invoke` | `{ method, args? }` | 方法返回值 | 调用会话客户端白名单方法，见下 |
 
-`await.mode` 语义：`since`（默认，从服务端/显式 afterSeq 水位起）、`new`（只等本次请求之后的新事件）、`all`（按序消费所有未消费 stop）。`afterSeq` 显式给定时优先于水位推进。**客户端实现注意**：await 请求超时必须大于服务端等待时长，参考实现取 `max(timeoutMs + 5000, 10000)`，否则会以客户端超时误报。
+`await.mode` 语义：`since`（默认，从服务端/显式 afterSeq 水位起）、`new`（只等本次请求之后的新事件）、`all`（按序消费所有未消费 stop）。`afterSeq` 显式给定时优先于水位推进。**客户端实现注意**：await 请求超时必须大于服务端等待时长，参考实现取 `max(timeoutMs + 5000, 10000)`，否则会以客户端超时误报。**客户端水位规则**：客户端只在 `await` 响应上按其 `seq` 推进每会话水位；`invoke`/`events`/`state` 等普通响应即使携带 `seq` 也不得推进，否则会把水位推到当前最新并跳过未消费的 stop 事件。
 
 ### invoke 白名单
 

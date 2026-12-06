@@ -4,6 +4,16 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+# Error types produced by the protocol layer's APIError. Keep in sync with
+# ``ErrorType`` in ``src/protocol/errors.ts``.
+ERROR_TYPES: tuple[str, ...] = (
+    "InputError",
+    "ConnectionError",
+    "ProtocolError",
+    "CommandError",
+    "InternalError",
+)
+
 
 class FrameError(ValueError):
     """Raised when a frame violates the size or encoding constraints."""
@@ -44,15 +54,29 @@ class DaemonAPIError(DaemonError):
 
 
 def error_from_response(error: dict) -> DaemonError:
-    """Build the appropriate DaemonError from an IPC ``error`` object."""
+    """Build the appropriate DaemonError from an IPC ``error`` object.
+
+    A structured APIError is recognized only when the payload has every field
+    required by the TypeScript reference (``isSerializedAPIError``): a valid
+    ``errorType`` enum value, a numeric ``errorCode`` and a string ``message``.
+    Partial payloads stay a plain ``DaemonError``.
+    """
     code = str(error.get("code", "internal_error"))
     message = str(error.get("message", ""))
-    if "errorType" in error or "errorCode" in error or "context" in error:
+    error_type = error.get("errorType")
+    error_code = error.get("errorCode")
+    if (
+        isinstance(error_type, str)
+        and error_type in ERROR_TYPES
+        and type(error_code) is int
+        and isinstance(error.get("message"), str)
+    ):
+        context = error.get("context")
         return DaemonAPIError(
             code,
             message,
-            error_type=error.get("errorType"),
-            error_code=error.get("errorCode"),
-            context=error.get("context"),
+            error_type=error_type,
+            error_code=error_code,
+            context=context if isinstance(context, dict) else None,
         )
     return DaemonError(code, message)
