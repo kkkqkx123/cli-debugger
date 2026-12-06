@@ -431,12 +431,36 @@ describe("CdpDebugClient breakpoints", () => {
     expect(pauseStates()[2]).toBe("all");
 
     await client.removeBreakpoint(id);
-    // connect() applies "none" first; removing an exception breakpoint
-    // clears all filters and re-applies "none"
+    // connect() applies "none" first; removing the "uncaught" breakpoint
+    // keeps the remaining "all" filter (per-breakpoint filter tracking)
     const states = received
       .filter((c) => c.method === "Debugger.setPauseOnExceptions")
       .map((c) => c.params["state"]);
-    expect(states).toEqual(["none", "uncaught", "all", "none"]);
+    expect(states).toEqual(["none", "uncaught", "all", "all"]);
+    await client.close();
+  });
+
+  it("disable/enable of exception breakpoints re-syncs remaining filters", async () => {
+    const client = await makeConnectedClient();
+    const allId = await client.setBreakpoint("all", undefined, "exception");
+    const uncaughtId = await client.setBreakpoint("uncaught", undefined, "exception");
+    const states = () =>
+      received
+        .filter((c) => c.method === "Debugger.setPauseOnExceptions")
+        .map((c) => c.params["state"]);
+
+    // Disabling the "all" breakpoint leaves the "uncaught" filter active
+    await client.disableBreakpoint(allId);
+    expect(states().at(-1)).toBe("uncaught");
+    // Re-enabling restores "all"
+    await client.enableBreakpoint(allId);
+    expect(states().at(-1)).toBe("all");
+    // Removing both drops back to "none"
+    await client.removeBreakpoint(allId);
+    expect(states().at(-1)).toBe("uncaught");
+    await client.removeBreakpoint(uncaughtId);
+    expect(states().at(-1)).toBe("none");
+    expect(uncaughtId).not.toBe(allId);
     await client.close();
   });
 
@@ -456,12 +480,12 @@ describe("CdpDebugClient breakpoints", () => {
     expect((await client.breakpoints())[0]?.enabled).toBe(false);
     expect(received.filter((c) => c.method === "Debugger.removeBreakpoint")).toHaveLength(1);
 
-    // Known quirk: disable() clears the recorded cdpId, so enable() cannot
-    // re-create the CDP breakpoint and falls back to the exception-filter
-    // path while still flipping the enabled flag.
+    // Fixed quirk: enable() re-creates the CDP breakpoint from the recorded
+    // location and no longer pollutes the exception-filter state.
     await client.enableBreakpoint(id);
     expect((await client.breakpoints())[0]?.enabled).toBe(true);
-    expect(received.filter((c) => c.method === "Debugger.setPauseOnExceptions").at(-1)?.params["state"]).toBe("uncaught");
+    expect(received.filter((c) => c.method === "Debugger.setBreakpointByUrl")).toHaveLength(2);
+    expect(received.filter((c) => c.method === "Debugger.setPauseOnExceptions")).toHaveLength(1);
     await client.close();
   });
 

@@ -52,6 +52,9 @@ const {
   runXhprof,
 } = await import("../php.js");
 
+// procfs children parsing and /tmp output paths are unix-only behavior.
+const IS_UNIX = process.platform !== "win32";
+
 
 function result(overrides: Partial<{ exitCode: number; stdout: string; stderr: string }> = {}) {
   return { exitCode: 0, stdout: "", stderr: "", durationMs: 5, ...overrides };
@@ -122,7 +125,7 @@ describe("checkPhpSpyAttach", () => {
 });
 
 describe("expandFpmWorkers", () => {
-  it("collects worker pids from procfs children files", async () => {
+  it.skipIf(!IS_UNIX)("collects worker pids from procfs children files", async () => {
     fsReaddirMock.mockResolvedValue(["100", "101"]);
     fsReadFileMock.mockImplementation(async (file: unknown) => {
       const p = String(file);
@@ -228,7 +231,7 @@ describe("runXdebug", () => {
     });
   });
 
-  it("creates the output dir locally and injects php flags for php binaries", async () => {
+  it.skipIf(!IS_UNIX)("creates the output dir locally and injects php flags for php binaries", async () => {
     fsMkdirMock.mockResolvedValue(undefined);
     fsReaddirMock.mockResolvedValue(["cachegrind.out.123"]);
     fsStatMock.mockResolvedValue({ mtimeMs: 10 });
@@ -246,7 +249,7 @@ describe("runXdebug", () => {
     expect(outcome.file).toBe("/tmp/xd/cachegrind.out.123");
   });
 
-  it("skips php flags for non-php executables", async () => {
+  it.skipIf(!IS_UNIX)("skips php flags for non-php executables", async () => {
     fsMkdirMock.mockResolvedValue(undefined);
     fsReaddirMock.mockResolvedValue(["cachegrind.out.5"]);
     fsStatMock.mockResolvedValue({ mtimeMs: 5 });
@@ -297,7 +300,7 @@ describe("runPhpSpx", () => {
     });
   });
 
-  it("runs with SPX env vars and returns the newest report", async () => {
+  it.skipIf(!IS_UNIX)("runs with SPX env vars and returns the newest report", async () => {
     fsMkdirMock.mockResolvedValue(undefined);
     fsReaddirMock.mockResolvedValue(["spx_0001", "other.txt"]);
     fsStatMock.mockImplementation(async (file: string) => ({

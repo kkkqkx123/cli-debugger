@@ -58,6 +58,8 @@ const asyncHandle = () => ({
   wait: vi.fn(async () => result({ exitCode: -1, stdout: "sample output" })),
 });
 
+const IS_UNIX = process.platform !== "win32";
+
 beforeEach(() => {
   findExecutableMock.mockReset();
   findExecutableMock.mockReturnValue("/usr/bin/tool");
@@ -70,10 +72,13 @@ beforeEach(() => {
   fsMkdirMock.mockResolvedValue(undefined);
   fsMkdtempMock.mockReset();
   fsMkdtempMock.mockResolvedValue("/tmp/valgrind-x");
-  vi.spyOn(process, "geteuid").mockReturnValue(1000);
+  if (IS_UNIX) {
+    // process.geteuid only exists on unix; the tested helpers rely on it.
+    vi.spyOn(process, "geteuid").mockReturnValue(1000);
+  }
 });
 
-describe("perf availability", () => {
+describe.skipIf(!IS_UNIX)("perf availability", () => {
   it("reports missing perf binaries", async () => {
     findExecutableMock.mockReturnValue(undefined);
     const probe = await perf.checkPerfAvailable();
@@ -133,7 +138,7 @@ describe("perf availability", () => {
   });
 });
 
-describe("perf subcommands", () => {
+describe.skipIf(!IS_UNIX)("perf subcommands", () => {
   it("runs perf stat with an event filter", async () => {
     const outcome = await perf.runPerfStat(1234, { durationMs: 2000, events: ["cpu-cycles", "branches"] });
     expect(runnerRunMock).toHaveBeenCalledWith(
@@ -245,7 +250,7 @@ describe("perf subcommands", () => {
   });
 });
 
-describe("valgrind family", () => {
+describe.skipIf(!IS_UNIX)("valgrind family", () => {
   it("throws ToolNotFound with install hints when valgrind is missing", () => {
     findExecutableMock.mockReturnValue(undefined);
     expect(() => valgrind.ensureExecutable("valgrind")).toThrow(PerfError);
@@ -333,7 +338,7 @@ describe("valgrind family", () => {
   });
 });
 
-describe("syscall tracers", () => {
+describe.skipIf(!IS_UNIX)("syscall tracers", () => {
   it("resolves tracer executables", () => {
     findExecutableMock.mockImplementation(
       (name: string, options?: { toolPaths?: Record<string, string> }) =>

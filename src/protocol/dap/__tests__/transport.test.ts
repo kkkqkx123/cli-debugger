@@ -348,6 +348,27 @@ describe("framing", () => {
     await expect(pending).resolves.toMatchObject({ success: true });
   });
 
+  it("reassembles bodies whose multibyte characters are split across chunks", async () => {
+    await transport.connect();
+    const pending = transport.sendRequest("threads");
+    const payload = frame({
+      seq: 101,
+      type: "response",
+      request_seq: 1,
+      command: "threads",
+      success: true,
+      body: { threads: [{ name: "主线程🧵" }] },
+    });
+    // Split inside the 4-byte emoji so a string-based buffer would corrupt it
+    const splitAt = payload.length - 2;
+    latestSocket().emit("data", payload.subarray(0, splitAt));
+    latestSocket().emit("data", payload.subarray(splitAt));
+    await expect(pending).resolves.toMatchObject({
+      success: true,
+      body: { threads: [{ name: "主线程🧵" }] },
+    });
+  });
+
   it("processes multiple frames delivered in one chunk", async () => {
     await transport.connect();
     const first = transport.sendRequest("threads");

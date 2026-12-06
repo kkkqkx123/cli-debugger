@@ -456,10 +456,9 @@ describe("DaemonServer concurrency hardening", () => {
 
   it("rejects new sessions while the daemon is shutting down", async () => {
     const { server, daemon } = await startFixture();
+    // stop() sets the flag synchronously and yields before draining, so the
+    // request written right after is dispatched during shutdown.
     const stopping = server.stop().catch(() => {});
-    // stop() sets the flag synchronously; give the loop a tick so the
-    // request is dispatched while the daemon drains its sessions.
-    await new Promise((resolve) => setTimeout(resolve, 20));
     await expect(
       daemon.request(DaemonCommands.debug, { config: MOCK_CONFIG }),
     ).rejects.toMatchObject({ code: "shutting_down" });

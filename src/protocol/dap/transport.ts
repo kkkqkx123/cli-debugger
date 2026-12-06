@@ -41,8 +41,6 @@ export type DAPMessage = DAPRequest | DAPResponse | DAPEvent;
  */
 export class DAPTransport {
   private socket: net.Socket | null = null;
-  /** Accumulated wire bytes. Decoded to string only at message boundaries so
-   *  UTF-8 multi-byte characters split across TCP chunks stay intact. */
   private rawBuffer: Buffer = Buffer.alloc(0);
   private seqCounter = 1;
   private pendingRequests = new Map<number, {
@@ -294,20 +292,16 @@ export class DAPTransport {
 
   /**
    * Handle incoming data from the socket.
-   *
-   * Framing operates on raw bytes: `Content-Length` counts bytes, so the
-   * buffer must be a Buffer. Decoding to string only happens at message
-   * boundaries; decoding per chunk would corrupt UTF-8 multi-byte characters
-   * split across TCP segments and desynchronize the byte/char length check.
+   * Accumulates raw bytes (not decoded strings) so UTF-8 multibyte
+   * characters split across TCP chunks reassemble correctly.
    */
   private onData(chunk: Buffer): void {
-    this.rawBuffer = this.rawBuffer.length === 0
-      ? chunk
-      : Buffer.concat([this.rawBuffer, chunk]);
+    this.rawBuffer = Buffer.concat([this.rawBuffer, chunk]);
+    const separator = Buffer.from("\r\n\r\n", "utf-8");
 
     // Process all complete messages in the buffer
     while (true) {
-      const headerEnd = this.rawBuffer.indexOf("\r\n\r\n");
+      const headerEnd = this.rawBuffer.indexOf(separator);
       if (headerEnd === -1) {
         break; // Incomplete header, wait for more data
       }
@@ -315,33 +309,24 @@ export class DAPTransport {
       // Parse Content-Length header
       const header = this.rawBuffer.subarray(0, headerEnd).toString("utf-8");
       const contentLengthMatch = header.match(/Content-Length:\s*(\d+)/i);
-      if (!contentLengthMatch) {
+      if (!contentLengthMatch?.[1]) {
         // Malformed header, skip
-        this.rawBuffer = this.rawBuffer.subarray(headerEnd + 4);
+        this.rawBuffer = this.rawBuffer.subarray(headerEnd + separator.length);
         continue;
       }
 
-      const contentLengthStr = contentLengthMatch[1];
-      if (!contentLengthStr) {
-        // Malformed header, skip
-        this.rawBuffer = this.rawBuffer.subarray(headerEnd + 4);
-        continue;
-      }
-
-      const contentLength = parseInt(contentLengthStr, 10);
-      const bodyStart = headerEnd + 4;
+      const contentLength = parseInt(contentLengthMatch[1], 10);
+      const bodyStart = headerEnd + separator.length;
 
       if (this.rawBuffer.length < bodyStart + contentLength) {
         break; // Incomplete body, wait for more data
       }
 
-      const body = this.rawBuffer
-        .subarray(bodyStart, bodyStart + contentLength)
-        .toString("utf-8");
+      const body = this.rawBuffer.subarray(bodyStart, bodyStart + contentLength);
       this.rawBuffer = this.rawBuffer.subarray(bodyStart + contentLength);
 
       try {
-        const message = JSON.parse(body) as DAPMessage;
+        const message = JSON.parse(body.toString("utf-8")) as DAPMessage;
         this.dispatchMessage(message);
       } catch {
         // Malformed JSON body: drop the message but keep a diagnostic count

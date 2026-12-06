@@ -182,6 +182,10 @@ export class DaemonServer {
   async stop(): Promise<void> {
     if (!this.running) return;
     this.stopping = true;
+    // Yield one macrotask so requests already written to the socket are
+    // dispatched (and rejected with the typed "shutting_down" error) before
+    // the drain below tears the connections down.
+    await new Promise((resolve) => setImmediate(resolve));
     this.running = false;
     await shutdownIpcExtensions(this.domainState);
     if (this.idleTimer) {

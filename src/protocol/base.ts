@@ -41,6 +41,20 @@ export interface DebugProtocol {
   stepOut(threadId: string): Promise<void>;
 
   // Breakpoint management
+  /**
+   * Set a breakpoint.
+   *
+   * Cross-protocol notes for unified-interface consumers:
+   * - `condition`: DAP-based clients forward the expression to the adapter
+   *   (fail-closed: evaluation errors never trigger a stop), while CDP-based
+   *   clients re-evaluate the condition on every hit client-side
+   *   (fail-open: evaluation errors stop the target).
+   * - `hitCount` maps to the exact-nth-hit hit condition `=${n}`; the
+   *   observed count is exposed via `breakpoints()`. Some protocols
+   *   simulate this client-side.
+   * - `type` support varies by protocol: unsupported kinds (e.g. field
+   *   access on DAP/CDP) fall back to line breakpoints or throw.
+   */
   setBreakpoint(
     location: string,
     condition?: string,

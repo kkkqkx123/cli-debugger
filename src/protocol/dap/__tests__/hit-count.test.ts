@@ -76,7 +76,7 @@ describe("DAP hit count", () => {
 
     expect(mockSendRequest).toHaveBeenCalledWith("setBreakpoints", {
       source: { path: "/src/main.ts" },
-      breakpoints: [{ line: 10, hitCondition: "3" }],
+      breakpoints: [{ line: 10, hitCondition: "=3" }],
     });
   });
 
@@ -87,7 +87,7 @@ describe("DAP hit count", () => {
     await client.setBreakpoint("main", undefined, "method-entry", 2);
 
     expect(mockSendRequest).toHaveBeenCalledWith("setFunctionBreakpoints", {
-      breakpoints: [{ name: "main", condition: undefined, hitCondition: "2" }],
+      breakpoints: [{ name: "main", condition: undefined, hitCondition: "=2" }],
     });
   });
 });

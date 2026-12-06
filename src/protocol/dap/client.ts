@@ -21,6 +21,7 @@ import type {
 import { APIError, ErrorType, ErrorCodes } from "../errors.js";
 import type { EvalOptions, EvalResult, ExtendedBreakpointInfo, TargetMetadata, ExpandedVariable, TypeInfo, ThreadBatchInfo, SymbolInfo } from "../extended.js";
 import { DAPTransport, type DAPEvent } from "./transport.js";
+import { EventChannel } from "../events.js";
 import type { PerfTargetHint } from "../../types/perf.js";
 
 /**
@@ -55,17 +56,12 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   protected exceptionBreakpointMap = new Map<string, { bpId: string; dapFilter: string }>(); // requested filter -> bpId + adapter filter
   /** Exception breakpoint filters advertised by the adapter (initialize response) */
   protected exceptionBreakpointFilters: Array<{ filter: string; label?: string; default?: boolean }> = [];
-  protected eventQueue: DebugEvent[] = [];
-  protected eventQueueLocked = false;
-  /** Waiters woken when a new event is enqueued or the connection drops */
-  private eventWaiters: Array<{ wake: () => void }> = [];
-  /** Active push consumer; non-null while a push consumer owns the events */
-  private eventHandler: ((event: DebugEvent) => void) | null = null;
+  /** Shared event pump: bounded queue, waiter wakeup, push consumer */
+  protected events = new EventChannel();
   /** PID reported by the DAP process event */
   protected targetProcessId: number | undefined;
   /** Process name reported by the DAP process event */
   protected targetProcessName: string | undefined;
-  protected static readonly MAX_EVENT_QUEUE = 1000;
   protected adapterCapabilities: Record<string, boolean> = {};
 
   constructor(config: DebugConfig, adapterConfig: DAPAdapterConfig) {
@@ -211,10 +207,9 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
       this.transport = null;
       await transport.close();
     }
-    this.wakeEventWaiters();
+    this.events.reset();
     this.breakpointMap.clear();
     this.breakpointSourceMap.clear();
-    this.eventQueue = [];
   }
 
   isConnected(): boolean {
@@ -402,8 +397,9 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     type?: "line" | "method-entry" | "method-exit" | "exception" | "field-access" | "field-modify" | "class-load" | "class-unload" | "thread-start" | "thread-death",
     hitCount?: number,
   ): Promise<string> {
+    // DAP hitCondition is an expression: "=N" means the exact nth hit.
     const hitCondition =
-      hitCount && hitCount > 0 ? String(Math.floor(hitCount)) : undefined;
+      hitCount && hitCount > 0 ? `=${Math.floor(hitCount)}` : undefined;
     // Handle method-entry breakpoints via DAP setFunctionBreakpoints
     if (type === "method-entry") {
       const bpId = `function_bp_${this.nextBreakpointId++}`;
@@ -1312,31 +1308,12 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   // ==================== Event Handling ====================
 
   async waitForEvent(timeout?: number): Promise<DebugEvent | null> {
-    const startTime = Date.now();
-    const effectiveTimeout = timeout ?? this.config.timeout;
-
-    // First check if we have queued events
-    if (this.eventQueue.length > 0) {
-      return this.eventQueue.shift() ?? null;
-    }
-    if (!this.connected) return null;
-
-    // Sleep until an event arrives (enqueueEvent wakes us) or the deadline
-    // expires instead of busy-polling the queue.
-    while (Date.now() - startTime < effectiveTimeout) {
-      if (this.eventQueue.length > 0) {
-        return this.eventQueue.shift() ?? null;
-      }
-      if (!this.connected) return null;
-      await this.waitForEventChange(effectiveTimeout - (Date.now() - startTime));
-    }
-
-    return null;
+    return this.events.waitForEvent(timeout ?? this.config.timeout, () => this.connected);
   }
 
   /** Drain all queued events without waiting. */
   drainEvents(): DebugEvent[] {
-    return this.eventQueue.splice(0);
+    return this.events.drain();
   }
 
   /**
@@ -1345,7 +1322,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
    * queue; passing null restores waitForEvent/drainEvents semantics.
    */
   setEventHandler(handler: ((event: DebugEvent) => void) | null): void {
-    this.eventHandler = handler;
+    this.events.setEventHandler(handler);
   }
 
   /**
@@ -1356,58 +1333,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
    * @returns The next stop event, or null on timeout
    */
   async waitForStopEvent(timeout?: number): Promise<DebugEvent | null> {
-    const effectiveTimeout = timeout ?? this.config.timeout;
-    const startTime = Date.now();
-    const stopTypes = new Set(["breakpoint", "step", "pause", "exception", "stopped", "terminated"]);
-    const skipped: DebugEvent[] = [];
-    while (Date.now() - startTime < effectiveTimeout) {
-      const event = this.eventQueue.shift() ?? null;
-      if (event === null) {
-        if (!this.connected) break;
-        // Sleep until a new event is enqueued instead of busy-polling;
-        // re-queued skipped events do not wake waiters, so consumers that
-        // are still filtering cannot observe their own replay.
-        await this.waitForEventChange(effectiveTimeout - (Date.now() - startTime));
-        continue;
-      }
-      if (!stopTypes.has(event.type)) {
-        skipped.push(event);
-        continue;
-      }
-      // Preserve the skipped events in their original order for later consumers
-      this.eventQueue.unshift(...skipped);
-      return event;
-    }
-    // Timed out or disconnected: re-queue whatever was skipped
-    this.eventQueue.unshift(...skipped);
-    return null;
-  }
-
-  /**
-   * Resolve when the event queue changes (event enqueued, connection closed)
-   * or the timeout expires. The promise carries no payload: waiters must
-   * re-check queue state after waking.
-   */
-  private waitForEventChange(timeoutMs: number): Promise<void> {
-    if (timeoutMs <= 0) return Promise.resolve();
-    return new Promise<void>((resolve) => {
-      const waiter: { wake: () => void; timer?: ReturnType<typeof setTimeout> } = {
-        wake: () => {
-          if (waiter.timer !== undefined) clearTimeout(waiter.timer);
-          const index = this.eventWaiters.indexOf(waiter);
-          if (index >= 0) this.eventWaiters.splice(index, 1);
-          resolve();
-        },
-      };
-      waiter.timer = setTimeout(waiter.wake, timeoutMs);
-      this.eventWaiters.push(waiter);
-    });
-  }
-
-  /** Wake all pending event waiters so they re-check queue/connection state */
-  private wakeEventWaiters(): void {
-    const waiters = this.eventWaiters.splice(0);
-    for (const waiter of waiters) waiter.wake();
+    return this.events.waitForStopEvent(timeout ?? this.config.timeout, () => this.connected);
   }
 
   // ==================== Protected Helpers ====================
@@ -1564,7 +1490,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
       }
     }
 
-    this.enqueueEvent({
+    this.events.enqueue({
       type: this.mapStopReason(reason),
       threadId,
       location: reason,
@@ -1592,7 +1518,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
       ? this.toLocalThreadId(body.threadId)
       : "unknown";
 
-    this.enqueueEvent({
+    this.events.enqueue({
       type: "state",
       threadId,
       location: "continued",
@@ -1607,7 +1533,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
       ? this.toLocalThreadId(body.threadId)
       : "unknown";
 
-    this.enqueueEvent({
+    this.events.enqueue({
       type: "output",
       threadId,
       location: "output",
@@ -1624,7 +1550,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   // ==================== Extended Features ====================
 
   private handleTerminatedEvent(): void {
-    this.enqueueEvent({
+    this.events.enqueue({
       type: "terminated",
       threadId: "",
       location: "terminated",
@@ -1632,7 +1558,6 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
       data: {},
     });
     this.connected = false;
-    this.wakeEventWaiters();
   }
 
   private handleThreadEvent(event: DAPEvent): void {
@@ -1641,32 +1566,13 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
       ? this.toLocalThreadId(body.threadId)
       : "unknown";
 
-    this.enqueueEvent({
+    this.events.enqueue({
       type: "thread",
       threadId,
       location: body?.reason || "started",
       timestamp: new Date(),
       data: event.body,
     });
-  }
-
-  private enqueueEvent(event: DebugEvent): void {
-    if (this.eventHandler !== null) {
-      // Consumer mode: the event belongs to the push consumer and must not
-      // re-enter the queue. Consumer failures must not break the adapter
-      // event pipeline.
-      try {
-        this.eventHandler(event);
-      } catch {
-        // Swallow consumer errors; the session keeps processing events.
-      }
-      return;
-    }
-    if (this.eventQueue.length >= BaseDAPClient.MAX_EVENT_QUEUE) {
-      this.eventQueue.shift(); // Drop oldest event to keep queue bounded
-    }
-    this.eventQueue.push(event);
-    this.wakeEventWaiters();
   }
 
   private handleProcessEvent(event: DAPEvent): void {

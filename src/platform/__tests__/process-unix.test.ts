@@ -18,6 +18,10 @@ const { UnixProcessDiscoverer } = await import("../process-unix.js");
 const { OtherProcessDiscoverer } = await import("../process-other.js");
 const { getProcessDiscoverer, containsCaseInsensitive, parsePid } = await import("../process.js");
 
+// procfs/lsof/netstat parsing is exercised via the mocked exec; the two
+// platform-sensitive cases below are unix-only behavior.
+const IS_UNIX = process.platform !== "win32";
+
 const PS_HEADER = "  PID COMM COMMAND\n";
 
 /** Wire the mocked exec to a scripted response table */
@@ -66,7 +70,7 @@ describe("parsePid", () => {
 });
 
 describe("getProcessDiscoverer", () => {
-  it("returns a cached discoverer for the current platform", () => {
+  it.skipIf(!IS_UNIX)("returns a cached discoverer for the current platform", () => {
     const first = getProcessDiscoverer();
     const second = getProcessDiscoverer();
     expect(second).toBe(first);
@@ -184,7 +188,7 @@ describe("OtherProcessDiscoverer", () => {
     await expect(d.findProcessByName("node")).resolves.toEqual([]);
   });
 
-  it("detects an occupied port via the net module", async () => {
+  it.skipIf(!IS_UNIX)("detects an occupied port via the net module", async () => {
     const net = await import("node:net");
     const d = new OtherProcessDiscoverer();
     const port = await new Promise<number>((resolve) => {

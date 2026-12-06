@@ -37,6 +37,7 @@ import {
 } from "../extended.js";
 import { APIError, ErrorType, ErrorCodes } from "../errors.js";
 import { CdpTransport, escapeRegexSpecialChars } from "../../cdp/transport.js";
+import { EventChannel } from "../events.js";
 import { resolveCdpPort } from "./adapter.js";
 
 /** A CDP RemoteObject as returned in evaluation/property results */
@@ -74,6 +75,8 @@ interface InternalBreakpoint {
   hitCount: number;
   targetHitCount?: number;
   condition?: string;
+  /** Set for exception breakpoints: the resolved pause-on-exceptions filter */
+  exceptionFilter?: "all" | "uncaught";
 }
 
 const MAIN_THREAD_ID = "1";
@@ -93,14 +96,10 @@ export class CdpDebugClient {
   protected scriptUrls = new Map<string, string>();
   protected breakpointMap = new Map<string, InternalBreakpoint>();
   protected nextBreakpointId = 1;
-  protected exceptionBreakpoints = new Set<string>(); // "all" | "uncaught"
   protected lastException: PausedParams["data"] | null = null;
   protected expectedPause = false;
-  protected eventQueue: DebugEvent[] = [];
-  /** Waiters woken when a new event is enqueued or the connection drops */
-  private eventWaiters: Array<{ wake: () => void; timer: ReturnType<typeof setTimeout> }> = [];
-  /** Active push consumer; non-null while a push consumer owns the events */
-  private eventHandler: ((event: DebugEvent) => void) | null = null;
+  /** Shared event pump: bounded queue, waiter wakeup, push consumer */
+  protected events = new EventChannel();
   /** Recent output seen through the Runtime domain, for cross-domain dedupe */
   private recentConsoleOutput = new Map<string, number>();
   /** Recent output seen through the Log domain, for cross-domain dedupe */
@@ -175,12 +174,10 @@ export class CdpDebugClient {
       this.transport = null;
       await transport.close();
     }
-    this.wakeEventWaiters();
+    this.events.reset();
     this.paused = false;
     this.pausedCallFrames = [];
     this.breakpointMap.clear();
-    this.exceptionBreakpoints.clear();
-    this.eventQueue = [];
     this.scriptUrls.clear();
     this.lastException = null;
   }
@@ -211,6 +208,13 @@ export class CdpDebugClient {
     };
   }
 
+  /**
+   * Static capability surface. Capabilities deliberately do not flip with
+   * the paused state: callers query them right after connect (when the
+   * target is usually running), so runtime-dependent flags would mislead.
+   * Stepping requires a paused target and fails with a typed error
+   * otherwise; threads() is a synthetic single-thread view.
+   */
   async capabilities(): Promise<Capabilities> {
     return {
       supportsVersion: true,
@@ -256,6 +260,10 @@ export class CdpDebugClient {
 
   // ==================== Thread Management ====================
 
+  /**
+   * Synthetic single-thread view: the CDP inspector exposes one logical
+   * debug thread (MAIN_THREAD_ID). Node worker_threads are not modeled.
+   */
   async threads(): Promise<ThreadInfo[]> {
     return [
       {
@@ -367,8 +375,6 @@ export class CdpDebugClient {
 
     if (type === "exception") {
       const filter = this.resolveExceptionFilter(location || "uncaught");
-      this.exceptionBreakpoints.add(filter);
-      await this.applyExceptionBreakpoints();
       const bpId = `exception_bp_${this.nextBreakpointId++}`;
       this.breakpointMap.set(bpId, {
         id: bpId,
@@ -377,7 +383,9 @@ export class CdpDebugClient {
         enabled: true,
         hitCount: 0,
         condition,
+        exceptionFilter: filter,
       });
+      await this.applyExceptionBreakpoints();
       return bpId;
     }
 
@@ -416,9 +424,8 @@ export class CdpDebugClient {
       );
       return;
     }
-    // Exception breakpoint: clear the filter when the last one is removed
-    if (this.exceptionBreakpoints.size > 0) {
-      this.exceptionBreakpoints.clear();
+    // Exception breakpoint: re-sync remaining filters from the map
+    if (bp.exceptionFilter) {
       await this.applyExceptionBreakpoints();
     }
   }
@@ -433,9 +440,9 @@ export class CdpDebugClient {
         }
       }
     }
+    const hadExceptionBps =
+      Array.from(this.breakpointMap.values()).some((bp) => bp.exceptionFilter !== undefined);
     this.breakpointMap.clear();
-    const hadExceptionBps = this.exceptionBreakpoints.size > 0;
-    this.exceptionBreakpoints.clear();
     if (hadExceptionBps) {
       await this.applyExceptionBreakpoints();
     }
@@ -463,21 +470,22 @@ export class CdpDebugClient {
       );
     }
     if (bp.enabled) return;
-    // Enable breakpoint re-creation keeps the client-side condition too
-    if (bp.cdpId) {
-      // Re-create the CDP breakpoint from the recorded location
-      const { sourcePath, line } = parseLocation(bp.location);
-      const url = pathToFileURL(path.resolve(sourcePath)).href;
-      const response = await this.requireTransport().send("Debugger.setBreakpointByUrl", {
-        urlRegex: `^${escapeRegexSpecialChars(url)}$`,
-        lineNumber: line - 1,
-        columnNumber: 0,
-      });
-      bp.cdpId = String(response["breakpointId"] ?? "");
-    } else {
-      this.exceptionBreakpoints.add("uncaught");
+    // Exception breakpoints re-enter via the derived filter set
+    if (bp.exceptionFilter) {
+      bp.enabled = true;
       await this.applyExceptionBreakpoints();
+      return;
     }
+    // Line breakpoints are always re-created from the recorded location,
+    // even when disable() cleared the recorded cdpId.
+    const { sourcePath, line } = parseLocation(bp.location);
+    const url = pathToFileURL(path.resolve(sourcePath)).href;
+    const response = await this.requireTransport().send("Debugger.setBreakpointByUrl", {
+      urlRegex: `^${escapeRegexSpecialChars(url)}$`,
+      lineNumber: line - 1,
+      columnNumber: 0,
+    });
+    bp.cdpId = String(response["breakpointId"] ?? "");
     bp.enabled = true;
   }
 
@@ -492,15 +500,18 @@ export class CdpDebugClient {
       );
     }
     if (!bp.enabled) return;
+    // Exception breakpoints leave via the derived filter set
+    if (bp.exceptionFilter) {
+      bp.enabled = false;
+      await this.applyExceptionBreakpoints();
+      return;
+    }
     if (bp.cdpId && this.transport) {
       await this.transport
         .send("Debugger.removeBreakpoint", { breakpointId: bp.cdpId })
         .catch(() => {});
-      bp.cdpId = "";
-    } else {
-      this.exceptionBreakpoints.clear();
-      await this.applyExceptionBreakpoints();
     }
+    bp.cdpId = "";
     bp.enabled = false;
   }
 
@@ -693,22 +704,7 @@ export class CdpDebugClient {
   // ==================== Event Handling ====================
 
   async waitForEvent(timeout?: number): Promise<DebugEvent | null> {
-    const startTime = Date.now();
-    const effectiveTimeout = timeout ?? this.config.timeout;
-    if (this.eventQueue.length > 0) {
-      return this.eventQueue.shift() ?? null;
-    }
-    if (!this.connected) return null;
-    // Sleep until an event arrives (enqueueEvent wakes us) or the deadline
-    // expires instead of busy-polling the queue.
-    while (Date.now() - startTime < effectiveTimeout) {
-      if (this.eventQueue.length > 0) {
-        return this.eventQueue.shift() ?? null;
-      }
-      if (!this.connected) return null;
-      await this.waitForEventChange(effectiveTimeout - (Date.now() - startTime));
-    }
-    return null;
+    return this.events.waitForEvent(timeout ?? this.config.timeout, () => this.connected);
   }
 
   /**
@@ -717,33 +713,11 @@ export class CdpDebugClient {
    * are preserved in their original order for later waitForEvent consumers.
    */
   async waitForStopEvent(timeout?: number): Promise<DebugEvent | null> {
-    const effectiveTimeout = timeout ?? this.config.timeout;
-    const startTime = Date.now();
-    const stopTypes = new Set(["breakpoint", "step", "pause", "exception", "stopped", "terminated"]);
-    const skipped: DebugEvent[] = [];
-    while (Date.now() - startTime < effectiveTimeout) {
-      const event = this.eventQueue.shift() ?? null;
-      if (event === null) {
-        if (!this.connected) break;
-        // Sleep until a new event is enqueued instead of busy-polling;
-        // re-queued skipped events do not wake waiters, so consumers that
-        // are still filtering cannot observe their own replay.
-        await this.waitForEventChange(effectiveTimeout - (Date.now() - startTime));
-        continue;
-      }
-      if (!stopTypes.has(event.type)) {
-        skipped.push(event);
-        continue;
-      }
-      this.eventQueue.unshift(...skipped);
-      return event;
-    }
-    this.eventQueue.unshift(...skipped);
-    return null;
+    return this.events.waitForStopEvent(timeout ?? this.config.timeout, () => this.connected);
   }
 
   drainEvents(): DebugEvent[] {
-    return this.eventQueue.splice(0);
+    return this.events.drain();
   }
 
   /**
@@ -752,35 +726,7 @@ export class CdpDebugClient {
    * queue; passing null restores waitForEvent/drainEvents semantics.
    */
   setEventHandler(handler: ((event: DebugEvent) => void) | null): void {
-    this.eventHandler = handler;
-  }
-
-  /**
-   * Resolve when the event queue changes (event enqueued, connection closed)
-   * or the timeout expires. The promise carries no payload: waiters must
-   * re-check queue state after waking.
-   */
-  private waitForEventChange(timeoutMs: number): Promise<void> {
-    if (timeoutMs <= 0) return Promise.resolve();
-    return new Promise<void>((resolve) => {
-      const waiter = {
-        wake: () => {
-          clearTimeout(waiter.timer);
-          const index = this.eventWaiters.indexOf(waiter);
-          if (index >= 0) this.eventWaiters.splice(index, 1);
-          resolve();
-        },
-        timer: setTimeout(() => {}, 0) as ReturnType<typeof setTimeout>,
-      };
-      waiter.timer = setTimeout(waiter.wake, timeoutMs);
-      this.eventWaiters.push(waiter);
-    });
-  }
-
-  /** Wake all pending event waiters so they re-check queue/connection state */
-  private wakeEventWaiters(): void {
-    const waiters = this.eventWaiters.splice(0);
-    for (const waiter of waiters) waiter.wake();
+    this.events.setEventHandler(handler);
   }
 
   // ==================== Event Handlers ====================
@@ -830,7 +776,7 @@ export class CdpDebugClient {
 
     const type = this.expectedPause && !isBreakpointHit ? "pause" : isBreakpointHit ? "breakpoint" : this.mapStopReason(reason);
     this.expectedPause = false;
-    this.enqueueEvent({
+    this.events.enqueue({
       type,
       threadId: MAIN_THREAD_ID,
       location: this.pausedCallFrames[0]
@@ -871,7 +817,7 @@ export class CdpDebugClient {
     this.paused = false;
     this.pausedCallFrames = [];
     this.lastException = null;
-    this.enqueueEvent({
+    this.events.enqueue({
       type: "state",
       threadId: MAIN_THREAD_ID,
       location: "continued",
@@ -919,7 +865,7 @@ export class CdpDebugClient {
         continue;
       }
       own.set(key, now);
-      this.enqueueEvent({
+      this.events.enqueue({
         type: "output",
         threadId: MAIN_THREAD_ID,
         location: stream,
@@ -938,25 +884,6 @@ export class CdpDebugClient {
 
   // ==================== Helpers ====================
 
-  private enqueueEvent(event: DebugEvent): void {
-    if (this.eventHandler !== null) {
-      // Consumer mode: the event belongs to the push consumer and must not
-      // re-enter the queue. Consumer failures must not break the CDP event
-      // pipeline.
-      try {
-        this.eventHandler(event);
-      } catch {
-        // Swallow consumer errors; the session keeps processing events.
-      }
-      return;
-    }
-    if (this.eventQueue.length >= 1000) {
-      this.eventQueue.shift();
-    }
-    this.eventQueue.push(event);
-    this.wakeEventWaiters();
-  }
-
   private mapStopReason(reason: string): DebugEvent["type"] {
     if (reason === "exception" || reason === "promiserejection") return "exception";
     if (reason === "step") return "step";
@@ -972,11 +899,23 @@ export class CdpDebugClient {
     return "uncaught";
   }
 
+  /** Collect the filters of all enabled exception breakpoints */
+  private collectExceptionFilters(): Set<"all" | "uncaught"> {
+    const filters = new Set<"all" | "uncaught">();
+    for (const bp of this.breakpointMap.values()) {
+      if (bp.exceptionFilter && bp.enabled) {
+        filters.add(bp.exceptionFilter);
+      }
+    }
+    return filters;
+  }
+
   private async applyExceptionBreakpoints(): Promise<void> {
     if (!this.transport) return;
-    const state = this.exceptionBreakpoints.has("all")
+    const filters = this.collectExceptionFilters();
+    const state = filters.has("all")
       ? "all"
-      : this.exceptionBreakpoints.has("uncaught")
+      : filters.has("uncaught")
         ? "uncaught"
         : "none";
     await this.transport.send("Debugger.setPauseOnExceptions", { state }).catch(() => {});
