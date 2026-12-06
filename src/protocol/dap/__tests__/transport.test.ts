@@ -388,4 +388,72 @@ describe("framing", () => {
     latestSocket().emit("data", payload.subarray(4));
     await expect(pending).resolves.toMatchObject({ success: true });
   });
+
+  it("reassembles a message whose UTF-8 body is split inside a multi-byte character", async () => {
+    await transport.connect();
+    const pending = transport.sendRequest("threads");
+    const json = JSON.stringify({ ...response(1), body: { note: "运行中" } });
+    const payload = Buffer.from(
+      `Content-Length: ${Buffer.byteLength(json)}\r\n\r\n${json}`,
+      "utf-8",
+    );
+    // Split inside the multi-byte run so the first chunk ends mid-character
+    const splitAt = payload.length - 4;
+    latestSocket().emit("data", payload.subarray(0, splitAt));
+    latestSocket().emit("data", payload.subarray(splitAt));
+    const res = await pending;
+    expect(res.success).toBe(true);
+    expect((res.body as { note: string }).note).toBe("运行中");
+    expect(transport.getMalformedMessageCount()).toBe(0);
+  });
+
+  it("parses a fully-received multi-byte message immediately (byte-accurate framing)", async () => {
+    await transport.connect();
+    const seen: DAPEvent[] = [];
+    transport.onEvent("stopped", (event) => seen.push(event as DAPEvent));
+    // Byte length exceeds char length: a character-count framing check would
+    // hold this message until more data arrived.
+    latestSocket().emit(
+      "data",
+      frame({ seq: 1, type: "event", event: "stopped", body: { reason: "断点" } }),
+    );
+    expect(seen).toHaveLength(1);
+    expect((seen[0]!.body as { reason: string }).reason).toBe("断点");
+  });
+
+  it("counts bodies that are not valid JSON", async () => {
+    await transport.connect();
+    expect(transport.getMalformedMessageCount()).toBe(0);
+    const pending = transport.sendRequest("threads");
+    const socket = latestSocket();
+    const json = JSON.stringify(response(1));
+    const broken = Buffer.from(
+      `Content-Length: ${Buffer.byteLength(json)}\r\n\r\nnot-json` + json.slice(7),
+    );
+    socket.emit("data", broken);
+    expect(transport.getMalformedMessageCount()).toBe(1);
+    socket.emit("data", frame(response(1)));
+    await expect(pending).resolves.toMatchObject({ success: true });
+  });
+});
+
+describe("multi-handler registration", () => {
+  it("delivers one event to every handler in registration order", async () => {
+    await transport.connect();
+    const calls: string[] = [];
+    transport.onEvent("stopped", () => calls.push("first"));
+    transport.onEvent("stopped", () => calls.push("second"));
+    latestSocket().emit("data", frame({ seq: 1, type: "event", event: "stopped", body: {} }));
+    expect(calls).toEqual(["first", "second"]);
+  });
+
+  it("does not invoke the same handler reference twice", async () => {
+    await transport.connect();
+    const calls: string[] = [];
+    const handler = () => calls.push("once");
+    transport.onEvent("stopped", handler);
+    transport.onEvent("stopped", handler);
+    latestSocket().emit("data", frame({ seq: 1, type: "event", event: "stopped", body: {} }));
+    expect(calls).toEqual(["once"]);
+  });
 });

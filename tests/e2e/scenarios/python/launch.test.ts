@@ -15,7 +15,7 @@ import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import * as path from "node:path";
 import { launchTarget } from "../../../../src/daemon/launch.js";
 import { createClient } from "../../../../src/protocol/index.js";
-import { checkPythonAvailable, checkDebugPyAvailable } from "../../fixtures/python-launch.js";
+import { checkPythonAvailable, checkDebugPyAvailable, getFreePort } from "../../fixtures/python-launch.js";
 import type { DebugConfig } from "../../../../src/types/config.js";
 import type { TargetController } from "../../../../src/daemon/backend.js";
 
@@ -41,7 +41,7 @@ const FIXTURE_DIR = path.join(__dirname, "..", "..", "fixtures", "python");
 describe("Python Managed Launch E2E", () => {
   it("should launch via debugpy, attach, observe output, and stop", async () => {
     if (!pyAvail || !dpAvail) return;
-    const debugPort = 5680 + Math.floor(Math.random() * 900);
+    const debugPort = await getFreePort();
     const config: DebugConfig = {
       protocol: "py-debug",
       host: "127.0.0.1",
@@ -76,7 +76,7 @@ describe("Python Managed Launch E2E", () => {
     const config: DebugConfig = {
       protocol: "py-debug",
       host: "127.0.0.1",
-      port: 5678 + Math.floor(Math.random() * 900),
+      port: await getFreePort(),
       timeout: 10000,
       program: path.join(FIXTURE_DIR, "simple_program.py"),
       pythonPath: "/nonexistent/python",

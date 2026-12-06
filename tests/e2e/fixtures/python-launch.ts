@@ -4,6 +4,7 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
+import * as net from "node:net";
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
 
@@ -22,6 +23,27 @@ export interface LaunchedPython {
 }
 
 const FIXTURE_DIR = path.join(__dirname, "python");
+
+/**
+ * Reserve an ephemeral free TCP port from the kernel and release it.
+ * A tiny TOCTOU window remains between release and reuse, but this is far
+ * less collision-prone than drawing from a fixed random range.
+ */
+export async function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (address && typeof address === "object") {
+        server.close(() => resolve(address.port));
+      } else {
+        server.close(() => reject(new Error("Failed to determine a free port")));
+      }
+    });
+  });
+}
 
 /**
  * Check if Python is available
@@ -83,7 +105,7 @@ async function checkSourceExists(programName: string): Promise<string> {
  * Uses debugpy to listen for DAP connections
  */
 export async function launchPython(options: LaunchOptions): Promise<LaunchedPython> {
-  const debugPort = options.debugPort ?? 5678 + Math.floor(Math.random() * 1000);
+  const debugPort = options.debugPort ?? (await getFreePort());
   await checkSourceExists(options.programName);
   const pythonExe = await getPythonExecutable();
 
@@ -181,11 +203,10 @@ export async function terminatePython(proc: LaunchedPython): Promise<void> {
 export async function launchSimpleProgram(
   options: Partial<LaunchOptions> = {},
 ): Promise<LaunchedPython> {
-  const debugPort = options.debugPort ?? 5678 + Math.floor(Math.random() * 1000);
   return launchPython({
     programName: "simple_program",
     ...options,
-    debugPort,
+    debugPort: options.debugPort ?? (await getFreePort()),
   });
 }
 
@@ -195,10 +216,9 @@ export async function launchSimpleProgram(
 export async function launchExceptionsProgram(
   options: Partial<LaunchOptions> = {},
 ): Promise<LaunchedPython> {
-  const debugPort = options.debugPort ?? 5678 + Math.floor(Math.random() * 1000);
   return launchPython({
     programName: "exceptions_program",
     ...options,
-    debugPort,
+    debugPort: options.debugPort ?? (await getFreePort()),
   });
 }

@@ -48,8 +48,6 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   protected transport: DAPTransport | null = null;
   protected connected = false;
   protected adapterID: string | null = null;
-  protected threadMap = new Map<number, string>();
-  protected nextThreadID = 1;
   protected breakpointMap = new Map<string, { id: string; dapId: number; location: string; enabled: boolean; hitCount: number; condition?: string; hitCondition?: string }>();
   /** Maps source path to set of breakpoint IDs for that source (for proper DAP setBreakpoints per-source replacement) */
   protected breakpointSourceMap = new Map<string, Set<string>>();
@@ -60,7 +58,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   protected eventQueue: DebugEvent[] = [];
   protected eventQueueLocked = false;
   /** Waiters woken when a new event is enqueued or the connection drops */
-  private eventWaiters: Array<{ wake: () => void; timer: ReturnType<typeof setTimeout> }> = [];
+  private eventWaiters: Array<{ wake: () => void }> = [];
   /** Active push consumer; non-null while a push consumer owns the events */
   private eventHandler: ((event: DebugEvent) => void) | null = null;
   /** PID reported by the DAP process event */
@@ -214,7 +212,6 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
       await transport.close();
     }
     this.wakeEventWaiters();
-    this.threadMap.clear();
     this.breakpointMap.clear();
     this.breakpointSourceMap.clear();
     this.eventQueue = [];
@@ -456,21 +453,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     }
 
     // Parse location: "file:line" (DAP uses source + line)
-    const colonIndex = location.lastIndexOf(":");
-    let sourcePath: string;
-    let line: number;
-
-    if (colonIndex === -1) {
-      // Just a line number, use current source
-      sourcePath = location;
-      line = 1;
-    } else {
-      sourcePath = location.substring(0, colonIndex);
-      line = parseInt(location.substring(colonIndex + 1), 10);
-      if (isNaN(line)) {
-        line = 1;
-      }
-    }
+    const { sourcePath, line } = this.parseFileLocation(location);
 
     // Create the breakpoint entry before syncing with DAP adapter
     const bpId = `bp_${this.nextBreakpointId++}`;
@@ -518,9 +501,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     }
 
     // Extract source path from location
-    const location = bp.location;
-    const colonIndex = location.lastIndexOf(":");
-    const sourcePath = colonIndex === -1 ? location : location.substring(0, colonIndex);
+    const { sourcePath } = this.parseFileLocation(bp.location);
 
     this.breakpointMap.delete(id);
 
@@ -576,9 +557,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     // Re-sync the source file's breakpoints with DAP adapter
     try {
       if (this.isConnected()) {
-        const location = bp.location;
-        const colonIndex = location.lastIndexOf(":");
-        const sourcePath = colonIndex === -1 ? location : location.substring(0, colonIndex);
+        const { sourcePath } = this.parseFileLocation(bp.location);
         await this.resolveDAPBreakpoints(sourcePath);
       }
     } catch {
@@ -615,9 +594,7 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     // Re-sync the source file's breakpoints with DAP adapter (excluding this one)
     try {
       if (this.isConnected()) {
-        const location = bp.location;
-        const colonIndex = location.lastIndexOf(":");
-        const sourcePath = colonIndex === -1 ? location : location.substring(0, colonIndex);
+        const { sourcePath } = this.parseFileLocation(bp.location);
         await this.resolveDAPBreakpoints(sourcePath);
       }
     } catch {
@@ -710,8 +687,12 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
       return [];
     }
 
-    // Step 3: Get variables from the first scope (usually "Local")
-    const localScope = scopesBody.scopes.find((s) => s.name === "Local") || scopesBody.scopes[0];
+    // Step 3: Get variables from the locals scope. Adapters name it
+    // differently ("Local", "Locals"), so match case-insensitively by
+    // prefix instead of relying on array order.
+    const localScope =
+      scopesBody.scopes.find((s) => s.name.toLowerCase().startsWith("local")) ??
+      scopesBody.scopes[0];
     if (!localScope || localScope.variablesReference === 0) {
       return [];
     }
@@ -1410,14 +1391,13 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   private waitForEventChange(timeoutMs: number): Promise<void> {
     if (timeoutMs <= 0) return Promise.resolve();
     return new Promise<void>((resolve) => {
-      const waiter = {
+      const waiter: { wake: () => void; timer?: ReturnType<typeof setTimeout> } = {
         wake: () => {
-          clearTimeout(waiter.timer);
+          if (waiter.timer !== undefined) clearTimeout(waiter.timer);
           const index = this.eventWaiters.indexOf(waiter);
           if (index >= 0) this.eventWaiters.splice(index, 1);
           resolve();
         },
-        timer: setTimeout(() => {}, 0) as ReturnType<typeof setTimeout>,
       };
       waiter.timer = setTimeout(waiter.wake, timeoutMs);
       this.eventWaiters.push(waiter);
@@ -1431,6 +1411,24 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   }
 
   // ==================== Protected Helpers ====================
+
+  /**
+   * Parse a "file:line" breakpoint location into its source path and line.
+   *
+   * Windows drive-letter paths ("C:\app.py:10") carry their own colon after
+   * the drive letter, so the split must skip it and use the last remaining
+   * colon. A location without a usable line suffix falls back to line 1.
+   */
+  protected parseFileLocation(location: string): { sourcePath: string; line: number } {
+    const start = /^[A-Za-z]:/.test(location) ? 2 : 0;
+    const colonIndex = location.lastIndexOf(":");
+    if (colonIndex < start) {
+      return { sourcePath: location, line: 1 };
+    }
+    const sourcePath = location.substring(0, colonIndex);
+    const line = parseInt(location.substring(colonIndex + 1), 10);
+    return isNaN(line) ? { sourcePath, line: 1 } : { sourcePath, line };
+  }
 
   /**
    * Override to provide DAP variable value parsing
@@ -1482,16 +1480,12 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
         const bp = this.breakpointMap.get(bpId);
         if (bp && bp.enabled) {
           // Parse line from location "file:line"
-          const colonIndex = bp.location.lastIndexOf(":");
-          const lineStr = colonIndex === -1 ? "1" : bp.location.substring(colonIndex + 1);
-          const line = parseInt(lineStr, 10);
-          if (!isNaN(line)) {
-            enabledBps.push({
-              line,
-              ...(bp.condition ? { condition: bp.condition } : {}),
-              ...(bp.hitCondition ? { hitCondition: bp.hitCondition } : {}),
-            });
-          }
+          const { line } = this.parseFileLocation(bp.location);
+          enabledBps.push({
+            line,
+            ...(bp.condition ? { condition: bp.condition } : {}),
+            ...(bp.hitCondition ? { hitCondition: bp.hitCondition } : {}),
+          });
         }
       }
     }
@@ -1524,32 +1518,29 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   }
 
   /**
-   * Map DAP thread IDs to local thread IDs
+   * Map DAP thread IDs to local thread IDs. The mapping is the identity
+   * (local ids are the string form of the DAP numeric ids), so no registry
+   * is needed.
    */
   protected toLocalThreadId(dapThreadId: number): string {
-    const strId = String(dapThreadId);
-    if (!this.threadMap.has(dapThreadId)) {
-      this.threadMap.set(dapThreadId, strId);
-    }
-    return strId;
+    return String(dapThreadId);
   }
 
   /**
-   * Map local thread ID back to DAP thread ID
+   * Map a local thread ID back to the DAP thread ID. Local ids are always
+   * produced by {@link toLocalThreadId}, so parsing is deterministic; an
+   * unparseable id is rejected instead of leaking NaN into a DAP request.
    */
   protected toDAPThreadId(localId: string): number {
-    // Try direct conversion
     const directId = parseInt(localId, 10);
-    if (!isNaN(directId) && this.threadMap.has(directId)) {
-      return directId;
+    if (isNaN(directId)) {
+      throw new APIError(
+        ErrorType.InputError,
+        ErrorCodes.InvalidThreadId,
+        `Invalid thread id: ${localId}`,
+        { threadId: localId },
+      );
     }
-    // Search map
-    for (const [dapId, local] of this.threadMap.entries()) {
-      if (local === localId) {
-        return dapId;
-      }
-    }
-    // Default: use the parsed integer value
     return directId;
   }
 

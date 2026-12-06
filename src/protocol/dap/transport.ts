@@ -41,14 +41,18 @@ export type DAPMessage = DAPRequest | DAPResponse | DAPEvent;
  */
 export class DAPTransport {
   private socket: net.Socket | null = null;
-  private rawBuffer = "";
+  /** Accumulated wire bytes. Decoded to string only at message boundaries so
+   *  UTF-8 multi-byte characters split across TCP chunks stay intact. */
+  private rawBuffer: Buffer = Buffer.alloc(0);
   private seqCounter = 1;
   private pendingRequests = new Map<number, {
     resolve: (response: DAPResponse) => void;
     reject: (err: Error) => void;
     timer: ReturnType<typeof setTimeout>;
   }>();
-  private eventHandlers = new Map<string, (event: DAPEvent) => void>();
+  private eventHandlers = new Map<string, Array<(event: DAPEvent) => void>>();
+  /** Messages dropped because their JSON body failed to parse */
+  private malformedMessageCount = 0;
   private connected = false;
   private host: string;
   private port: number;
@@ -212,17 +216,34 @@ export class DAPTransport {
   }
 
   /**
-   * Register an event handler
+   * Register an event handler. Multiple handlers per event are supported and
+   * run in registration order; registering the same handler reference twice
+   * is a no-op.
    */
   onEvent(event: string, handler: (event: DAPEvent) => void): void {
-    this.eventHandlers.set(event, handler);
+    const handlers = this.eventHandlers.get(event);
+    if (handlers) {
+      if (!handlers.includes(handler)) {
+        handlers.push(handler);
+      }
+      return;
+    }
+    this.eventHandlers.set(event, [handler]);
   }
 
   /**
-   * Remove an event handler
+   * Remove all handlers registered for an event
    */
   offEvent(event: string): void {
     this.eventHandlers.delete(event);
+  }
+
+  /**
+   * Number of messages dropped due to JSON parse failures. A non-zero value
+   * indicates wire-level corruption or a protocol mismatch worth reporting.
+   */
+  getMalformedMessageCount(): number {
+    return this.malformedMessageCount;
   }
 
   /**
@@ -237,6 +258,7 @@ export class DAPTransport {
    */
   async close(): Promise<void> {
     this.connected = false;
+    this.rawBuffer = Buffer.alloc(0);
     if (this.socket) {
       const socket = this.socket;
       this.socket = null;
@@ -271,10 +293,17 @@ export class DAPTransport {
   }
 
   /**
-   * Handle incoming data from the socket
+   * Handle incoming data from the socket.
+   *
+   * Framing operates on raw bytes: `Content-Length` counts bytes, so the
+   * buffer must be a Buffer. Decoding to string only happens at message
+   * boundaries; decoding per chunk would corrupt UTF-8 multi-byte characters
+   * split across TCP segments and desynchronize the byte/char length check.
    */
   private onData(chunk: Buffer): void {
-    this.rawBuffer += chunk.toString("utf-8");
+    this.rawBuffer = this.rawBuffer.length === 0
+      ? chunk
+      : Buffer.concat([this.rawBuffer, chunk]);
 
     // Process all complete messages in the buffer
     while (true) {
@@ -284,18 +313,18 @@ export class DAPTransport {
       }
 
       // Parse Content-Length header
-      const header = this.rawBuffer.substring(0, headerEnd);
+      const header = this.rawBuffer.subarray(0, headerEnd).toString("utf-8");
       const contentLengthMatch = header.match(/Content-Length:\s*(\d+)/i);
       if (!contentLengthMatch) {
         // Malformed header, skip
-        this.rawBuffer = this.rawBuffer.substring(headerEnd + 4);
+        this.rawBuffer = this.rawBuffer.subarray(headerEnd + 4);
         continue;
       }
 
       const contentLengthStr = contentLengthMatch[1];
       if (!contentLengthStr) {
         // Malformed header, skip
-        this.rawBuffer = this.rawBuffer.substring(headerEnd + 4);
+        this.rawBuffer = this.rawBuffer.subarray(headerEnd + 4);
         continue;
       }
 
@@ -306,14 +335,18 @@ export class DAPTransport {
         break; // Incomplete body, wait for more data
       }
 
-      const body = this.rawBuffer.substring(bodyStart, bodyStart + contentLength);
-      this.rawBuffer = this.rawBuffer.substring(bodyStart + contentLength);
+      const body = this.rawBuffer
+        .subarray(bodyStart, bodyStart + contentLength)
+        .toString("utf-8");
+      this.rawBuffer = this.rawBuffer.subarray(bodyStart + contentLength);
 
       try {
         const message = JSON.parse(body) as DAPMessage;
         this.dispatchMessage(message);
       } catch {
-        // JSON parse error, skip this message
+        // Malformed JSON body: drop the message but keep a diagnostic count
+        // so corruption is observable instead of silently invisible.
+        this.malformedMessageCount++;
       }
     }
   }
@@ -343,14 +376,18 @@ export class DAPTransport {
       }
     } else if (message.type === "event") {
       const event = message as DAPEvent;
-      const handler = this.eventHandlers.get(event.event);
-      if (handler) {
-        handler(event);
+      const handlers = this.eventHandlers.get(event.event);
+      if (handlers) {
+        for (const handler of handlers) {
+          handler(event);
+        }
       }
       // Also dispatch to catch-all '*'
-      const catchAllHandler = this.eventHandlers.get("*");
-      if (catchAllHandler) {
-        catchAllHandler(event);
+      const catchAllHandlers = this.eventHandlers.get("*");
+      if (catchAllHandlers) {
+        for (const handler of catchAllHandlers) {
+          handler(event);
+        }
       }
     }
     // Ignore requests (server-to-client requests are rare in DAP)

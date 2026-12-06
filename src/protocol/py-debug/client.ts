@@ -11,6 +11,7 @@
  */
 
 import type { DebugConfig } from "../../types/config.js";
+import type { VersionInfo } from "../../types/metadata.js";
 import { BaseDAPClient, type DAPAdapterConfig } from "../dap/client.js";
 
 /** Default py-debug adapter configuration */
@@ -61,18 +62,32 @@ export class DebugPyClient extends BaseDAPClient {
   }
 
   /**
-   * Python-specific: Get Python runtime version
+   * Python-specific: Get Python runtime version.
+   * Evaluates `__import__('sys').version` so the call does not depend on
+   * `sys` being already imported in the target frame. Best-effort: returns
+   * "unknown" when not connected or the adapter refuses the evaluation.
    */
   async getPythonVersion(): Promise<string> {
     try {
       const response = await this.sendDAPRequest("evaluate", {
-        expression: "sys.version",
+        expression: "__import__('sys').version",
         context: "repl",
       });
       const body = response.body as { result?: string } | undefined;
-      return body?.result ?? "unknown";
+      return body?.result?.trim() || "unknown";
     } catch {
       return "unknown";
     }
+  }
+
+  /**
+   * Protocol metadata enriched with the real Python runtime version when
+   * the target is reachable; falls back to the base metadata otherwise
+   * (e.g. before connect(), where evaluation is unavailable).
+   */
+  override async version(): Promise<VersionInfo> {
+    const base = await super.version();
+    const runtimeVersion = await this.getPythonVersion();
+    return runtimeVersion === "unknown" ? base : { ...base, runtimeVersion };
   }
 }

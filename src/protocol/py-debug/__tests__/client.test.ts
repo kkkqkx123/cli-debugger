@@ -98,4 +98,21 @@ describe("DebugPyClient", () => {
       expect(caps.supportsEvents).toBe(true);
     });
   });
+
+  describe("version", () => {
+    it("should fall back to base metadata when the target is unreachable", async () => {
+      // Not connected: the runtime version probe cannot run and must not throw
+      const client = new DebugPyClient(baseConfig);
+      const version = await client.version();
+      expect(version.runtimeName).toBe("python");
+      expect(version.runtimeVersion).toBe("N/A");
+      expect(version.protocolVersion).toBe("1.0.0");
+    });
+
+    it("should not throw when version is probed repeatedly before connect", async () => {
+      const client = new DebugPyClient(baseConfig);
+      await expect(client.version()).resolves.toBeDefined();
+      await expect(client.version()).resolves.toBeDefined();
+    });
+  });
 });

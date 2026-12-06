@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { DebugConfig } from "../../../types/config.js";
-import { APIError } from "../../errors.js";
+import { APIError, ErrorType, ErrorCodes } from "../../errors.js";
 
 // Mock function for transport.sendRequest
 const mockSendRequest = vi.fn();
@@ -687,6 +687,151 @@ describe("BaseDAPClient", () => {
 
     it("场景: 用户检查不存在的功能 — 应返回 false", () => {
       expect(client.supportsFeature("nonexistent")).toBe(false);
+    });
+  });
+
+  // ==================== Location Parsing ====================
+
+  describe("parseFileLocation", () => {
+    // parseFileLocation is protected; access it through a typed view
+    const parse = (location: string) =>
+      (
+        client as unknown as {
+          parseFileLocation(location: string): { sourcePath: string; line: number };
+        }
+      ).parseFileLocation(location);
+
+    it("parses POSIX file:line locations", () => {
+      expect(parse("/app/main.py:10")).toEqual({ sourcePath: "/app/main.py", line: 10 });
+    });
+
+    it("falls back to line 1 when no line suffix is present", () => {
+      expect(parse("/app/main.py")).toEqual({ sourcePath: "/app/main.py", line: 1 });
+    });
+
+    it("treats a non-numeric suffix as no line", () => {
+      expect(parse("/app/main.py:abc")).toEqual({ sourcePath: "/app/main.py", line: 1 });
+    });
+
+    it("handles a lone line number as a source without a usable line", () => {
+      expect(parse("10")).toEqual({ sourcePath: "10", line: 1 });
+    });
+
+    it("keeps Windows drive-letter paths intact with a line number", () => {
+      expect(parse("C:\\app\\main.py:10")).toEqual({
+        sourcePath: "C:\\app\\main.py",
+        line: 10,
+      });
+    });
+
+    it("treats a Windows drive path without a line as the whole source", () => {
+      expect(parse("C:\\app\\main.py")).toEqual({ sourcePath: "C:\\app\\main.py", line: 1 });
+    });
+
+    it("round-trips a Windows breakpoint through setBreakpoint", async () => {
+      await client.connect();
+      mockSendRequest.mockResolvedValueOnce({
+        body: { breakpoints: [{ id: 7, verified: true, line: 10 }] },
+      });
+
+      const id = await client.setBreakpoint("C:\\app\\main.py:10");
+      const bps = await client.breakpoints();
+      expect(bps).toHaveLength(1);
+      expect(bps[0]!.location).toBe("C:\\app\\main.py:10");
+      expect(bps[0]!.id).toBe(id);
+      // The adapter must receive the full drive-letter path, not just "C"
+      expect(mockSendRequest).toHaveBeenLastCalledWith(
+        "setBreakpoints",
+        expect.objectContaining({
+          source: { path: "C:\\app\\main.py" },
+          breakpoints: [{ line: 10 }],
+        }),
+      );
+    });
+  });
+
+  // ==================== Locals Scope Resolution ====================
+
+  describe("locals scope resolution", () => {
+    it("matches the debugpy-style 'Locals' scope case-insensitively", async () => {
+      await client.connect();
+
+      mockSendRequest.mockResolvedValueOnce({
+        body: { stackFrames: [{ id: 7 }] },
+      });
+      mockSendRequest.mockResolvedValueOnce({
+        body: {
+          scopes: [
+            { name: "Globals", variablesReference: 200 },
+            { name: "Locals", variablesReference: 100 },
+          ],
+        },
+      });
+      mockSendRequest.mockResolvedValueOnce({
+        body: {
+          variables: [
+            { name: "x", value: "42", type: "number", variablesReference: 0 },
+          ],
+        },
+      });
+
+      const vars = await client.locals("1", 0);
+      expect(vars).toHaveLength(1);
+      expect(vars[0]!.name).toBe("x");
+      // The locals scope must be selected by name, not by array order
+      expect(mockSendRequest).toHaveBeenLastCalledWith(
+        "variables",
+        { variablesReference: 100 },
+      );
+    });
+
+    it("falls back to the first scope when no locals-like scope exists", async () => {
+      await client.connect();
+
+      mockSendRequest.mockResolvedValueOnce({
+        body: { stackFrames: [{ id: 7 }] },
+      });
+      mockSendRequest.mockResolvedValueOnce({
+        body: { scopes: [{ name: "SomethingElse", variablesReference: 300 }] },
+      });
+      mockSendRequest.mockResolvedValueOnce({
+        body: {
+          variables: [
+            { name: "y", value: "1", type: "number", variablesReference: 0 },
+          ],
+        },
+      });
+
+      const vars = await client.locals("1", 0);
+      expect(mockSendRequest).toHaveBeenLastCalledWith(
+        "variables",
+        { variablesReference: 300 },
+      );
+      expect(vars[0]!.name).toBe("y");
+    });
+  });
+
+  // ==================== Thread ID Mapping ====================
+
+  describe("thread id mapping", () => {
+    it("rejects non-numeric thread ids instead of leaking NaN", async () => {
+      await client.connect();
+      await expect(client.stack("not-a-thread")).rejects.toMatchObject({
+        type: ErrorType.InputError,
+        code: ErrorCodes.InvalidThreadId,
+      });
+    });
+
+    it("accepts numeric string thread ids", async () => {
+      await client.connect();
+      mockSendRequest.mockResolvedValueOnce({
+        body: { stackFrames: [{ id: 1, name: "main", line: 1 }] },
+      });
+      await expect(client.stack("3")).resolves.toHaveLength(1);
+      expect(mockSendRequest).toHaveBeenLastCalledWith(
+        "stackTrace",
+        expect.objectContaining({ threadId: 3 }),
+      );
     });
   });
 });
