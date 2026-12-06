@@ -376,9 +376,9 @@ npm run typecheck
 
 ## 技术栈
 
-- **TypeScript 5.9.3** - 类型安全的 JavaScript 超集
+- **TypeScript 6.0.x** - 类型安全的 JavaScript 超集
 - **Zod 4.3.6** - 运行时类型验证
-- **Vitest 4.0.18** - 快速的单元测试框架
+- **Vitest 4.1.x** - 快速的单元测试框架
 - **Node.js >= 22.0.0** - 运行时环境
 
 ## License

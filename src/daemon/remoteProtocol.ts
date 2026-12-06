@@ -26,7 +26,7 @@ import type {
   Variable,
   DebugEvent,
 } from "../types/debug.js";
-import { DaemonClient } from "./client.js";
+import { DaemonClient, DaemonError } from "./client.js";
 import { DaemonCommands } from "./protocol.js";
 
 // ─── Session Metadata ────────────────────────────────────────────────────────
@@ -187,14 +187,17 @@ export class DaemonProtocolClient implements DebugProtocol {
 
   /**
    * Extended: expression evaluation forwarded to the remote protocol.
-   * Unsupported protocols surface the error through `result.error`.
+   * Unsupported protocols surface the error through `result.error`; daemon
+   * command failures additionally carry their `DaemonError.code` in
+   * `errorCode` so callers can distinguish e.g. method_not_allowed from
+   * session_not_found programmatically.
    */
   async eval(
     expression: string,
     threadId: string,
     frameIndex: number,
     options?: EvalOptions,
-  ): Promise<{ value: string; type?: string; error: string | null }> {
+  ): Promise<{ value: string; type?: string; error: string | null; errorCode?: string }> {
     try {
       return (await this.invoke("eval", [expression, threadId, frameIndex, options])) as {
         value: string;
@@ -205,6 +208,7 @@ export class DaemonProtocolClient implements DebugProtocol {
       return {
         value: "",
         error: err instanceof Error ? err.message : String(err),
+        ...(err instanceof DaemonError ? { errorCode: err.code } : {}),
       };
     }
   }

@@ -16,6 +16,9 @@ import { SessionManager } from "../session/manager.js";
 import { getRegisteredProtocols } from "../protocol/client.js";
 import type { DebugConfig, DebugEvent } from "../types/index.js";
 import type { DebugProtocol } from "../protocol/base.js";
+import { isEventPushCapable } from "../protocol/base.js";
+import type { ExtendedDebugProtocol } from "../protocol/extended.js";
+import { hasFeature } from "../protocol/extended.js";
 import { createIpcServer, resolveSocketPath } from "../ipc/index.js";
 import type { IpcServerHandle, IpcConnection } from "../ipc/index.js";
 import { EventBuffer, STOP_EVENT_TYPES } from "./eventBuffer.js";
@@ -24,7 +27,7 @@ import type { EventSource, SessionBackend, SessionCapabilities, TargetController
 import { LaunchError, launchTarget } from "./launch.js";
 import {
   DaemonCommands,
-  INVOKE_WHITELIST,
+  INVOKE_METHODS,
   PROTOCOL_VERSION,
   serializeValue,
 } from "./protocol.js";
@@ -98,6 +101,46 @@ export class DaemonServer {
   private boundSessions = new WeakMap<IpcConnection, string>();
   /** Per-server state bag shared with external command domains */
   private domainState = new Map<string, unknown>();
+  /** Sessions whose protocol client pushes events instead of being polled */
+  private pushSessions = new Set<string>();
+  /**
+   * Session-method overrides that replace or wrap reflective invocation.
+   * Registered once at construction; the invoke command dispatches through
+   * this table before falling back to reflection, so special routing stays
+   * declarative instead of growing an if-chain in the request handler.
+   */
+  private invokeOverrides = new Map<
+    string,
+    (client: DebugProtocol, sid: string, args: unknown[]) => Promise<unknown>
+  >([
+    [
+      "enableBreakpoint",
+      (_client, sid, args) =>
+        this.manager
+          .enableBreakpoint(String(args[0] ?? ""), sid)
+          .then(() => null),
+    ],
+    [
+      "disableBreakpoint",
+      (_client, sid, args) =>
+        this.manager
+          .disableBreakpoint(String(args[0] ?? ""), sid)
+          .then(() => null),
+    ],
+    [
+      "resume",
+      async (client, sid, args) => {
+        const resume = (client as unknown as Record<string, unknown>)[
+          "resume"
+        ] as (...a: unknown[]) => Promise<unknown>;
+        const result = await resume.apply(client, args);
+        // Track the paused state so logpoint auto-continue can be folded
+        // across consumers: a successful resume means the target runs again.
+        this.pausedStates.set(sid, false);
+        return result;
+      },
+    ],
+  ]);
 
   constructor(options: DaemonServerOptions = {}, manager?: SessionManager) {
     this.manager = manager ?? new SessionManager();
@@ -179,6 +222,7 @@ export class DaemonServer {
 
   private async closeSession(id: string): Promise<void> {
     const backend = this.backends.get(id);
+    const client = this.manager.getSession(id)?.client;
     try {
       if (backend) {
         await backend.close();
@@ -197,6 +241,11 @@ export class DaemonServer {
     this.awaitChains.delete(id);
     this.pausedStates.delete(id);
     this.logpointChains.delete(id);
+    // Detach the push handler before the client is dropped so a re-created
+    // session with the same client never double-delivers into a dead buffer.
+    if (this.pushSessions.delete(id) && client && isEventPushCapable(client)) {
+      client.setEventHandler(null);
+    }
     const activeAwait = this.activeAwaits.get(id);
     if (activeAwait !== undefined) {
       activeAwait.abort();
@@ -274,6 +323,13 @@ export class DaemonServer {
     const backend = this.backends.get(id);
     this.drainTargetOutput(id, backend);
     const source: EventSource = backend?.eventSource ?? (client as EventSource);
+    if (this.pushSessions.has(id)) {
+      // Events are delivered straight into the buffer by the push handler
+      // (enableEventPush); keep the poll cadence only for target-output
+      // draining so the shared poll loop does not spin.
+      await sleep(this.pollIntervalMs);
+      return;
+    }
     if (!source.isConnected()) {
       // A disconnected session must not spin the poll loop. Yield to the
       // event loop so IPC commands and timers remain responsive.
@@ -463,6 +519,28 @@ export class DaemonServer {
     }
   }
 
+  /**
+   * Register the session's protocol client as an event-push consumer when
+   * it supports it (EventPushCapable). Push-fed sessions no longer need the
+   * per-session `waitForEvent` poll: decoded events land in the buffer
+   * immediately, and `pollSession` only keeps draining target output.
+   */
+  private enableEventPush(sessionId: string): void {
+    const backend = this.backends.get(sessionId);
+    const client = this.manager.getClient(sessionId);
+    if (!client) return;
+    const source: EventSource = backend?.eventSource ?? (client as EventSource);
+    if (!isEventPushCapable(source)) return;
+    source.setEventHandler((event) => {
+      try {
+        this.pushEvent(sessionId, event as DebugEvent);
+      } catch {
+        // Buffer overflow handling must not break the protocol reader loop
+      }
+    });
+    this.pushSessions.add(sessionId);
+  }
+
   /** Serialize logpoint auto-continue per session (independent of the await lock) */
   private async withLogpointLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
     const previous = this.logpointChains.get(sessionId) ?? Promise.resolve();
@@ -609,6 +687,7 @@ export class DaemonServer {
         );
         this.buffers.set(sessionId, new EventBuffer(this.capacity));
         this.outputCursors.set(sessionId, 0);
+        this.enableEventPush(sessionId);
         if (conn) this.boundSessions.set(conn, sessionId);
         return {
           sessionId,
@@ -692,29 +771,31 @@ export class DaemonServer {
         const { id: sid, client } = this.requireSession(req, conn);
         const method = params["method"] as string | undefined;
         const args = (params["args"] as unknown[] | undefined) ?? [];
-        if (!method || !INVOKE_WHITELIST.includes(method)) {
+        const spec = method === undefined ? undefined : INVOKE_METHODS.find((m) => m.method === method);
+        if (!method || !spec) {
           throw new CommandError("method_not_allowed", `Method '${method ?? ""}' is not allowed for remote invocation`);
         }
-        // Route enable/disable through the daemon-side SessionManager so the
-        // simulated fallback (remove+cache / re-set) persists across CLI runs.
-        if (method === "enableBreakpoint" || method === "disableBreakpoint") {
-          const bpId = String(args[0] ?? "");
-          if (method === "enableBreakpoint") {
-            await this.manager.enableBreakpoint(bpId, sid);
-          } else {
-            await this.manager.disableBreakpoint(bpId, sid);
-          }
-          return null;
+        // Declarative capability gate: extended methods are rejected before
+        // reaching the protocol client when the session lacks the feature.
+        if (
+          spec.requiresFeature !== undefined &&
+          !hasFeature(client as ExtendedDebugProtocol, spec.requiresFeature)
+        ) {
+          throw new CommandError("unsupported_operation", `Method '${method}' is not supported by this session`);
+        }
+        // Overrides first: enable/disable breakpoints go through the
+        // daemon-side SessionManager so the simulated fallback
+        // (remove+cache / re-set) persists across CLI runs; resume updates
+        // the paused-state bookkeeping used by logpoint auto-continue.
+        const override = this.invokeOverrides.get(method);
+        if (override) {
+          return serializeValue(await override(client, sid, args));
         }
         const fn = (client as unknown as Record<string, unknown>)[method];
         if (typeof fn !== "function") {
           throw new CommandError("unsupported_operation", `Method '${method}' is not supported by this session`);
         }
-        const result = await (fn as (...a: unknown[]) => unknown).apply(client, args);
-        // Track the paused state so logpoint auto-continue can be folded
-        // across consumers: a successful resume means the target runs again.
-        if (method === "resume") this.pausedStates.set(sid, false);
-        return serializeValue(result);
+        return serializeValue(await (fn as (...a: unknown[]) => unknown).apply(client, args));
       }
 
       case DaemonCommands.waitForEvent: {

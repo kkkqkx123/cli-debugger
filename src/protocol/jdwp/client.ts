@@ -74,6 +74,8 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
   private replyWaiters: ReplyWaiter[] = [];
   private eventQueue: DebugEvent[] = [];
   private eventWaiters: EventWaiter[] = [];
+  /** Active push consumer; non-null while the daemon pushes events */
+  private eventHandler: ((event: DebugEvent) => void) | null = null;
   private commandChain: Promise<unknown> = Promise.resolve();
 
   constructor(config: DebugConfig) {
@@ -1072,6 +1074,15 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
     return this.eventQueue.splice(0);
   }
 
+  /**
+   * Register an event-push consumer (EventPushCapable). While a handler is
+   * set, decoded events are delivered straight to it and never enter the
+   * queue; passing null restores waitForEvent/drainEvents semantics.
+   */
+  setEventHandler(handler: ((event: DebugEvent) => void) | null): void {
+    this.eventHandler = handler;
+  }
+
   // ==================== Private Methods ====================
 
   private async executeCommand<T>(
@@ -1176,6 +1187,17 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
   }
 
   private enqueueEvent(decoded: DebugEvent): void {
+    if (this.eventHandler !== null) {
+      // Consumer mode: the event belongs to the push consumer and must not
+      // re-enter the queue. Failures in the consumer (e.g. buffer overflow
+      // bookkeeping) must not break the socket reader loop.
+      try {
+        this.eventHandler(decoded);
+      } catch {
+        // Swallow consumer errors; the session keeps decoding events.
+      }
+      return;
+    }
     const waiter = this.eventWaiters.shift();
     if (waiter) {
       clearTimeout(waiter.timer);

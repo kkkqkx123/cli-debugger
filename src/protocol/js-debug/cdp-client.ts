@@ -97,6 +97,10 @@ export class CdpDebugClient {
   protected lastException: PausedParams["data"] | null = null;
   protected expectedPause = false;
   protected eventQueue: DebugEvent[] = [];
+  /** Waiters woken when a new event is enqueued or the connection drops */
+  private eventWaiters: Array<{ wake: () => void; timer: ReturnType<typeof setTimeout> }> = [];
+  /** Active push consumer; non-null while a push consumer owns the events */
+  private eventHandler: ((event: DebugEvent) => void) | null = null;
   /** Recent output seen through the Runtime domain, for cross-domain dedupe */
   private recentConsoleOutput = new Map<string, number>();
   /** Recent output seen through the Log domain, for cross-domain dedupe */
@@ -171,6 +175,7 @@ export class CdpDebugClient {
       this.transport = null;
       await transport.close();
     }
+    this.wakeEventWaiters();
     this.paused = false;
     this.pausedCallFrames = [];
     this.breakpointMap.clear();
@@ -694,11 +699,14 @@ export class CdpDebugClient {
       return this.eventQueue.shift() ?? null;
     }
     if (!this.connected) return null;
+    // Sleep until an event arrives (enqueueEvent wakes us) or the deadline
+    // expires instead of busy-polling the queue.
     while (Date.now() - startTime < effectiveTimeout) {
       if (this.eventQueue.length > 0) {
         return this.eventQueue.shift() ?? null;
       }
-      await delay(50);
+      if (!this.connected) return null;
+      await this.waitForEventChange(effectiveTimeout - (Date.now() - startTime));
     }
     return null;
   }
@@ -717,7 +725,10 @@ export class CdpDebugClient {
       const event = this.eventQueue.shift() ?? null;
       if (event === null) {
         if (!this.connected) break;
-        await delay(50);
+        // Sleep until a new event is enqueued instead of busy-polling;
+        // re-queued skipped events do not wake waiters, so consumers that
+        // are still filtering cannot observe their own replay.
+        await this.waitForEventChange(effectiveTimeout - (Date.now() - startTime));
         continue;
       }
       if (!stopTypes.has(event.type)) {
@@ -733,6 +744,43 @@ export class CdpDebugClient {
 
   drainEvents(): DebugEvent[] {
     return this.eventQueue.splice(0);
+  }
+
+  /**
+   * Register an event-push consumer (EventPushCapable). While a handler is
+   * set, decoded events are delivered straight to it and never enter the
+   * queue; passing null restores waitForEvent/drainEvents semantics.
+   */
+  setEventHandler(handler: ((event: DebugEvent) => void) | null): void {
+    this.eventHandler = handler;
+  }
+
+  /**
+   * Resolve when the event queue changes (event enqueued, connection closed)
+   * or the timeout expires. The promise carries no payload: waiters must
+   * re-check queue state after waking.
+   */
+  private waitForEventChange(timeoutMs: number): Promise<void> {
+    if (timeoutMs <= 0) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const waiter = {
+        wake: () => {
+          clearTimeout(waiter.timer);
+          const index = this.eventWaiters.indexOf(waiter);
+          if (index >= 0) this.eventWaiters.splice(index, 1);
+          resolve();
+        },
+        timer: setTimeout(() => {}, 0) as ReturnType<typeof setTimeout>,
+      };
+      waiter.timer = setTimeout(waiter.wake, timeoutMs);
+      this.eventWaiters.push(waiter);
+    });
+  }
+
+  /** Wake all pending event waiters so they re-check queue/connection state */
+  private wakeEventWaiters(): void {
+    const waiters = this.eventWaiters.splice(0);
+    for (const waiter of waiters) waiter.wake();
   }
 
   // ==================== Event Handlers ====================
@@ -891,10 +939,22 @@ export class CdpDebugClient {
   // ==================== Helpers ====================
 
   private enqueueEvent(event: DebugEvent): void {
+    if (this.eventHandler !== null) {
+      // Consumer mode: the event belongs to the push consumer and must not
+      // re-enter the queue. Consumer failures must not break the CDP event
+      // pipeline.
+      try {
+        this.eventHandler(event);
+      } catch {
+        // Swallow consumer errors; the session keeps processing events.
+      }
+      return;
+    }
     if (this.eventQueue.length >= 1000) {
       this.eventQueue.shift();
     }
     this.eventQueue.push(event);
+    this.wakeEventWaiters();
   }
 
   private mapStopReason(reason: string): DebugEvent["type"] {
@@ -1014,10 +1074,6 @@ function parseLocation(location: string): { sourcePath: string; line: number } {
     return { sourcePath: location, line: 1 };
   }
   return { sourcePath: location.substring(0, colonIndex), line };
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 // urlToHttpOptions is imported for parity with inspector options handling

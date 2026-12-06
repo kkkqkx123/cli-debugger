@@ -6,6 +6,9 @@
  * across the JSON transport.
  */
 
+import { FeatureNames } from "../protocol/extended.js";
+import type { FeatureName } from "../protocol/extended.js";
+
 // ─── Message Envelope ────────────────────────────────────────────────────────
 
 /**
@@ -63,40 +66,62 @@ export const DaemonCommands = {
 /** How the await command resolves its starting sequence watermark. */
 export type AwaitMode = "since" | "new" | "all";
 
-/** Methods allowed to be invoked on a session client via the Invoke command */
-export const INVOKE_WHITELIST: readonly string[] = [
-  "threads",
-  "stack",
-  "threadState",
-  "suspend",
-  "resume",
-  "stepInto",
-  "stepOver",
-  "stepOut",
-  "setBreakpoint",
-  "removeBreakpoint",
-  "clearBreakpoints",
-  "breakpoints",
-  "locals",
-  "fields",
-  "setField",
-  "version",
-  "capabilities",
-  "protocolName",
-  "supportedLanguages",
-  "isConnected",
-  "eval",
-  "enableBreakpoint",
-  "disableBreakpoint",
-  "getBreakpointInfo",
-  "expandVariable",
-  "getTargetMetadata",
-  "getTypeInfo",
-  "getSymbol",
-  "getThreadBatchInfo",
-  "resolvePerfTargetHint",
-  "supportsPerf",
+/** One entry of the declarative invoke surface */
+export interface InvokeMethodSpec {
+  /** Method name allowed in the invoke command */
+  method: string;
+  /**
+   * Extended feature (FeatureNames) the target session must support.
+   * Sessions lacking the feature are rejected with `unsupported_operation`
+   * before the call reaches the protocol client. Methods routed through
+   * daemon-side overrides (enable/disable breakpoint) deliberately have no
+   * feature gate: the SessionManager simulates them for every protocol.
+   */
+  requiresFeature?: FeatureName;
+}
+
+/**
+ * Declarative invoke surface, checked by the daemon before dispatching to a
+ * session client. `INVOKE_WHITELIST` is derived from this list.
+ */
+export const INVOKE_METHODS: readonly InvokeMethodSpec[] = [
+  { method: "threads" },
+  { method: "stack" },
+  { method: "threadState" },
+  { method: "suspend" },
+  { method: "resume" },
+  { method: "stepInto" },
+  { method: "stepOver" },
+  { method: "stepOut" },
+  { method: "setBreakpoint" },
+  { method: "removeBreakpoint" },
+  { method: "clearBreakpoints" },
+  { method: "breakpoints" },
+  { method: "locals" },
+  { method: "fields" },
+  { method: "setField" },
+  { method: "version" },
+  { method: "capabilities" },
+  { method: "protocolName" },
+  { method: "supportedLanguages" },
+  { method: "isConnected" },
+  { method: "eval", requiresFeature: FeatureNames.Eval },
+  { method: "enableBreakpoint" },
+  { method: "disableBreakpoint" },
+  { method: "getBreakpointInfo", requiresFeature: FeatureNames.ExtendedBreakpointInfo },
+  { method: "expandVariable", requiresFeature: FeatureNames.ExpandVariable },
+  { method: "getTargetMetadata", requiresFeature: FeatureNames.TargetMetadata },
+  { method: "getTypeInfo", requiresFeature: FeatureNames.TypeInfo },
+  { method: "getSymbol", requiresFeature: FeatureNames.SymbolInfo },
+  { method: "getThreadBatchInfo", requiresFeature: FeatureNames.ThreadBatchInfo },
+  { method: "resolvePerfTargetHint" },
+  { method: "supportsPerf" },
 ] as const;
+
+/** Methods allowed to be invoked on a session client via the Invoke command */
+export const INVOKE_WHITELIST: readonly string[] = INVOKE_METHODS.map(
+  (spec) => spec.method,
+);
 
 // ─── Value Serialization ─────────────────────────────────────────────────────
 

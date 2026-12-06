@@ -70,5 +70,26 @@ export interface DebugProtocol {
   waitForEvent(timeout?: number): Promise<DebugEvent | null>;
 }
 
+/**
+ * Optional event-push capability. Implementations that can hand decoded
+ * events directly to a consumer (instead of queueing them for
+ * `waitForEvent` polling) accept a handler via `setEventHandler`; a `null`
+ * handler restores queueing semantics. While a handler is registered,
+ * events are delivered exclusively to it and `waitForEvent`/`drainEvents`
+ * see no events.
+ */
+export interface EventPushCapable {
+  setEventHandler(handler: ((event: DebugEvent) => void) | null): void;
+}
+
+/** Type guard for the optional event-push capability */
+export function isEventPushCapable(client: unknown): client is EventPushCapable {
+  return (
+    typeof client === "object" &&
+    client !== null &&
+    typeof (client as EventPushCapable).setEventHandler === "function"
+  );
+}
+
 /** Plugin factory function type */
 export type ProtocolFactory = (config: DebugConfig) => DebugProtocol;
