@@ -18,6 +18,7 @@ import type {
   DebugEvent,
 } from "../../types/debug.js";
 import { APIError, ErrorType, ErrorCodes } from "../errors.js";
+import { EventChannel } from "../events.js";
 import { performHandshake } from "./handshake.js";
 import { decodeReplyPacket } from "./codec.js";
 import {
@@ -50,11 +51,6 @@ interface ReplyWaiter {
   timer: ReturnType<typeof setTimeout>;
 }
 
-interface EventWaiter {
-  resolve: (event: DebugEvent | null) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-
 /**
  * JDWP Client
  */
@@ -72,10 +68,8 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
   private readerCleanup: (() => void) | null = null;
   private replyQueue: BufferedReply[] = [];
   private replyWaiters: ReplyWaiter[] = [];
-  private eventQueue: DebugEvent[] = [];
-  private eventWaiters: EventWaiter[] = [];
-  /** Active push consumer; non-null while the daemon pushes events */
-  private eventHandler: ((event: DebugEvent) => void) | null = null;
+  /** Shared event pump: bounded queue (cap 2000), waiter wakeup, push consumer */
+  private events = new EventChannel(2000);
   private commandChain: Promise<unknown> = Promise.resolve();
 
   constructor(config: DebugConfig) {
@@ -1066,12 +1060,15 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
         { host: this.config.host, port: this.config.port },
       );
     }
-    return this.awaitEvent(timeout ?? this.config.timeout);
+    return this.events.waitForEvent(
+      timeout ?? this.config.timeout,
+      () => this.connected && this.readerStarted,
+    );
   }
 
   /** Drain events already decoded by the reader without waiting. */
   drainEvents(): DebugEvent[] {
-    return this.eventQueue.splice(0);
+    return this.events.drain();
   }
 
   /**
@@ -1080,7 +1077,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
    * queue; passing null restores waitForEvent/drainEvents semantics.
    */
   setEventHandler(handler: ((event: DebugEvent) => void) | null): void {
-    this.eventHandler = handler;
+    this.events.setEventHandler(handler);
   }
 
   // ==================== Private Methods ====================
@@ -1187,27 +1184,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
   }
 
   private enqueueEvent(decoded: DebugEvent): void {
-    if (this.eventHandler !== null) {
-      // Consumer mode: the event belongs to the push consumer and must not
-      // re-enter the queue. Failures in the consumer (e.g. buffer overflow
-      // bookkeeping) must not break the socket reader loop.
-      try {
-        this.eventHandler(decoded);
-      } catch {
-        // Swallow consumer errors; the session keeps decoding events.
-      }
-      return;
-    }
-    const waiter = this.eventWaiters.shift();
-    if (waiter) {
-      clearTimeout(waiter.timer);
-      waiter.resolve(decoded);
-      return;
-    }
-    this.eventQueue.push(decoded);
-    if (this.eventQueue.length > 2000) {
-      this.eventQueue.splice(0, this.eventQueue.length - 2000);
-    }
+    this.events.enqueue(decoded);
   }
 
   private failReader(err: Error): void {
@@ -1243,11 +1220,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
       clearTimeout(waiter.timer);
       waiter.reject(failure);
     }
-    const eventWaiters = this.eventWaiters.splice(0);
-    for (const waiter of eventWaiters) {
-      clearTimeout(waiter.timer);
-      waiter.resolve(null);
-    }
+    this.events.reset();
     this.replyQueue = [];
     this.readerBuffer = Buffer.alloc(0);
   }
@@ -1280,21 +1253,6 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
         );
       }, this.config.timeout);
       this.replyWaiters.push(waiter);
-    });
-  }
-
-  private awaitEvent(timeout: number): Promise<DebugEvent | null> {
-    const queued = this.eventQueue.shift();
-    if (queued) return Promise.resolve(queued);
-    if (timeout <= 0) return Promise.resolve(null);
-    return new Promise<DebugEvent | null>((resolve) => {
-      const waiter: EventWaiter = { resolve, timer: setTimeout(() => {}, 0) };
-      waiter.timer = setTimeout(() => {
-        const index = this.eventWaiters.indexOf(waiter);
-        if (index >= 0) this.eventWaiters.splice(index, 1);
-        resolve(null);
-      }, timeout);
-      this.eventWaiters.push(waiter);
     });
   }
 

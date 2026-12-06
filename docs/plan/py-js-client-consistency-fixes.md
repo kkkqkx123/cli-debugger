@@ -1,6 +1,6 @@
 # py-debug 与 js-debug 一致性修复计划
 
-> 状态：P0 已完成（2026-12-06）；P1 项引用既有重构计划，本次不执行。
+> 状态：P0 已完成（2026-12-06）；后续任务 T7（jdwp 事件队列对齐）已完成（2026-12-06）；其余 P1/结构重构项引用既有重构计划，本次不执行。
 
 ## 背景
 
@@ -67,11 +67,22 @@
 - `src/protocol/base.ts`：`DebugProtocol.setBreakpoint` 增加 JSDoc（condition fail 模式差异、hitCount→`=N` 语义、type 支持度差异）。
 - `src/protocol/js-debug/cdp-client.ts`：`threads()`/`capabilities()` 注释标注合成单线程与静态能力表的限制。
 
+## T7（已完成，2026-12-06）jdwp 事件队列对齐
+
+**问题**：`src/protocol/jdwp/client.ts` 维护了一份独立的事件队列实现（`eventQueue`/`eventWaiters`/`eventHandler`，上限 2000），与 T2 抽取的 `EventChannel`（DAP/CDP 已复用）重复，三协议的事件机制再次出现多份实现。
+
+**方案**：`JDWPClient` 改为组合 `new EventChannel(2000)`，`waitForEvent`/`drainEvents`/`setEventHandler`/`enqueueEvent` 全部委托；`stopReader` 断开时调用 `events.reset()` 唤醒等待者（`isConnected` 回调取 `connected && readerStarted`，唤醒后返回 `null`）。删除 `EventWaiter` 类型与 `awaitEvent` 私有方法。
+
+**行为保持不变项**：队列上限 2000、丢弃最旧事件、push consumer 模式事件不进队列且 consumer 异常被吞掉、`waitForEvent` 未连接时抛 `ConnectionClosed`、超时返回 `null`、断开时挂起等待者立即返回 `null`。
+
+**修改文件**：
+- `src/protocol/jdwp/client.ts`
+- `src/protocol/jdwp/__tests__/client-commands.test.ts`（新增 push consumer 委托用例）
+
 ## 后续任务（本次不执行）
 
 - **BaseDAPClient 拆分**（1729 行 → 门面 + session/breakpoints/execution/inspection/evaluation/metadata/extensions 模块）：见 `docs/plan/architecture-refactor-next-phase.md` 任务二。T2 完成后事件泵已抽出，拆分时可直接把 `events` 上下文纳入契约对象。本次不执行的原因：结构性大迁移需独立验证，避免与行为修复混在同一 patch。
 - **capabilities 运行时联动**：维持静态契约（理由见 T6），如未来 CLI 需要展示"当前可步进"，建议在 CLI 层结合 `threadState` 判断，而非改动 `capabilities()`。
-- **jdwp 事件队列对齐**：`src/protocol/jdwp/client.ts` 也有独立的队列实现（上限 2000、无 `waitForStopEvent`），行为与本次抽取的 `EventChannel` 有差异，需单独评估后迁移。
 
 ## 验收标准
 
@@ -80,3 +91,4 @@
 - js-debug 侧：移除/禁用一个 exception 断点不再清空其余过滤器；普通断点 enable 后恢复 CDP 断点而非污染异常过滤器。
 - DAPTransport 在多字节字符跨 chunk 时正确重组消息。
 - `EventChannel` 行为与原两份实现语义一致（daemon 侧 `setEventHandler`/`drainEvents` 消费方零改动）。
+- jdwp 事件队列迁移到 `EventChannel`（上限 2000）后，jdwp 既有事件测试全过、daemon 侧零改动。

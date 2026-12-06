@@ -421,6 +421,23 @@ describe("JDWPClient event pipeline", () => {
     expect(evt).toBeNull();
     await client.close();
   });
+
+  it("routes events to a push consumer registered via setEventHandler()", async () => {
+    const client = new JDWPClient(makeConfig());
+    await client.connect();
+    const serverSocket = clientSockets[clientSockets.length - 1];
+    const received: string[] = [];
+    client.setEventHandler((evt) => received.push(evt.type));
+    serverSocket!.write(
+      makeCommandPacket(9, 64, 100, compositeEventPayload(7 /* ThreadDeath */, 44, THREAD_B)),
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    expect(received).toEqual(["thread_death"]);
+    // Consumer mode: events never enter the queue drained by drainEvents()
+    expect(client.drainEvents()).toHaveLength(0);
+    client.setEventHandler(null);
+    await client.close();
+  });
 });
 
 describe("JDWPClient error handling", () => {

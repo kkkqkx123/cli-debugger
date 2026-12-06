@@ -63,11 +63,13 @@ src/protocol/jdwp/
 
 ---
 
-## 任务二：拆分 DAP 客户端
+## 任务二：拆分 DAP 客户端（已完成，2026-12-06）
 
-### 现状
+### 现状（拆分前）
 
 `src/protocol/dap/client.ts` 约 1672 行，`transport.ts` 已独立，但 `BaseDAPClient` 仍同时包含生命周期、事件泵、断点、执行、变量、求值、元数据与扩展命令。`py-debug` 与 `js-debug` 继承该类。
+
+> 已完成：已按目标结构拆分，`client.ts` 收敛为门面（369 行，≤400），各模块均 ≤500 行；现有 DAP、py-debug 测试全部通过。`helpers.ts` 承载 transport 请求/位置解析/线程 ID 映射等共享工具。
 
 ### 目标结构
 
