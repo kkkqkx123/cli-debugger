@@ -5,6 +5,8 @@
 export {
   frameEncode,
   frameDecoder,
+  exceedsFrameLimit,
+  MAX_FRAME_SIZE,
   resolveSocketPath,
   resolveProjectSocketPath,
   resolveTokenPath,

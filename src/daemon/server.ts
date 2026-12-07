@@ -20,7 +20,7 @@ import { isEventPushCapable } from "../protocol/base.js";
 import type { ExtendedDebugProtocol } from "../protocol/extended.js";
 import { hasFeature } from "../protocol/extended.js";
 import { APIError, serializeAPIError } from "../protocol/errors.js";
-import { createIpcServer, resolveSocketPath } from "../ipc/index.js";
+import { createIpcServer, exceedsFrameLimit, resolveSocketPath } from "../ipc/index.js";
 import type { IpcServerHandle, IpcConnection } from "../ipc/index.js";
 import { EventBuffer, STOP_EVENT_TYPES } from "./eventBuffer.js";
 import { createSessionBackend, OUTPUT_PROTOCOLS } from "./backend.js";
@@ -89,6 +89,8 @@ export class DaemonServer {
   private running = false;
   /** Set while stop() drains sessions; new debug/attach requests are rejected */
   private stopping = false;
+  /** In-flight request handlers awaited by stop() before tearing down connections */
+  private inflight = new Set<Promise<void>>();
   private pollPromise: Promise<void> | null = null;
   private capacity: number;
   private pollIntervalMs: number;
@@ -182,10 +184,7 @@ export class DaemonServer {
   async stop(): Promise<void> {
     if (!this.running) return;
     this.stopping = true;
-    // Yield one macrotask so requests already written to the socket are
-    // dispatched (and rejected with the typed "shutting_down" error) before
-    // the drain below tears the connections down.
-    await new Promise((resolve) => setImmediate(resolve));
+    await this.drainInflight();
     this.running = false;
     await shutdownIpcExtensions(this.domainState);
     if (this.idleTimer) {
@@ -221,6 +220,23 @@ export class DaemonServer {
       this.handle = null;
     }
     this.onStoppedCallback?.();
+  }
+
+  /** Wait for dispatched requests to finish so stop() answers instead of dropping them */
+  private async drainInflight(): Promise<void> {
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const deadline = Date.now() + 1000;
+    for (;;) {
+      if (this.inflight.size === 0) return;
+      if (Date.now() >= deadline) return;
+      try {
+        await Promise.race(Array.from(this.inflight));
+      } catch {
+        // Handler errors are already encoded into responses
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+    }
   }
 
   // ─── Session lifecycle ───
@@ -376,7 +392,31 @@ export class DaemonServer {
     if (!req || typeof req.id !== "number" || typeof req.command !== "string") {
       return;
     }
+    const task = this.handleConnectionRequest(conn, req).finally(() => {
+      this.inflight.delete(task);
+    });
+    this.inflight.add(task);
+    await task;
+  }
+
+  private async handleConnectionRequest(conn: IpcConnection, req: IpcRequest): Promise<void> {
     const response = await this.handleRequest(req, conn);
+    if (exceedsFrameLimit(response)) {
+      try {
+        conn.send({
+          id: req.id,
+          ok: false,
+          error: {
+            code: "response_too_large",
+            message: `IPC response exceeds maximum size`,
+          },
+          seq: response.seq,
+        });
+      } catch {
+        // Connection may have closed mid-request
+      }
+      return;
+    }
     try {
       conn.send(response);
     } catch (err) {

@@ -46,6 +46,8 @@ export interface FormatOptions {
   pattern?: string;
   /** Remove secrets from rendered values; enabled by default */
   redact?: boolean;
+  /** Thread id to mark as active; no marker is shown when absent */
+  activeId?: string;
 }
 
 /** Sections selectable for compact context rendering */
@@ -79,6 +81,8 @@ export interface ContextFormatOptions extends FormatOptions {
 
 const MAX_VALUE_LENGTH = 500;
 
+const MAX_ARRAY_PREVIEW = 10;
+
 function truncateValue(val: string, maxLen = MAX_VALUE_LENGTH): string {
   if (val.length <= maxLen) return val;
   return val.slice(0, maxLen) + `... [truncated, ${val.length} chars total]`;
@@ -87,10 +91,37 @@ function truncateValue(val: string, maxLen = MAX_VALUE_LENGTH): string {
 function formatVariableValue(v: Variable, options: FormatOptions): string {
   if (v.isNull) return options.color ? "\x1b[31mnull\x1b[0m" : "null";
   if (options.redact !== false && isSensitiveKey(v.name)) return "[redacted]";
+  const maxValue = options.maxValueLength ?? MAX_VALUE_LENGTH;
+  const maxArray = options.maxArrayPreview ?? MAX_ARRAY_PREVIEW;
+  if (Array.isArray(v.value)) {
+    const items = options.redact === false ? v.value : (redactDeepValue(v.value) as unknown[]);
+    const preview = items.length > maxArray
+      ? [...items.slice(0, maxArray), `... [${items.length - maxArray} more items]`]
+      : items;
+    let text: string;
+    try {
+      text = JSON.stringify(preview);
+    } catch {
+      text = String(preview);
+    }
+    if (options.truncate !== false) text = truncateValue(text, maxValue);
+    return text;
+  }
+  if (typeof v.value === "object" && v.value !== null) {
+    const cleaned = options.redact === false ? v.value : redactDeepValue(v.value);
+    let text: string;
+    try {
+      text = JSON.stringify(cleaned);
+    } catch {
+      text = String(cleaned as unknown);
+    }
+    if (options.truncate !== false) text = truncateValue(text, maxValue);
+    return text;
+  }
   let val = String(v.value);
   if (options.redact !== false) val = redactContent(val);
   if (options.truncate !== false) {
-    val = truncateValue(val, options.maxValueLength ?? MAX_VALUE_LENGTH);
+    val = truncateValue(val, maxValue);
   }
   return val;
 }
@@ -110,7 +141,7 @@ function matchesPattern(text: string, pattern: string | undefined): boolean {
 
 /** Whether a variable name looks like it holds a secret */
 function isSensitiveKey(name: string): boolean {
-  return /password|secret|token|credential/i.test(name);
+  return /password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|bearer|authorization/i.test(name);
 }
 
 /** Remove home directories and credential query fragments from shown text */
@@ -120,9 +151,27 @@ function redactContent(text: string): string {
   if (home !== undefined && home !== "") {
     out = out.split(home).join("~");
   }
-  out = out.replace(/([?&](?:password|secret|token)=)[^&\s]+/gi, "$1[redacted]");
-  out = out.replace(/(password["']?\s*[:=]\s*["']?)([^"',\s}]+)/gi, "$1[redacted]");
+  out = out.replace(/([?&](?:password|passwd|secret|token|credential|api[_-]?key|auth[_-]?token)=)[^&\s]+/gi, "$1[redacted]");
+  out = out.replace(/((?:password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|bearer|authorization)["']?\s*[:=]\s*["']?)([^"',\s}]+)/gi, "$1[redacted]");
   return out;
+}
+
+/** Recursively redact nested objects while keeping their shape usable */
+function redactDeepValue(value: unknown): unknown {
+  if (typeof value === "string") return redactContent(value);
+  if (Array.isArray(value)) return value.map(redactDeepValue);
+  if (typeof value === "object" && value !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (isSensitiveKey(key)) {
+        out[key] = "[redacted]";
+      } else {
+        out[key] = redactDeepValue(entry);
+      }
+    }
+    return out;
+  }
+  return value;
 }
 
 function indent(text: string, level: number): string {
@@ -220,7 +269,9 @@ export function createFormat() {
           ? (opts.color ? " \x1b[33m->\x1b[0m" : " ->")
           : "   ";
         const native = f.isNative ? " [native]" : "";
-        return `${marker} #${i} ${f.method} at ${f.location}:${f.line}${native}`;
+        const method = opts.redact === false ? f.method : redactContent(f.method);
+        const location = opts.redact === false ? f.location : redactContent(f.location);
+        return `${marker} #${i} ${method} at ${location}:${f.line}${native}`;
       });
       return indent(lines.join("\n"), opts.indent ?? 0);
     },
@@ -248,16 +299,17 @@ export function createFormat() {
         return opts.color ? "\x1b[90m(no threads)\x1b[0m" : "(no threads)";
       }
 
-      // Use first thread as active marker if no context
-      const activeId = display[0]?.id;
+      const activeId = opts.activeId;
       const lines = display.map((t) => {
-        const marker = t.id === activeId
+        const isActive = activeId !== undefined && t.id === activeId;
+        const marker = isActive
           ? (opts.color ? " \x1b[33m*\x1b[0m" : " *")
           : "  ";
         const status = t.isSuspended
           ? (opts.color ? "\x1b[31mSUSPENDED\x1b[0m" : "SUSPENDED")
           : "RUNNING";
-        return `${marker} ${t.id}: ${t.name} [${status}]`;
+        const name = opts.redact === false ? t.name : redactContent(t.name);
+        return `${marker} ${t.id}: ${name} [${status}]`;
       });
       return indent(lines.join("\n"), opts.indent ?? 0);
     },
@@ -293,8 +345,10 @@ export function createFormat() {
         const status = bp.enabled
           ? (opts.color ? "\x1b[32menabled\x1b[0m" : "enabled")
           : (opts.color ? "\x1b[31mdisabled\x1b[0m" : "disabled");
-        const cond = bp.condition ? ` condition: "${bp.condition}"` : "";
-        return `${bp.id}: ${bp.location} ${status} (hits: ${bp.hitCount})${cond}`;
+        const location = opts.redact === false ? bp.location : redactContent(bp.location);
+        const rawCond = bp.condition ? ` condition: "${bp.condition}"` : "";
+        const cond = opts.redact === false ? rawCond : redactContent(rawCond);
+        return `${bp.id}: ${location} ${status} (hits: ${bp.hitCount})${cond}`;
       });
       return indent(lines.join("\n"), opts.indent ?? 0);
     },

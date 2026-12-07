@@ -60,8 +60,8 @@ function redactContent(text: string): string {
   if (home !== undefined && home !== "") {
     out = out.split(home).join("~");
   }
-  out = out.replace(/([?&](?:password|secret|token)=)[^&\s]+/gi, "$1[redacted]");
-  out = out.replace(/(password["']?\s*[:=]\s*["']?)([^"',\s}]+)/gi, "$1[redacted]");
+  out = out.replace(/([?&](?:password|passwd|secret|token|credential|api[_-]?key|auth[_-]?token)=)[^&\s]+/gi, "$1[redacted]");
+  out = out.replace(/((?:password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|bearer|authorization)["']?\s*[:=]\s*["']?)([^"',\s}]+)/gi, "$1[redacted]");
   return out;
 }
 
@@ -72,7 +72,7 @@ function formatOutputLine(text: string, options: OutputQueryOptions): string {
   const maxLength = options.maxLength;
   if (maxLength !== undefined && Number.isFinite(maxLength) && maxLength >= 0 && out.length > Math.max(0, Math.floor(maxLength))) {
     const limit = Math.max(0, Math.floor(maxLength));
-    out = out.slice(0, limit) + `... [truncated, ${text.length} chars total]`;
+    out = out.slice(0, limit) + `... [truncated, ${out.length} chars total]`;
   }
   return out;
 }
@@ -91,6 +91,9 @@ const DEDUPE_WINDOW_MS = 1000;
  * protocol and through the target process stream. Lines observed from the
  * opposite source within the dedupe window are suppressed, while repeated
  * lines from the same source are preserved.
+ *
+ * Query limits take the most recent lines (tail consumption for logs),
+ * unlike list views elsewhere which take the head.
  */
 export class OutputCollector {
   private lines: OutputLine[] = [];

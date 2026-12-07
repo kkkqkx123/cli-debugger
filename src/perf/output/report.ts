@@ -18,7 +18,6 @@ export interface PerfReporterOptions {
 /** Options for report rendering */
 export interface ReportRenderOptions {
   redact?: boolean;
-  includeBaseline?: boolean;
 }
 
 /** Options for report saving */
@@ -104,7 +103,7 @@ export function redactValue(value: unknown): unknown {
   if (typeof value === "object" && value !== null) {
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (/password|secret|token|credential/i.test(key)) {
+      if (/password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|bearer|authorization/i.test(key)) {
         out[key] = "[redacted]";
       } else {
         out[key] = redactValue(entry);
@@ -122,8 +121,8 @@ function redactString(value: string): string {
     result = result.split(home).join("~");
   }
   result = result.replace(/(jdbc:[^?\s]*\?[^#\s]*?password=)[^&\s]+/gi, "$1[redacted]");
-  result = result.replace(/([?&](?:password|secret|token)=)[^&\s]+/gi, "$1[redacted]");
-  result = result.replace(/(password["']?\s*[:=]\s*["']?)([^"',\s}]+)/gi, "$1[redacted]");
+  result = result.replace(/([?&](?:password|passwd|secret|token|credential|api[_-]?key|auth[_-]?token)=)[^&\s]+/gi, "$1[redacted]");
+  result = result.replace(/((?:password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|bearer|authorization)["']?\s*[:=]\s*["']?)([^"',\s}]+)/gi, "$1[redacted]");
   return result;
 }
 

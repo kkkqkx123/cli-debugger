@@ -135,7 +135,7 @@ function truncateVariables(vars: Array<{ name: string; type: string; value: unkn
       return v;
     }
     if (Array.isArray(v.value)) {
-      const cleanedItems = v.value.map((item) => typeof item === "string" && redact ? redactContent(item) : item);
+      const cleanedItems = redact ? (redactDeepValue(v.value) as unknown[]) : v.value;
       if (cleanedItems.length > maxArray) {
         const items = cleanedItems.slice(0, maxArray);
         return { ...v, value: [...items, `... [${cleanedItems.length - maxArray} more items]`] };
@@ -143,6 +143,11 @@ function truncateVariables(vars: Array<{ name: string; type: string; value: unkn
       if (cleanedItems.some((item, i) => item !== (v.value as unknown[])[i])) {
         return { ...v, value: cleanedItems };
       }
+      return v;
+    }
+    if (typeof v.value === "object" && v.value !== null) {
+      if (!redact) return v;
+      return { ...v, value: redactDeepValue(v.value) };
     }
     return v;
   });
@@ -163,7 +168,7 @@ function matchesPattern(haystack: string, pattern: string | undefined): boolean 
 
 /** Whether a variable name looks like it holds a secret */
 function isSensitiveKey(name: string): boolean {
-  return /password|secret|token|credential/i.test(name);
+  return /password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|bearer|authorization/i.test(name);
 }
 
 /** Remove home directories and credential query fragments from shown text */
@@ -173,9 +178,40 @@ function redactContent(text: string): string {
   if (home !== undefined && home !== "") {
     out = out.split(home).join("~");
   }
-  out = out.replace(/([?&](?:password|secret|token)=)[^&\s]+/gi, "$1[redacted]");
-  out = out.replace(/(password["']?\s*[:=]\s*["']?)([^"',\s}]+)/gi, "$1[redacted]");
+  out = out.replace(/([?&](?:password|passwd|secret|token|credential|api[_-]?key|auth[_-]?token)=)[^&\s]+/gi, "$1[redacted]");
+  out = out.replace(/((?:password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|bearer|authorization)["']?\s*[:=]\s*["']?)([^"',\s}]+)/gi, "$1[redacted]");
   return out;
+}
+
+/** Recursively redact nested objects while keeping their shape usable */
+function redactDeepValue(value: unknown): unknown {
+  if (typeof value === "string") return redactContent(value);
+  if (Array.isArray(value)) return value.map(redactDeepValue);
+  if (typeof value === "object" && value !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (isSensitiveKey(key)) {
+        out[key] = "[redacted]";
+      } else {
+        out[key] = redactDeepValue(entry);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Render a variable value for text output without losing object shape */
+function stringifyDisplayValue(value: unknown, maxValue: number): string {
+  if (typeof value === "string") return truncateValue(value, maxValue);
+  if (typeof value === "object" && value !== null) {
+    try {
+      return truncateValue(JSON.stringify(value), maxValue);
+    } catch {
+      return truncateValue(String(value), maxValue);
+    }
+  }
+  return truncateValue(String(value), maxValue);
 }
 
 /** Resolve per-write value caps, treating missing or negative input as the default */
@@ -323,31 +359,45 @@ export function writeSummary(ctx: AutoContext, mode: OutputMode, noColor?: boole
 function writeJsonContext(ctx: AutoContext, view: ContextView, redact: boolean): void {
   const output: Record<string, unknown> = {};
   const caps = resolveValueCaps(view);
-  const cleanLines = (lines: string[]): string[] => redact ? lines.map(redactContent) : lines;
+  const cleanLines = (lines: string[]): string[] => {
+    const cleaned = redact ? lines.map(redactContent) : lines;
+    return cleaned.slice(0, MAX_OUTPUT_LINES);
+  };
+  const cleanFrame = (frame: { method: string; location: string }): { method: string; location: string } => redact
+    ? { method: redactContent(frame.method), location: redactContent(frame.location) }
+    : { method: frame.method, location: frame.location };
 
   if (ctx.thread) {
-    output["thread"] = ctx.thread;
+    output["thread"] = redact ? { ...ctx.thread, name: redactContent(ctx.thread.name) } : ctx.thread;
   }
   if (ctx.location) {
-    output["location"] = ctx.location;
+    output["location"] = redact
+      ? { ...ctx.location, file: redactContent(ctx.location.file), method: redactContent(ctx.location.method) }
+      : ctx.location;
   }
   if (ctx.sourceContext) {
-    output["sourceContext"] = truncateLines(cleanLines(ctx.sourceContext));
+    output["sourceContext"] = cleanLines(ctx.sourceContext);
   }
   if (ctx.locals) {
     output["locals"] = truncateVariables(ctx.locals, caps.maxValue, caps.maxArray, redact);
   }
   if (ctx.stack) {
-    output["stack"] = ctx.stack;
+    output["stack"] = redact ? ctx.stack.map((f) => ({ ...f, ...cleanFrame(f) })) : ctx.stack;
   }
   if (ctx.output && ctx.output.length > 0) {
-    output["output"] = truncateLines(cleanLines(ctx.output));
+    output["output"] = cleanLines(ctx.output);
   }
   if (ctx.threads) {
-    output["threads"] = ctx.threads;
+    output["threads"] = redact ? ctx.threads.map((t) => ({ ...t, name: redactContent(t.name) })) : ctx.threads;
   }
   if (ctx.breakpoints) {
-    output["breakpoints"] = ctx.breakpoints;
+    output["breakpoints"] = redact
+      ? ctx.breakpoints.map((bp) => ({
+        ...bp,
+        location: redactContent(bp.location),
+        ...(bp.condition === undefined ? {} : { condition: redactContent(bp.condition) }),
+      }))
+      : ctx.breakpoints;
   }
 
   process.stdout.write(JSON.stringify(output, null, 2) + "\n");
@@ -365,13 +415,16 @@ function writeTextContext(ctx: AutoContext, view: ContextView, colorEnabled = tr
   if (ctx.thread) {
     const t = ctx.thread;
     const status = t.isSuspended ? "SUSPENDED" : "RUNNING";
-    out(`\x1b[1mThread:\x1b[0m ${t.id} - ${t.name} [${status}]\n`);
+    const name = redact ? redactContent(t.name) : t.name;
+    out(`\x1b[1mThread:\x1b[0m ${t.id} - ${name} [${status}]\n`);
   }
 
   // Location
   if (ctx.location) {
     const loc = ctx.location;
-    out(`\x1b[1mLocation:\x1b[0m ${loc.file}:${loc.line} (${loc.method})\n`);
+    const file = redact ? redactContent(loc.file) : loc.file;
+    const method = redact ? redactContent(loc.method) : loc.method;
+    out(`\x1b[1mLocation:\x1b[0m ${file}:${loc.line} (${method})\n`);
   }
 
   // Source context
@@ -388,7 +441,7 @@ function writeTextContext(ctx: AutoContext, view: ContextView, colorEnabled = tr
     out(`\x1b[1mVariables:\x1b[0m\n`);
     const truncated = truncateVariables(ctx.locals, caps.maxValue, caps.maxArray, redact);
     for (const v of truncated) {
-      const val = v.isNull ? "\x1b[31mnull\x1b[0m" : truncateValue(String(v.value), caps.maxValue);
+      const val = v.isNull ? "\x1b[31mnull\x1b[0m" : stringifyDisplayValue(v.value, caps.maxValue);
       out(`  \x1b[90m${v.type}\x1b[0m ${v.name} = ${val}\n`);
     }
   } else if (ctx.locals) {
@@ -402,7 +455,9 @@ function writeTextContext(ctx: AutoContext, view: ContextView, colorEnabled = tr
       const f = ctx.stack[i];
       if (f) {
         const marker = i === 0 ? " \x1b[33m->\x1b[0m" : "   ";
-        out(`${marker} #${i} ${f.method} at ${f.location}:${f.line}\n`);
+        const method = redact ? redactContent(f.method) : f.method;
+        const location = redact ? redactContent(f.location) : f.location;
+        out(`${marker} #${i} ${method} at ${location}:${f.line}\n`);
       }
     }
   } else if (ctx.stack) {
@@ -424,7 +479,8 @@ function writeTextContext(ctx: AutoContext, view: ContextView, colorEnabled = tr
     for (const t of ctx.threads) {
       const marker = ctx.thread && t.id === ctx.thread.id ? " \x1b[33m*\x1b[0m" : "  ";
       const status = t.isSuspended ? "SUSPENDED" : "RUNNING";
-      out(`${marker} ${t.id}: ${t.name} [${status}]\n`);
+      const name = redact ? redactContent(t.name) : t.name;
+      out(`${marker} ${t.id}: ${name} [${status}]\n`);
     }
   }
 
@@ -433,7 +489,8 @@ function writeTextContext(ctx: AutoContext, view: ContextView, colorEnabled = tr
     out(`\x1b[1mBreakpoints:\x1b[0m\n`);
     for (const bp of ctx.breakpoints) {
       const status = bp.enabled ? "\x1b[32menabled\x1b[0m" : "\x1b[31mdisabled\x1b[0m";
-      out(`  ${bp.id}: ${bp.location} ${status} (hits: ${bp.hitCount})\n`);
+      const location = redact ? redactContent(bp.location) : bp.location;
+      out(`  ${bp.id}: ${location} ${status} (hits: ${bp.hitCount})\n`);
     }
   }
 

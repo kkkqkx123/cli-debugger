@@ -15,7 +15,7 @@ import path from "node:path";
 const HEADER_SIZE = 4;
 
 /** Maximum accepted frame payload size (32 MB) */
-const MAX_FRAME_SIZE = 32 * 1024 * 1024;
+export const MAX_FRAME_SIZE = 32 * 1024 * 1024;
 
 // ─── Frame Encoding ──────────────────────────────────────────────────────────
 
@@ -33,6 +33,52 @@ export function frameEncode(payload: object): Buffer {
   const header = Buffer.alloc(HEADER_SIZE);
   header.writeUInt32BE(body.length, 0);
   return Buffer.concat([header, body]);
+}
+
+/** Estimate whether a payload would exceed the frame limit without full encoding */
+export function exceedsFrameLimit(payload: unknown): boolean {
+  const seen = new Set<object>();
+  const stack: unknown[] = [payload];
+  let size = 0;
+  const account = (bytes: number): boolean => {
+    size += bytes;
+    return size > MAX_FRAME_SIZE;
+  };
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === null || current === undefined) {
+      if (account(4)) return true;
+      continue;
+    }
+    const kind = typeof current;
+    if (kind === "string") {
+      if (account(Buffer.byteLength(current as string, "utf8") + 2)) return true;
+      continue;
+    }
+    if (kind === "number" || kind === "boolean") {
+      if (account(24)) return true;
+      continue;
+    }
+    if (kind !== "object") continue;
+    const obj = current as Record<string, unknown>;
+    if (seen.has(obj)) continue;
+    seen.add(obj);
+    if (obj instanceof Date) {
+      if (account(30)) return true;
+      continue;
+    }
+    if (Array.isArray(obj)) {
+      if (account(2)) return true;
+      for (let i = obj.length - 1; i >= 0; i--) stack.push(obj[i]);
+      continue;
+    }
+    if (account(2)) return true;
+    for (const [key, entry] of Object.entries(obj)) {
+      if (account(Buffer.byteLength(key, "utf8") + 4)) return true;
+      stack.push(entry);
+    }
+  }
+  return false;
 }
 
 /**
