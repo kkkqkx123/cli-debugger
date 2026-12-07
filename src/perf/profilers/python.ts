@@ -128,7 +128,7 @@ export class PythonProfiler {
     const outputFile =
       options.outputFile ??
       `/tmp/py-spy-${target.pid}-${Date.now()}.speedscope.json`;
-    const result = await runPySpy(
+    await runPySpy(
       [
         "record",
         "--pid",
@@ -149,14 +149,47 @@ export class PythonProfiler {
           : { toolPaths: this.config.toolPaths }),
       },
     );
-    void result;
+    const durationMs = durationSecs * 1000;
+    let content: string;
+    try {
+      const { readFile } = await import("node:fs/promises");
+      content = await readFile(outputFile, "utf8");
+    } catch (error) {
+      throw new PerfError(
+        PerfErrorCode.OutputParseError,
+        `py-spy record produced no speedscope file: ${outputFile}`,
+        ["Verify the target process was running for the full duration."],
+        { cause: error },
+      );
+    }
+    let parsed: { foldedStacks: string[]; hotSpots: Array<{ symbol: string; percentage: number }> };
+    try {
+      const { parseSpeedscope } = await import("../parsers/common/speedscope.js");
+      parsed = parseSpeedscope(content);
+    } catch (error) {
+      throw new PerfError(
+        PerfErrorCode.OutputParseError,
+        "Failed to parse py-spy speedscope output",
+        ["Retry sampling with a longer duration on a busy process."],
+        { cause: error },
+      );
+    }
+    if (parsed.foldedStacks.length === 0) {
+      throw new PerfError(
+        PerfErrorCode.OutputParseError,
+        "py-spy record contained no samples",
+        ["Retry sampling with a longer duration on a busy process."],
+      );
+    }
     return {
       tool: "py-spy",
-      durationMs: durationSecs * 1000,
-      hotSpots: [],
-      foldedStacks: [
-        `py-spy record pid=${target.pid} ${durationSecs}s => ${outputFile} 1`,
-      ],
+      durationMs,
+      hotSpots: parsed.hotSpots.map((entry) => ({
+        function: entry.symbol,
+        totalMs: (entry.percentage / 100) * durationMs,
+        percentage: entry.percentage,
+      })),
+      foldedStacks: parsed.foldedStacks,
     };
   }
 

@@ -400,10 +400,19 @@ export class JvmProfiler {
         }
       }
     }
-    void durationMs;
+    const totalSamples = [...counts.values()].reduce((sum, value) => sum + value, 0);
+    if (totalSamples === 0) {
+      throw new PerfError(
+        PerfErrorCode.OutputParseError,
+        "async-profiler alloc produced no allocation samples",
+        ["Retry sampling on an allocating workload with a longer duration."],
+      );
+    }
+    // Collapsed alloc output carries sample counts, not byte sizes.
+    // sizeBytes mirrors the sample count so callers never mistake it for bytes.
     return {
-      tool: "tracemalloc",
-      peakBytes: 0,
+      tool: "async-profiler",
+      peakBytes: totalSamples,
       topAllocs: [...counts.entries()]
         .map(([location, count]) => ({ location, sizeBytes: count, count }))
         .sort((a, b) => b.sizeBytes - a.sizeBytes)

@@ -111,21 +111,14 @@ export async function gcAnalysis(
         ["Enable net/http/pprof in the target program."],
       );
     }
-    return {
-      runtime: target.runtime,
-      totalGcCount: 0,
-      totalPauseMs: 0,
-      avgPauseMs: 0,
-      maxPauseMs: 0,
-      pausePercent: 0,
-      findings: [
-        {
-          severity: "info",
-          code: "GC_METRICS_PARTIAL",
-          message: "Go GC metrics need runtime/metrics scraping; endpoint is reachable",
-        },
+    throw new (await import("../errors.js")).PerfError(
+      (await import("../errors.js")).PerfErrorCode.NotImplemented,
+      "Go GC metrics need runtime/metrics scraping",
+      [
+        "Scrape the pprof endpoint with runtime/metrics for GC counts and pauses.",
+        "Use traceAnalysis for scheduler and GC pause triage instead.",
       ],
-    };
+    );
   }
 
   return {

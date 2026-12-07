@@ -59,6 +59,7 @@ export interface MemoryProfile {
     | "heaptrack"
     | "gperftools"
     | "tracemalloc"
+    | "async-profiler"
     | "pprof-rs"
     | "dhat"
     | "dotnet-gcdump"

@@ -253,7 +253,18 @@ describe("cdpHeapSnapshot", () => {
     sendMock.mockResolvedValue({});
     onEventMock.mockImplementation((event: string, handler: (params: Record<string, unknown>) => void) => {
       if (event === "HeapProfiler.addHeapSnapshotChunk") {
-        handler({ chunk: '{"nodes": [1, 2], "strings": ["Object", "Array", ""]}' });
+        handler({
+          chunk: JSON.stringify({
+            snapshot: {
+              meta: {
+                node_fields: ["type", "name", "id", "self_size", "edge_count", "trace_node_id", "detachedness"],
+                node_types: [["hidden", "array", "string", "object", "code", "closure"]],
+              },
+            },
+            nodes: [3, 1, 1, 12, 0, 0, 0, 1, 2, 2, 10, 0, 0, 0],
+            strings: ["", "Object", "Array"],
+          }),
+        });
       }
     });
     const profiler = new NodeProfiler();
@@ -262,7 +273,7 @@ describe("cdpHeapSnapshot", () => {
     expect(sendMock).toHaveBeenCalledWith("HeapProfiler.takeHeapSnapshot", {
       reportProgress: false,
     });
-    expect(outcome.rows.map((row) => row.className)).toEqual(["Object", "Array"]);
+    expect(outcome.rows.map((row) => row.className)).toEqual(["object:Object", "array:Array"]);
     expect(outcome.totalBytes).toBe(22);
     expect(outcome.totalInstances).toBe(2);
     expect(closeMock).toHaveBeenCalled();
@@ -291,11 +302,36 @@ describe("cdpHeapSnapshot", () => {
     });
   });
 
+  it("raises OutputParseError when metadata is missing", async () => {
+    sendMock.mockResolvedValue({});
+    onEventMock.mockImplementation((event: string, handler: (params: Record<string, unknown>) => void) => {
+      if (event === "HeapProfiler.addHeapSnapshotChunk") {
+        handler({ chunk: '{"nodes": [1, 2], "strings": ["Object"]}' });
+      }
+    });
+    const profiler = new NodeProfiler();
+    await expect(profiler.cdpHeapSnapshot(cdpTarget)).rejects.toMatchObject({
+      code: PerfErrorCode.OutputParseError,
+      message: "CDP heap snapshot is missing node metadata",
+    });
+  });
+
   it("raises OutputParseError when the snapshot has no type entries", async () => {
     sendMock.mockResolvedValue({});
     onEventMock.mockImplementation((event: string, handler: (params: Record<string, unknown>) => void) => {
       if (event === "HeapProfiler.addHeapSnapshotChunk") {
-        handler({ chunk: '{"nodes": [], "strings": []}' });
+        handler({
+          chunk: JSON.stringify({
+            snapshot: {
+              meta: {
+                node_fields: ["type", "name", "id", "self_size", "edge_count", "trace_node_id", "detachedness"],
+                node_types: [["hidden", "array"]],
+              },
+            },
+            nodes: [],
+            strings: [],
+          }),
+        });
       }
     });
     const profiler = new NodeProfiler();

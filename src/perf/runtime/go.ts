@@ -3,6 +3,7 @@
  */
 
 import { GoProfiler } from "../profilers/go.js";
+import { PerfError, PerfErrorCode } from "../errors.js";
 import type { RuntimeProfilerProvider } from "./provider.js";
 
 /** Go provider backed by net/http/pprof */
@@ -28,21 +29,14 @@ export const goRuntimeProvider: RuntimeProfilerProvider = {
     if (!detected.enabled) {
       return null;
     }
-    return {
-      runtime: target.runtime,
-      totalGcCount: 0,
-      totalPauseMs: 0,
-      avgPauseMs: 0,
-      maxPauseMs: 0,
-      pausePercent: 0,
-      findings: [
-        {
-          severity: "info",
-          code: "GC_METRICS_PARTIAL",
-          message: "Go GC metrics need runtime/metrics scraping; endpoint is reachable",
-        },
+    throw new PerfError(
+      PerfErrorCode.NotImplemented,
+      "Go GC metrics need runtime/metrics scraping",
+      [
+        "Scrape the pprof endpoint with runtime/metrics for GC counts and pauses.",
+        "Use traceAnalysis for scheduler and GC pause triage instead.",
       ],
-    };
+    );
   },
   async threads(target, _options, context) {
     return new GoProfiler({ config: context.config }).goroutine(target);

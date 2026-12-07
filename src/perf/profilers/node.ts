@@ -297,13 +297,15 @@ function splitCdpEndpoint(endpoint: string): { host: string; port: number } {
 
 function heapSnapshotToHistogram(snapshot: string): HistogramResult {
   let parsed: {
-    nodes?: number[];
-    strings?: string[];
+    snapshot?: { meta?: { node_fields?: unknown; node_types?: unknown } };
+    nodes?: unknown;
+    strings?: unknown;
   };
   try {
     parsed = JSON.parse(snapshot) as {
-      nodes?: number[];
-      strings?: string[];
+      snapshot?: { meta?: { node_fields?: unknown; node_types?: unknown } };
+      nodes?: unknown;
+      strings?: unknown;
     };
   } catch (error) {
     throw new PerfError(
@@ -313,16 +315,66 @@ function heapSnapshotToHistogram(snapshot: string): HistogramResult {
       { cause: error },
     );
   }
-  const strings = Array.isArray(parsed.strings) ? parsed.strings : [];
+  const strings = Array.isArray(parsed.strings)
+    ? (parsed.strings.filter((entry): entry is string => typeof entry === "string"))
+    : [];
+  const nodes = Array.isArray(parsed.nodes)
+    ? (parsed.nodes.filter((entry): entry is number => typeof entry === "number"))
+    : [];
+  const nodeFields = parsed.snapshot?.meta?.node_fields;
+  const nodeTypes = parsed.snapshot?.meta?.node_types;
+  if (
+    !Array.isArray(nodeFields) ||
+    !nodeFields.every((entry): entry is string => typeof entry === "string") ||
+    !Array.isArray(nodeTypes) ||
+    !Array.isArray(nodeTypes[0])
+  ) {
+    throw new PerfError(
+      PerfErrorCode.OutputParseError,
+      "CDP heap snapshot is missing node metadata",
+      ["Retry the snapshot on an idle process with a supported Node version."],
+    );
+  }
+  const typeIndex = nodeFields.indexOf("type");
+  const nameIndex = nodeFields.indexOf("name");
+  const selfSizeIndex = nodeFields.indexOf("self_size");
+  if (typeIndex < 0 || nameIndex < 0 || selfSizeIndex < 0 || nodes.length === 0) {
+    throw new PerfError(
+      PerfErrorCode.OutputParseError,
+      "CDP heap snapshot contained no type entries",
+      ["Retry the snapshot on an idle process."],
+    );
+  }
+  const typeNames = (nodeTypes[0] as unknown[]).filter(
+    (entry): entry is string => typeof entry === "string",
+  );
+  const fieldCount = nodeFields.length;
+  if (nodes.length % fieldCount !== 0) {
+    throw new PerfError(
+      PerfErrorCode.OutputParseError,
+      "CDP heap snapshot nodes do not match metadata",
+      ["Retry the snapshot on an idle process."],
+    );
+  }
   const counts = new Map<string, { instances: number; bytes: number }>();
-  if (Array.isArray(parsed.nodes) && parsed.nodes.length > 0) {
-    // V8 heap snapshot nodes are a flat uint array; without meta we
-    // aggregate by string table entries as a best-effort histogram.
-    for (const name of strings.slice(0, 1000)) {
-      if (name !== "") {
-        counts.set(name, { instances: 1, bytes: name.length * 2 });
-      }
-    }
+  for (let offset = 0; offset < nodes.length; offset += fieldCount) {
+    const typeValue = nodes[offset + typeIndex] ?? -1;
+    const nameValue = nodes[offset + nameIndex] ?? -1;
+    const sizeValue = nodes[offset + selfSizeIndex] ?? 0;
+    const typeName =
+      typeof typeValue === "number" && typeNames[typeValue] !== undefined
+        ? (typeNames[typeValue] as string)
+        : `type_${String(typeValue)}`;
+    const rawName =
+      typeof nameValue === "number" && typeof strings[nameValue] === "string"
+        ? (strings[nameValue] as string)
+        : "";
+    const className = rawName === "" ? typeName : `${typeName}:${rawName}`;
+    const size = typeof sizeValue === "number" && sizeValue >= 0 ? sizeValue : 0;
+    const current = counts.get(className) ?? { instances: 0, bytes: 0 };
+    current.instances += 1;
+    current.bytes += size;
+    counts.set(className, current);
   }
   const rows = [...counts.entries()]
     .map(([className, value]) => ({
