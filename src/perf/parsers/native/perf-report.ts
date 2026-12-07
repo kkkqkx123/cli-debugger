@@ -12,12 +12,24 @@ const REPORT_ROW =
   /^\s*([\d.]+)%\s+([\d.]+)%\s+\S+\s+\S+\s+\[[a-z.]\]\s+(.+?)\s*$/;
 const FOLDED_LINE = /^(\S(?:.*\S)?)\s+(\d+)\s*$/;
 
+/** ASCII whitespace: folded tool output is machine-generated, never unicode-spaced. */
+function isFoldedSpace(code: number): boolean {
+  return code === 0x20 || (code >= 0x09 && code <= 0x0d);
+}
+
+function isFoldedDigit(code: number): boolean {
+  return code >= 0x30 && code <= 0x39;
+}
+
 function foldedFromHotSpots(
   hotSpots: Array<{ symbol: string; percentage: number }>,
   sampleCount: number,
 ): string[] {
   return hotSpots.map((entry) => {
-    const samples = Math.max(1, Math.round((entry.percentage / 100) * sampleCount));
+    const samples = Math.max(
+      1,
+      Math.round((entry.percentage / 100) * sampleCount),
+    );
     return `${entry.symbol} ${samples}`;
   });
 }
@@ -67,7 +79,9 @@ export function parsePerfReport(
 
   const total = sampleCount > 0 ? sampleCount : 1000;
   const folded =
-    foldedStacks.length > 0 ? foldedStacks : foldedFromHotSpots(hotSpots, total);
+    foldedStacks.length > 0
+      ? foldedStacks
+      : foldedFromHotSpots(hotSpots, total);
 
   return {
     tool: "perf",
@@ -90,22 +104,49 @@ export function parseFoldedStacks(
   let sampleCount = 0;
   const counts = new Map<string, number>();
 
+  // Manual scan instead of trim plus regex plus split: one pass finds the
+  // content range, the trailing count and the leaf frame without
+  // intermediate strings or arrays.
   for (const line of output.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed === "") {
+    let start = 0;
+    while (start < line.length && isFoldedSpace(line.charCodeAt(start))) {
+      start += 1;
+    }
+    let end = line.length - 1;
+    while (end >= start && isFoldedSpace(line.charCodeAt(end))) {
+      end -= 1;
+    }
+    if (end < start) {
       continue;
     }
-    const match = FOLDED_LINE.exec(trimmed);
-    if (match === null) {
+    let digitsStart = end;
+    while (
+      digitsStart >= start &&
+      isFoldedDigit(line.charCodeAt(digitsStart))
+    ) {
+      digitsStart -= 1;
+    }
+    if (digitsStart === end) {
       continue;
     }
-    const samples = Number.parseInt(match[2] ?? "0", 10);
+    let stackEnd = digitsStart;
+    while (stackEnd >= start && isFoldedSpace(line.charCodeAt(stackEnd))) {
+      stackEnd -= 1;
+    }
+    if (stackEnd < start) {
+      continue;
+    }
+    const samples = Number.parseInt(line.slice(digitsStart + 1, end + 1), 10);
     if (Number.isNaN(samples) || samples <= 0) {
       continue;
     }
-    foldedStacks.push(trimmed);
+    foldedStacks.push(line.slice(start, end + 1));
     sampleCount += samples;
-    const top = (match[1] ?? "").split(";").pop() ?? "";
+    const leafMark = line.lastIndexOf(";", stackEnd);
+    const top =
+      leafMark < start
+        ? line.slice(start, stackEnd + 1)
+        : line.slice(leafMark + 1, stackEnd + 1);
     counts.set(top, (counts.get(top) ?? 0) + samples);
   }
 

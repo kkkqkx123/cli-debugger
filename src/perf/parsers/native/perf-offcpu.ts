@@ -8,15 +8,25 @@
 import { PerfError, PerfErrorCode } from "../../errors.js";
 import type { LockProfile, OffCpuProfile } from "../../types/index.js";
 
-const FOLDED = /^(\S(?:.*\S)?)\s+(\d+)\s*$/;
-const LOCK_ROW =
-  /^\s*(.+?)\s+(\d+)\s+([\d.]+)\s*ms\s*$/;
+const LOCK_ROW = /^\s*(.+?)\s+(\d+)\s+([\d.]+)\s*ms\s*$/;
+
+/** ASCII whitespace: folded tool output is machine-generated, never unicode-spaced. */
+function isFoldedSpace(code: number): boolean {
+  return code === 0x20 || (code >= 0x09 && code <= 0x0d);
+}
+
+function isFoldedDigit(code: number): boolean {
+  return code >= 0x30 && code <= 0x39;
+}
 
 function topSymbol(stack: string): { symbol: string; waitReason?: string } {
-  const frames = stack.split(";");
-  const leaf = frames[frames.length - 1] ?? stack;
+  const leaf = stack.slice(stack.lastIndexOf(";") + 1);
   const trimmed = leaf.trim();
-  if (/^(schedule|__schedule|do_nanosleep|poll|epoll_wait|futex|read|recv)/i.test(trimmed)) {
+  if (
+    /^(schedule|__schedule|do_nanosleep|poll|epoll_wait|futex|read|recv)/i.test(
+      trimmed,
+    )
+  ) {
     return { symbol: trimmed, waitReason: trimmed };
   }
   return { symbol: trimmed === "" ? stack : trimmed };
@@ -31,22 +41,44 @@ export function parsePerfOffCpu(
   const counts = new Map<string, { ms: number; waitReason?: string }>();
   let total = 0;
 
+  // Manual scan instead of trim plus regex: one pass finds the content
+  // range and the trailing count without intermediate strings.
   for (const line of output.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed === "" || trimmed.startsWith("#")) {
+    let start = 0;
+    while (start < line.length && isFoldedSpace(line.charCodeAt(start))) {
+      start += 1;
+    }
+    let end = line.length - 1;
+    while (end >= start && isFoldedSpace(line.charCodeAt(end))) {
+      end -= 1;
+    }
+    if (end < start || line.charCodeAt(start) === 0x23) {
       continue;
     }
-    const match = FOLDED.exec(trimmed);
-    if (match === null || !(match[1]?.includes(";"))) {
+    let digitsStart = end;
+    while (
+      digitsStart >= start &&
+      isFoldedDigit(line.charCodeAt(digitsStart))
+    ) {
+      digitsStart -= 1;
+    }
+    if (digitsStart === end) {
       continue;
     }
-    const ms = Number.parseInt(match[2] ?? "0", 10);
+    let stackEnd = digitsStart;
+    while (stackEnd >= start && isFoldedSpace(line.charCodeAt(stackEnd))) {
+      stackEnd -= 1;
+    }
+    if (stackEnd < start || line.lastIndexOf(";", stackEnd) < start) {
+      continue;
+    }
+    const ms = Number.parseInt(line.slice(digitsStart + 1, end + 1), 10);
     if (Number.isNaN(ms) || ms <= 0) {
       continue;
     }
-    foldedStacks.push(trimmed);
+    foldedStacks.push(line.slice(start, end + 1));
     total += ms;
-    const { symbol, waitReason } = topSymbol(match[1] ?? "");
+    const { symbol, waitReason } = topSymbol(line.slice(start, stackEnd + 1));
     const entry = counts.get(symbol) ?? { ms: 0, waitReason };
     entry.ms += ms;
     if (entry.waitReason === undefined) {
@@ -68,7 +100,9 @@ export function parsePerfOffCpu(
       symbol,
       offCpuMs: value.ms,
       percentage: total === 0 ? 0 : (value.ms / total) * 100,
-      ...(value.waitReason === undefined ? {} : { waitReason: value.waitReason }),
+      ...(value.waitReason === undefined
+        ? {}
+        : { waitReason: value.waitReason }),
     }))
     .sort((a, b) => b.offCpuMs - a.offCpuMs)
     .slice(0, 30);

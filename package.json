@@ -68,6 +68,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
+    "bench:perf": "vitest bench src/perf/__benchmarks__ --run",
     "docs:api": "typedoc",
     "prepublishOnly": "npm run clean && npm run build"
   },

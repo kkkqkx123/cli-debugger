@@ -14,7 +14,11 @@ import { parseCachegrind } from "../../parsers/native/cachegrind.js";
 import { parseHelgrind } from "../../parsers/native/helgrind.js";
 import { parsePerfOffCpu } from "../../parsers/native/perf-offcpu.js";
 import { runCachegrind, runHelgrind } from "../../tools/valgrind.js";
-import { ensurePerfAvailable, runPerfRecord, runPerfReport } from "../../tools/perf.js";
+import {
+  ensurePerfAvailable,
+  runPerfRecord,
+  runPerfReport,
+} from "../../tools/perf.js";
 import { parsePerfReport } from "../../parsers/native/perf-report.js";
 import type {
   CallProfile,
@@ -26,7 +30,14 @@ import type {
   SymbolizationSummary,
 } from "../../types/index.js";
 import type { ExternalCommandRunner } from "../../runners/runner.js";
-import { ADDRESS_PATTERN, countJitFrames, extractAddressesFromProfile, isUnknownSymbol, unknownRatioOfProfile, validateBinaryPath } from "./symbols.js";
+import {
+  ADDRESS_PATTERN,
+  countJitFrames,
+  extractAddressesFromProfile,
+  isUnknownSymbol,
+  unknownRatioOfProfile,
+  validateBinaryPath,
+} from "./symbols.js";
 export * from "./symbols.js";
 
 /** Options for NativeProfiler */
@@ -73,7 +84,9 @@ export class NativeProfiler {
     return this.config.toolPaths;
   }
 
-  private runnerFor(explicit?: ExternalCommandRunner): ExternalCommandRunner | undefined {
+  private runnerFor(
+    explicit?: ExternalCommandRunner,
+  ): ExternalCommandRunner | undefined {
     return explicit ?? this.runner;
   }
 
@@ -84,14 +97,20 @@ export class NativeProfiler {
   ): Promise<CallProfile & { cacheMissRate: number }> {
     const { file } = await runCachegrind(command, {
       timeout: this.timeoutFor(options.timeout),
-      ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
-      ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(options.outputFile === undefined
+        ? {}
+        : { outputFile: options.outputFile }),
+      ...(this.toolPaths() === undefined
+        ? {}
+        : { toolPaths: this.toolPaths() }),
     });
     const { LocalCommandRunner } = await import("../../runners/runner.js");
     const { findExecutable } = await import("../../capability.js");
     const annotate =
       findExecutable("cg_annotate", {
-        ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+        ...(this.toolPaths() === undefined
+          ? {}
+          : { toolPaths: this.toolPaths() }),
       }) ?? "cg_annotate";
     const runner = new LocalCommandRunner();
     const result = await runner.run(annotate, [file], {
@@ -109,7 +128,9 @@ export class NativeProfiler {
     const result = await runHelgrind(command, {
       variant: "helgrind",
       timeout: this.timeoutFor(options.timeout),
-      ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.toolPaths() === undefined
+        ? {}
+        : { toolPaths: this.toolPaths() }),
     });
     void options.outputFile;
     return parseHelgrind(`${result.stdout}\n${result.stderr}`, {
@@ -125,7 +146,9 @@ export class NativeProfiler {
     const result = await runHelgrind(command, {
       variant: "drd",
       timeout: this.timeoutFor(options.timeout),
-      ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.toolPaths() === undefined
+        ? {}
+        : { toolPaths: this.toolPaths() }),
     });
     void options.outputFile;
     return parseHelgrind(`${result.stdout}\n${result.stderr}`, { tool: "drd" });
@@ -141,12 +164,16 @@ export class NativeProfiler {
     const { dataFile } = await runPerfC2c(target.pid, {
       durationMs,
       timeout: this.timeoutFor(options.timeout) + durationMs,
-      ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.toolPaths() === undefined
+        ? {}
+        : { toolPaths: this.toolPaths() }),
     });
     try {
       const report = await runPerfReport(dataFile, {
         timeout: this.timeoutFor(options.timeout),
-        ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+        ...(this.toolPaths() === undefined
+          ? {}
+          : { toolPaths: this.toolPaths() }),
       });
       const { default: fs } = await import("node:fs/promises");
       await fs.unlink(dataFile).catch(() => undefined);
@@ -165,14 +192,19 @@ export class NativeProfiler {
   ): Promise<string[]> {
     const { findExecutable } = await import("../../capability.js");
     const gdb = findExecutable("gdb", {
-      ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.toolPaths() === undefined
+        ? {}
+        : { toolPaths: this.toolPaths() }),
     });
     if (gdb === undefined) {
       const { PerfError, PerfErrorCode } = await import("../../errors.js");
       throw new PerfError(
         PerfErrorCode.ToolNotFound,
         "Executable 'gdb' was not found",
-        ["Install gdb to capture stacks without a debug session.", "Use eu-stack or pstack as alternatives."],
+        [
+          "Install gdb to capture stacks without a debug session.",
+          "Use eu-stack or pstack as alternatives.",
+        ],
       );
     }
     const { LocalCommandRunner } = await import("../../runners/runner.js");
@@ -190,7 +222,11 @@ export class NativeProfiler {
   /** Symbolize addresses with addr2line against a binary with debug info */
   async symbolize(
     addresses: string[],
-    options: { binary?: string; timeout?: number; runner?: ExternalCommandRunner } = {},
+    options: {
+      binary?: string;
+      timeout?: number;
+      runner?: ExternalCommandRunner;
+    } = {},
   ): Promise<Array<{ address: string; location: string }>> {
     if (addresses.length === 0) {
       return [];
@@ -201,7 +237,10 @@ export class NativeProfiler {
         throw new PerfError(
           PerfErrorCode.InvalidInput,
           `Invalid symbol address: '${address}'`,
-          ["Addresses must look like 0x7f3a1b2c.", "Only hex addresses are symbolized; other frames stay unresolved."],
+          [
+            "Addresses must look like 0x7f3a1b2c.",
+            "Only hex addresses are symbolized; other frames stay unresolved.",
+          ],
         );
       }
     }
@@ -218,17 +257,23 @@ export class NativeProfiler {
     }
     const { findExecutable } = await import("../../capability.js");
     const addr2line = findExecutable("addr2line", {
-      ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.toolPaths() === undefined
+        ? {}
+        : { toolPaths: this.toolPaths() }),
     });
     if (addr2line === undefined || options.binary === undefined) {
       throw new PerfError(
         PerfErrorCode.ToolNotFound,
         "Symbolization needs addr2line and an unstripped binary",
-        ["Rebuild with -g or use debuginfod for system libraries.", "Pass binary explicitly."],
+        [
+          "Rebuild with -g or use debuginfod for system libraries.",
+          "Pass binary explicitly.",
+        ],
       );
     }
     const { LocalCommandRunner } = await import("../../runners/runner.js");
-    const active: ExternalCommandRunner = this.runnerFor(options.runner) ?? new LocalCommandRunner();
+    const active: ExternalCommandRunner =
+      this.runnerFor(options.runner) ?? new LocalCommandRunner();
     const result = await active.run(
       addr2line,
       ["-e", options.binary, "-f", "-C", ...addresses],
@@ -303,9 +348,12 @@ export class NativeProfiler {
   }
 
   /** Locate a local symbolizer (addr2line family) without hard-coded paths */
-  async resolveSymbolizerTool(): Promise<{ name: string; path: string } | undefined> {
+  async resolveSymbolizerTool(): Promise<
+    { name: string; path: string } | undefined
+  > {
     const { findExecutable } = await import("../../capability.js");
-    const toolPaths = this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() };
+    const toolPaths =
+      this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() };
     for (const name of ["addr2line", "llvm-symbolizer", "eu-addr2line"]) {
       const resolved = findExecutable(name, toolPaths);
       if (resolved !== undefined) {
@@ -381,10 +429,14 @@ export class NativeProfiler {
     if (addresses.length === 0) {
       const suggestions: string[] = [];
       if (unknownBefore > 0.3) {
-        suggestions.push("Rebuild with -g -fno-omit-frame-pointer for symbolized native stacks.");
+        suggestions.push(
+          "Rebuild with -g -fno-omit-frame-pointer for symbolized native stacks.",
+        );
       }
       if (jitFrames > 0) {
-        suggestions.push("JIT frames cannot be resolved with addr2line; keep frame pointers for those stacks.");
+        suggestions.push(
+          "JIT frames cannot be resolved with addr2line; keep frame pointers for those stacks.",
+        );
       }
       return base(0, 0, [], [], suggestions, [], profile);
     }
@@ -397,7 +449,10 @@ export class NativeProfiler {
         options.binary,
       );
     } catch (error) {
-      if (error instanceof PerfError && error.code === PerfErrorCode.InvalidInput) {
+      if (
+        error instanceof PerfError &&
+        error.code === PerfErrorCode.InvalidInput
+      ) {
         throw error;
       }
     }
@@ -410,24 +465,48 @@ export class NativeProfiler {
       if (options.binary !== undefined) {
         missingBinaries.push(options.binary);
       }
-      if ((target?.remote === true) && this.runnerFor(options.runner) === undefined) {
-        degradations.push("Remote symbolization needs a daemon or SSH runner; no binary was resolved on the target host.");
-        suggestions.push("Run symbolization through the daemon on the target host so binaries stay in place.");
+      if (
+        target?.remote === true &&
+        this.runnerFor(options.runner) === undefined
+      ) {
+        degradations.push(
+          "Remote symbolization needs a daemon or SSH runner; no binary was resolved on the target host.",
+        );
+        suggestions.push(
+          "Run symbolization through the daemon on the target host so binaries stay in place.",
+        );
       } else {
-        degradations.push("No candidate binary found from the target process mapping.");
+        degradations.push(
+          "No candidate binary found from the target process mapping.",
+        );
       }
-      suggestions.push("Pass --binary with the exact unstripped executable for the sampled process.");
-      suggestions.push("Rebuild with -g or configure debuginfod for system-library frames.");
+      suggestions.push(
+        "Pass --binary with the exact unstripped executable for the sampled process.",
+      );
+      suggestions.push(
+        "Rebuild with -g or configure debuginfod for system-library frames.",
+      );
       if (jitFrames > 0) {
-        suggestions.push("JIT frames cannot be resolved with addr2line; keep frame pointers for those stacks.");
+        suggestions.push(
+          "JIT frames cannot be resolved with addr2line; keep frame pointers for those stacks.",
+        );
       }
-      return base(0, addresses.length, [], missingBinaries, suggestions, degradations, profile);
+      return base(
+        0,
+        addresses.length,
+        [],
+        missingBinaries,
+        suggestions,
+        degradations,
+        profile,
+      );
     }
 
     // Filter explicit or discovered candidates to readable files for local
     // targets only. Remote targets resolve on the target host, so local
     // existence checks must not discard them or pull binaries back.
-    const isRemote = (target?.remote === true) || this.runnerFor(options.runner) !== undefined;
+    const isRemote =
+      target?.remote === true || this.runnerFor(options.runner) !== undefined;
     let usable: string[] = candidates;
     if (!isRemote && process.platform === "linux") {
       usable = [];
@@ -440,22 +519,52 @@ export class NativeProfiler {
         }
       }
       if (usable.length === 0) {
-        degradations.push("Candidate binaries are missing or stripped on this host.");
-        suggestions.push("Pass --binary with the exact unstripped executable for the sampled process.");
-        suggestions.push("Rebuild with -g or configure debuginfod for system-library frames.");
+        degradations.push(
+          "Candidate binaries are missing or stripped on this host.",
+        );
+        suggestions.push(
+          "Pass --binary with the exact unstripped executable for the sampled process.",
+        );
+        suggestions.push(
+          "Rebuild with -g or configure debuginfod for system-library frames.",
+        );
         if (jitFrames > 0) {
-          suggestions.push("JIT frames cannot be resolved with addr2line; keep frame pointers for those stacks.");
+          suggestions.push(
+            "JIT frames cannot be resolved with addr2line; keep frame pointers for those stacks.",
+          );
         }
-        return base(0, addresses.length, [], missingBinaries, suggestions, degradations, profile);
+        return base(
+          0,
+          addresses.length,
+          [],
+          missingBinaries,
+          suggestions,
+          degradations,
+          profile,
+        );
       }
     }
 
     const symbolizer = await this.resolveSymbolizerTool();
     if (symbolizer === undefined) {
-      degradations.push("No local symbolizer (addr2line, llvm-symbolizer, eu-addr2line) was found.");
-      suggestions.push("Install binutils (addr2line) or llvm-symbolizer for local symbolization.");
-      suggestions.push("Rebuild with -g or configure debuginfod for system-library frames.");
-      return base(0, addresses.length, [], missingBinaries, suggestions, degradations, profile);
+      degradations.push(
+        "No local symbolizer (addr2line, llvm-symbolizer, eu-addr2line) was found.",
+      );
+      suggestions.push(
+        "Install binutils (addr2line) or llvm-symbolizer for local symbolization.",
+      );
+      suggestions.push(
+        "Rebuild with -g or configure debuginfod for system-library frames.",
+      );
+      return base(
+        0,
+        addresses.length,
+        [],
+        missingBinaries,
+        suggestions,
+        degradations,
+        profile,
+      );
     }
 
     const timeout = this.timeoutFor(options.timeout);
@@ -463,7 +572,8 @@ export class NativeProfiler {
     const unresolved = new Set<string>(addresses);
     const resolved = new Map<string, string>();
     const { LocalCommandRunner } = await import("../../runners/runner.js");
-    const runner: ExternalCommandRunner = this.runnerFor(options.runner) ?? new LocalCommandRunner();
+    const runner: ExternalCommandRunner =
+      this.runnerFor(options.runner) ?? new LocalCommandRunner();
     const debuginfodUrl = this.resolveDebuginfodUrl(options.debuginfodUrl);
 
     for (const binary of usable.slice(0, 4)) {
@@ -475,7 +585,9 @@ export class NativeProfiler {
         if (unresolved.size === 0) {
           break;
         }
-        const batch = pending.slice(start, start + batchSize).filter((address) => unresolved.has(address));
+        const batch = pending
+          .slice(start, start + batchSize)
+          .filter((address) => unresolved.has(address));
         if (batch.length === 0) {
           continue;
         }
@@ -492,18 +604,29 @@ export class NativeProfiler {
             },
           );
           if (result.exitCode !== 0) {
-            degradations.push(`Symbolizer '${symbolizer.name}' exited with code ${result.exitCode} for ${binary}.`);
+            degradations.push(
+              `Symbolizer '${symbolizer.name}' exited with code ${result.exitCode} for ${binary}.`,
+            );
             continue;
           }
           const lines = result.stdout.split("\n");
           batch.forEach((address, index) => {
             const func = (lines[index * 2] ?? "??").trim();
             const file = (lines[index * 2 + 1] ?? "??:0").trim();
-            if (func === "" || func === "??" || file === "" || file === "??:0" || file === "??:?") {
+            if (
+              func === "" ||
+              func === "??" ||
+              file === "" ||
+              file === "??:0" ||
+              file === "??:?"
+            ) {
               return;
             }
             const cleanFunc = func.replace(/;/g, ":").trim();
-            const location = file === "??:0" || file === "??:?" ? cleanFunc : `${cleanFunc} (${file})`;
+            const location =
+              file === "??:0" || file === "??:?"
+                ? cleanFunc
+                : `${cleanFunc} (${file})`;
             resolved.set(address, location);
             unresolved.delete(address);
           });
@@ -529,7 +652,9 @@ export class NativeProfiler {
       const binary = usable[0];
       if (binary !== undefined) {
         for (let start = 0; start < pending.length; start += batchSize) {
-          const batch = pending.slice(start, start + batchSize).filter((address) => unresolved.has(address));
+          const batch = pending
+            .slice(start, start + batchSize)
+            .filter((address) => unresolved.has(address));
           if (batch.length === 0) {
             continue;
           }
@@ -537,20 +662,35 @@ export class NativeProfiler {
             const result = await runner.run(
               symbolizer.path,
               ["-e", binary, "-f", "-C", ...batch],
-              { timeout, rawArgs: true, env: { DEBUGINFOD_URLS: debuginfodUrl } },
+              {
+                timeout,
+                rawArgs: true,
+                env: { DEBUGINFOD_URLS: debuginfodUrl },
+              },
             );
             if (result.exitCode !== 0) {
-              degradations.push(`debuginfod-assisted lookup exited with code ${result.exitCode}.`);
+              degradations.push(
+                `debuginfod-assisted lookup exited with code ${result.exitCode}.`,
+              );
               break;
             }
             const lines = result.stdout.split("\n");
             batch.forEach((address, index) => {
               const func = (lines[index * 2] ?? "??").trim();
               const file = (lines[index * 2 + 1] ?? "??:0").trim();
-              if (func === "" || func === "??" || file === "" || file === "??:0" || file === "??:?") {
+              if (
+                func === "" ||
+                func === "??" ||
+                file === "" ||
+                file === "??:0" ||
+                file === "??:?"
+              ) {
                 return;
               }
-              resolved.set(address, func.replace(/;/g, ":").trim() + ` (${file})`);
+              resolved.set(
+                address,
+                func.replace(/;/g, ":").trim() + ` (${file})`,
+              );
               unresolved.delete(address);
             });
             if (!sourcesUsed.includes(`debuginfod:${debuginfodUrl}`)) {
@@ -574,47 +714,67 @@ export class NativeProfiler {
 
     if (unresolved.size > 0) {
       if (debuginfodUrl === undefined) {
-        suggestions.push("Configure plugins.perf.debuginfodUrl or DEBUGGER_PERF_DEBUGINFOD_URL for system-library symbols.");
+        suggestions.push(
+          "Configure plugins.perf.debuginfodUrl or DEBUGGER_PERF_DEBUGINFOD_URL for system-library symbols.",
+        );
       }
-      suggestions.push("Rebuild with -g -fno-omit-frame-pointer for fully symbolized native stacks.");
+      suggestions.push(
+        "Rebuild with -g -fno-omit-frame-pointer for fully symbolized native stacks.",
+      );
       if (jitFrames > 0) {
-        suggestions.push("JIT frames cannot be resolved with addr2line; keep frame pointers for those stacks.");
+        suggestions.push(
+          "JIT frames cannot be resolved with addr2line; keep frame pointers for those stacks.",
+        );
       }
       const missing = [...unresolved].slice(0, 3).join(", ");
-      degradations.push(`Unresolved addresses remain: ${missing}${unresolved.size > 3 ? ` (+${unresolved.size - 3} more)` : ""}.`);
+      degradations.push(
+        `Unresolved addresses remain: ${missing}${unresolved.size > 3 ? ` (+${unresolved.size - 3} more)` : ""}.`,
+      );
     }
     if (missingBinaries.length > 0 && unresolved.size > 0) {
-      suggestions.push("Pass --binary with the exact unstripped executable for the sampled process.");
+      suggestions.push(
+        "Pass --binary with the exact unstripped executable for the sampled process.",
+      );
     }
 
     // Backfill: replace resolved addresses in folded stacks and hotspot
     // symbols. Counts, ordering and percentages are preserved; unresolved
     // frames keep their original text with an explicit marker.
-    const addressToDisplay = new Map<string, string>();
-    for (const [address, location] of resolved) {
-      addressToDisplay.set(address, location);
-    }
-    const markUnresolved = (text: string): string => {
-      let next = text;
-      for (const address of unresolved) {
-        if (next.includes(address)) {
-          next = next.split(address).join(`${address} [unresolved]`);
-        }
+    //
+    // Single-pass replacement: one alternation pattern per address class
+    // keeps backfill linear in the profile text instead of linear in
+    // addresses times text. Longer addresses win over their own prefixes.
+    const alternationOf = (values: Iterable<string>): RegExp | undefined => {
+      const sorted = [...values].sort((a, b) => b.length - a.length);
+      if (sorted.length === 0) {
+        return undefined;
       }
-      // Collapse repeated markers from overlapping hotspot/folded passes.
-      return next.replace(/(\s*\[unresolved\]){2,}/g, " [unresolved]");
+      const escaped = sorted.map((value) =>
+        value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+      );
+      return new RegExp(escaped.join("|"), "g");
     };
+    const resolvedPattern = alternationOf(resolved.keys());
+    const unresolvedPattern = alternationOf(unresolved);
     const replaceAddresses = (text: string): string => {
-      let next = text;
-      for (const [address, location] of addressToDisplay) {
-        if (next.includes(address)) {
-          next = next.split(address).join(location);
-        }
-      }
-      if (unresolved.size > 0) {
-        next = markUnresolved(next);
-      }
-      return next;
+      const replaced =
+        resolvedPattern === undefined
+          ? text
+          : text.replace(
+              resolvedPattern,
+              (match) => resolved.get(match) ?? match,
+            );
+      const marked =
+        unresolvedPattern === undefined
+          ? replaced
+          : replaced.replace(
+              unresolvedPattern,
+              (match) => `${match} [unresolved]`,
+            );
+      // Collapse repeated markers from overlapping hotspot/folded passes.
+      return unresolved.size > 0
+        ? marked.replace(/(\s*\[unresolved\]){2,}/g, " [unresolved]")
+        : marked;
     };
     const foldedStacks = profile.foldedStacks.map((line) => {
       const separator = line.lastIndexOf(" ");
@@ -638,7 +798,15 @@ export class NativeProfiler {
       foldedStacks,
       hotSpots,
     };
-    return base(resolved.size, unresolved.size, sourcesUsed, missingBinaries, suggestions, degradations, finished);
+    return base(
+      resolved.size,
+      unresolved.size,
+      sourcesUsed,
+      missingBinaries,
+      suggestions,
+      degradations,
+      finished,
+    );
   }
 
   /** Off-CPU sampling via perf sched switch tracing */
@@ -657,13 +825,17 @@ export class NativeProfiler {
       outputDir: this.config.outputDir ?? ".",
       timeout: this.timeoutFor(options.timeout) + durationMs,
       extraArgs: ["-e", "sched:sched_switch"],
-      ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.toolPaths() === undefined
+        ? {}
+        : { toolPaths: this.toolPaths() }),
     });
     try {
       const report = await runPerfReport(dataFile, {
         folded: true,
         timeout: this.timeoutFor(options.timeout),
-        ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+        ...(this.toolPaths() === undefined
+          ? {}
+          : { toolPaths: this.toolPaths() }),
       });
       const profile = parsePerfOffCpu(`${report.stdout}\n${report.stderr}`, {
         durationMs,
@@ -688,13 +860,17 @@ export class NativeProfiler {
       callGraph: true,
       outputDir: this.config.outputDir ?? ".",
       timeout: this.timeoutFor(options.timeout) + durationMs,
-      ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.toolPaths() === undefined
+        ? {}
+        : { toolPaths: this.toolPaths() }),
     });
     try {
       const report = await runPerfReport(dataFile, {
         folded: true,
         timeout: this.timeoutFor(options.timeout),
-        ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+        ...(this.toolPaths() === undefined
+          ? {}
+          : { toolPaths: this.toolPaths() }),
       });
       const profile = parsePerfReport(`${report.stdout}\n${report.stderr}`, {
         durationMs,
@@ -702,7 +878,11 @@ export class NativeProfiler {
       const totalSamples = profile.sampleCount;
       const unknownSamples = profile.hotSpots
         .filter((entry) => isUnknownSymbol(entry.symbol))
-        .reduce((sum, entry) => sum + Math.round((entry.percentage / 100) * totalSamples), 0);
+        .reduce(
+          (sum, entry) =>
+            sum + Math.round((entry.percentage / 100) * totalSamples),
+          0,
+        );
       await fs.unlink(dataFile).catch(() => undefined);
       return {
         totalSamples,

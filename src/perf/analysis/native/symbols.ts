@@ -24,7 +24,8 @@ export function unknownRatioOfProfile(profile: CpuProfile): number {
   const unknownSamples = profile.hotSpots
     .filter((entry) => isUnknownSymbol(entry.symbol))
     .reduce(
-      (sum, entry) => sum + Math.round((entry.percentage / 100) * profile.sampleCount),
+      (sum, entry) =>
+        sum + Math.round((entry.percentage / 100) * profile.sampleCount),
       0,
     );
   return unknownSamples / profile.sampleCount;
@@ -55,11 +56,14 @@ export function extractAddressesFromProfile(profile: CpuProfile): string[] {
 
 /** Count folded-stack lines that look like JIT / generated code */
 export function countJitFrames(foldedStacks: string[]): number {
+  // The alternatives carry no spaces or semicolons, so testing the whole
+  // stack at once matches testing each frame: no match can span a frame
+  // boundary. This skips per-line split plus join allocations.
   let count = 0;
   for (const line of foldedStacks) {
-    const stack = line.split(/\s+/).slice(0, -1).join(" ");
-    const frames = (stack === "" ? line : stack).split(";");
-    if (frames.some((frame) => JIT_PATTERN.test(frame))) {
+    const separator = line.lastIndexOf(" ");
+    const stack = separator === -1 ? line : line.slice(0, separator);
+    if (JIT_PATTERN.test(stack === "" ? line : stack)) {
       count += 1;
     }
   }

@@ -8,7 +8,14 @@
 import { PerfError, PerfErrorCode } from "../../errors.js";
 import type { CpuHotSpot, CpuProfile } from "../../types/index.js";
 
-const FOLDED = /^(.+?)(?:\s+(\d+))?$/;
+/** ASCII whitespace: folded tool output is machine-generated, never unicode-spaced. */
+function isFoldedSpace(code: number): boolean {
+  return code === 0x20 || (code >= 0x09 && code <= 0x0d);
+}
+
+function isFoldedDigit(code: number): boolean {
+  return code >= 0x30 && code <= 0x39;
+}
 
 /** Parse phpspy folded stacks into a CpuProfile */
 export function parsePhpSpyFolded(input: string | string[]): CpuProfile {
@@ -17,24 +24,55 @@ export function parsePhpSpyFolded(input: string | string[]): CpuProfile {
   const selfWeights = new Map<string, number>();
   let sampleCount = 0;
 
+  // Manual scan instead of trim plus lazy regex plus split: one pass finds
+  // the content range, the optional trailing count and the leaf frame.
   for (const raw of lines) {
-    const line = raw.trim();
-    if (line === "" || !line.includes(";")) {
+    let start = 0;
+    while (start < raw.length && isFoldedSpace(raw.charCodeAt(start))) {
+      start += 1;
+    }
+    let end = raw.length - 1;
+    while (end >= start && isFoldedSpace(raw.charCodeAt(end))) {
+      end -= 1;
+    }
+    if (end < start) {
       continue;
     }
-    const match = FOLDED.exec(line);
-    if (match === null) {
+    const firstSemi = raw.indexOf(";", start);
+    if (firstSemi === -1 || firstSemi > end) {
       continue;
     }
-    const stack = (match[1] ?? "").trim();
-    const count = match[2] === undefined ? 1 : Number.parseInt(match[2], 10);
-    if (stack === "" || Number.isNaN(count)) {
+    let digitsStart = end;
+    while (digitsStart >= start && isFoldedDigit(raw.charCodeAt(digitsStart))) {
+      digitsStart -= 1;
+    }
+    let count: number;
+    let stackEnd: number;
+    if (digitsStart === end) {
+      count = 1;
+      stackEnd = end;
+    } else {
+      let separator = digitsStart;
+      while (separator >= start && isFoldedSpace(raw.charCodeAt(separator))) {
+        separator -= 1;
+      }
+      if (separator === digitsStart || separator < start) {
+        count = 1;
+        stackEnd = end;
+      } else {
+        count = Number.parseInt(raw.slice(digitsStart + 1, end + 1), 10);
+        stackEnd = separator;
+      }
+    }
+    if (stackEnd < start) {
       continue;
     }
+    const stack = raw.slice(start, stackEnd + 1);
     sampleCount += count;
     stacks.set(stack, (stacks.get(stack) ?? 0) + count);
-    const frames = stack.split(";");
-    const leaf = frames[frames.length - 1] ?? "unknown";
+    const leafMark = raw.lastIndexOf(";", stackEnd);
+    const leaf =
+      leafMark < start ? stack : raw.slice(leafMark + 1, stackEnd + 1);
     selfWeights.set(leaf, (selfWeights.get(leaf) ?? 0) + count);
   }
 
@@ -62,7 +100,9 @@ export function parsePhpSpyFolded(input: string | string[]): CpuProfile {
     tool: "phpspy",
     durationMs: 0,
     sampleCount,
-    foldedStacks: [...stacks.entries()].map(([stack, count]) => `${stack} ${count}`),
+    foldedStacks: [...stacks.entries()].map(
+      ([stack, count]) => `${stack} ${count}`,
+    ),
     hotSpots,
   };
 }
