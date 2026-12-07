@@ -25,6 +25,12 @@ export interface QueryOptions {
   frameIndex?: number;
   /** Expansion depth for non-primitive values (default: 0) */
   depth?: number;
+  /** Maximum entries returned by list-style lookups */
+  limit?: number;
+  /** Case-sensitive substring filter on the variable type */
+  typeContains?: string;
+  /** Case-sensitive substring filter on the stringified variable value */
+  valueContains?: string;
 }
 
 /** Options for source-context queries */
@@ -55,12 +61,16 @@ export interface SourceContext {
 export interface StackFilter {
   method?: string | RegExp;
   file?: string | RegExp;
+  /** Maximum frames returned */
+  limit?: number;
 }
 
 /** Filtering options for breakpoint queries */
 export interface BreakpointFilter {
   enabled?: boolean;
   location?: string | RegExp;
+  /** Maximum breakpoints returned */
+  limit?: number;
 }
 
 /**
@@ -97,6 +107,13 @@ export async function readSourceContext(
   } catch {
     return [];
   }
+}
+
+/** Normalize an optional list limit into a safe non-negative count */
+function normalizeListLimit(value: number | undefined, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(Math.max(0, Math.floor(value)), fallback);
 }
 
 // ─── Query Module ────────────────────────────────────────────────────────────
@@ -214,8 +231,18 @@ export function createQuery(
       const frameIndex = options?.frameIndex ?? getActiveFrameIndex();
       const locals = await client.locals(tid, frameIndex);
       const regex = new RegExp(pattern);
-      const matched = locals.filter((v) => regex.test(v.name));
-      return matched.map((v) => ({ ...v }));
+      const matched = locals.filter((v) => {
+        if (!regex.test(v.name)) return false;
+        if (options?.typeContains !== undefined && options.typeContains !== "" && !v.type.includes(options.typeContains)) {
+          return false;
+        }
+        if (options?.valueContains !== undefined && options.valueContains !== "" && !String(v.value).includes(options.valueContains)) {
+          return false;
+        }
+        return true;
+      });
+      const limit = normalizeListLimit(options?.limit, matched.length);
+      return matched.slice(0, limit).map((v) => ({ ...v }));
     },
 
     /**
@@ -251,7 +278,7 @@ export function createQuery(
       const frames = await client.stack(tid);
 
       if (!filter) return frames;
-      return frames.filter((f) => {
+      const matched = frames.filter((f) => {
         if (filter.method) {
           const methodMatch =
             filter.method instanceof RegExp
@@ -268,6 +295,7 @@ export function createQuery(
         }
         return true;
       });
+      return matched.slice(0, normalizeListLimit(filter.limit, matched.length));
     },
 
     /**
@@ -307,7 +335,7 @@ export function createQuery(
       const bps = await client.breakpoints();
 
       if (!filter) return bps;
-      return bps.filter((bp) => {
+      const matched = bps.filter((bp) => {
         if (filter.enabled !== undefined && bp.enabled !== filter.enabled) {
           return false;
         }
@@ -320,6 +348,7 @@ export function createQuery(
         }
         return true;
       });
+      return matched.slice(0, normalizeListLimit(filter.limit, matched.length));
     },
 
     /**

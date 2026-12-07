@@ -12,12 +12,22 @@ import type { AutoContext, OutputMode } from "../session/manager.js";
 import { DaemonClient, DaemonCommands } from "../daemon/index.js";
 import { resolveProjectSocketPath, resolveSocketPath } from "../ipc/index.js";
 import { readSourceContext } from "../sdk/query/index.js";
-import { writeContext, writeError } from "./formatter.js";
+import { writeContext, writeError, writeSummary } from "./formatter.js";
+import type { ContextField } from "./formatter.js";
 
 export class CliContext {
   readonly sessionManager = new SessionManager();
   outputMode: OutputMode = "text";
   contextLines = 5;
+  quiet = false;
+  fields: ContextField[] | undefined;
+  stackLimit: number | undefined;
+  localsLimit: number | undefined;
+  threadsLimit: number | undefined;
+  outputLimit: number | undefined;
+  filterPattern: string | undefined;
+  tableLimit: number | undefined;
+  tablePattern: string | undefined;
   daemonMode = false;
   daemonClient: DaemonClient | null = null;
   daemonSocketPath = resolveSocketPath();
@@ -189,9 +199,32 @@ export class CliContext {
   /**
    * After a mutation command, output auto-context.
    */
+  /** Current context view derived from CLI flags */
+  viewOptions(): {
+    fields?: ContextField[];
+    stackLimit?: number;
+    localsLimit?: number;
+    threadsLimit?: number;
+    outputLimit?: number;
+    pattern?: string;
+  } {
+    return {
+      fields: this.fields,
+      stackLimit: this.stackLimit,
+      localsLimit: this.localsLimit,
+      threadsLimit: this.threadsLimit,
+      outputLimit: this.outputLimit,
+      pattern: this.filterPattern,
+    };
+  }
+
   async emitAutoContext(threadId?: string): Promise<void> {
     const ctx = await this.buildAutoContext(threadId);
-    writeContext(ctx, this.outputMode);
+    if (this.quiet) {
+      writeSummary(ctx, this.outputMode);
+      return;
+    }
+    writeContext(ctx, this.outputMode, this.viewOptions());
   }
 }
 

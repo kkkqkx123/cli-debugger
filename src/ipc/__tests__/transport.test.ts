@@ -10,6 +10,7 @@ import net from "node:net";
 import {
   frameEncode,
   frameDecoder,
+  defaultSocketDir,
   resolveSocketPath,
   createIpcServer,
   createIpcConnection,
@@ -86,7 +87,11 @@ describe("resolveSocketPath", () => {
   it("should expand relative names to the default socket directory", () => {
     const p = resolveSocketPath("my-daemon");
     expect(p).toContain("my-daemon");
-    expect(p.startsWith(os.tmpdir()) || p.startsWith("\\\\.\\pipe\\")).toBe(true);
+    if (os.platform() === "win32" || p.startsWith("\\\\.\\pipe\\")) {
+      expect(p.startsWith("\\\\.\\pipe\\")).toBe(true);
+    } else {
+      expect(p).toBe(path.join(defaultSocketDir(), "my-daemon"));
+    }
   });
 
   it("should honor CLI_DEBUGGER_SOCK environment variable", () => {

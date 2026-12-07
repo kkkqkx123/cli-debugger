@@ -29,6 +29,37 @@ export interface OutputQueryOptions {
   stream?: OutputStream;
   /** Maximum number of most recent lines to return */
   limit?: number;
+  /** Case-sensitive substring filter matched against line text */
+  pattern?: string;
+  /** Remove ANSI escape sequences from returned text */
+  stripAnsi?: boolean;
+  /** Truncate each returned line to this length */
+  maxLength?: number;
+}
+
+/** One-line digest of buffered output for polling and logs */
+export interface OutputSummary {
+  lines: number;
+  stdout: number;
+  stderr: number;
+  last?: string;
+}
+
+/** Remove ANSI escape sequences from captured program output */
+function stripOutputAnsi(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\x1b\[[0-9;]*m/g, "");
+}
+
+/** Apply per-line presentation options to output text */
+function formatOutputLine(text: string, options: OutputQueryOptions): string {
+  let out = options.stripAnsi === true ? stripOutputAnsi(text) : text;
+  const maxLength = options.maxLength;
+  if (maxLength !== undefined && Number.isFinite(maxLength) && out.length > Math.max(0, Math.floor(maxLength))) {
+    const limit = Math.max(0, Math.floor(maxLength));
+    out = out.slice(0, limit) + `... [truncated, ${text.length} chars total]`;
+  }
+  return out;
 }
 
 /** Default maximum number of buffered output lines */
@@ -100,16 +131,35 @@ export class OutputCollector {
     if (options.stream !== undefined) {
       selected = selected.filter((line) => line.stream === options.stream);
     }
+    if (options.pattern !== undefined && options.pattern !== "") {
+      selected = selected.filter((line) => line.text.includes(options.pattern as string));
+    }
     if (options.limit !== undefined && options.limit >= 0 && selected.length > options.limit) {
       selected = selected.slice(selected.length - options.limit);
     }
 
-    const result = selected.map((line) => ({ ...line }));
+    const result = selected.map((line) => ({
+      ...line,
+      text: formatOutputLine(line.text, options),
+    }));
     if (options.clear === true && result.length > 0) {
       const removed = new Set(selected);
       this.lines = this.lines.filter((line) => !removed.has(line));
     }
     return result;
+  }
+
+  /** One-line digest of the buffer without removing entries */
+  summary(): OutputSummary {
+    const stdout = this.lines.filter((line) => line.stream === "stdout").length;
+    const stderr = this.lines.filter((line) => line.stream === "stderr").length;
+    const last = this.lines[this.lines.length - 1];
+    return {
+      lines: this.lines.length,
+      stdout,
+      stderr,
+      ...(last === undefined ? {} : { last: last.text }),
+    };
   }
 
   /** Remove and return every buffered line */

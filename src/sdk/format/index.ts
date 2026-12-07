@@ -22,6 +22,7 @@ import type {
   Variable,
   DebugEvent,
 } from "../../types/debug.js";
+import type { AutoContext } from "../../session/manager.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -37,6 +38,37 @@ export interface FormatOptions {
   maxArrayPreview?: number;
   /** Indentation level (default: 0) */
   indent?: number;
+  /** Maximum rows rendered by list and table methods */
+  limit?: number;
+  /** Alias for limit on table output */
+  maxRows?: number;
+  /** Case-sensitive substring filter matched against rendered content */
+  pattern?: string;
+}
+
+/** Sections selectable for compact context rendering */
+export type ContextSection =
+  | "thread"
+  | "location"
+  | "source"
+  | "locals"
+  | "stack"
+  | "output"
+  | "threads"
+  | "breakpoints";
+
+/** Options for compact auto-context rendering */
+export interface ContextFormatOptions extends FormatOptions {
+  /** Sections to include (default: all present sections) */
+  fields?: ContextSection[];
+  /** Maximum stack frames rendered */
+  stackLimit?: number;
+  /** Maximum variables rendered */
+  localsLimit?: number;
+  /** Maximum threads rendered */
+  threadsLimit?: number;
+  /** Maximum source and output lines rendered */
+  outputLimit?: number;
 }
 
 // ─── Internal Helpers ────────────────────────────────────────────────────────
@@ -55,6 +87,19 @@ function formatVariableValue(v: Variable, options: FormatOptions): string {
     val = truncateValue(val, options.maxValueLength ?? MAX_VALUE_LENGTH);
   }
   return val;
+}
+
+/** Normalize an optional limit into a safe non-negative integer */
+function normalizeLimit(value: number | undefined, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.floor(value));
+}
+
+/** Whether rendered text matches the optional substring pattern */
+function matchesPattern(text: string, pattern: string | undefined): boolean {
+  if (pattern === undefined || pattern === "") return true;
+  return text.includes(pattern);
 }
 
 function indent(text: string, level: number): string {
@@ -100,9 +145,22 @@ export function createFormat() {
      */
     variables(vars: Variable[], options?: FormatOptions): string {
       const opts = { ...defaultOptions, ...options };
-      if (vars.length === 0) return options?.color ? "\x1b[90m(no variables)\x1b[0m" : "(no variables)";
+      const pattern = opts.pattern;
+      const filtered = pattern === undefined || pattern === ""
+        ? vars
+        : vars.filter((v) =>
+          matchesPattern(`${v.name} ${v.type} ${String(v.value)}`, pattern),
+        );
+      const limit = normalizeLimit(opts.limit, filtered.length);
+      const display = filtered.slice(0, Math.min(filtered.length, limit));
+      if (display.length === 0) {
+        if (pattern !== undefined && pattern !== "") {
+          return opts.color ? "\x1b[90m(no matches)\x1b[0m" : "(no matches)";
+        }
+        return opts.color ? "\x1b[90m(no variables)\x1b[0m" : "(no variables)";
+      }
 
-      const lines = vars.map((v) => this.variable(v, opts));
+      const lines = display.map((v) => this.variable(v, opts));
       return indent(lines.join("\n"), opts.indent ?? 0);
     },
 
@@ -116,9 +174,22 @@ export function createFormat() {
      */
     stack(frames: StackFrame[], options?: FormatOptions): string {
       const opts = { ...defaultOptions, ...options };
-      if (frames.length === 0) return options?.color ? "\x1b[90m(empty stack)\x1b[0m" : "(empty stack)";
+      const pattern = opts.pattern;
+      const filtered = pattern === undefined || pattern === ""
+        ? frames
+        : frames.filter((f) =>
+          matchesPattern(`${f.method} ${f.location}:${f.line}`, pattern),
+        );
+      const limit = normalizeLimit(opts.limit, filtered.length);
+      const display = filtered.slice(0, Math.min(filtered.length, limit));
+      if (display.length === 0) {
+        if (pattern !== undefined && pattern !== "") {
+          return opts.color ? "\x1b[90m(no matches)\x1b[0m" : "(no matches)";
+        }
+        return opts.color ? "\x1b[90m(empty stack)\x1b[0m" : "(empty stack)";
+      }
 
-      const lines = frames.map((f, i) => {
+      const lines = display.map((f, i) => {
         const marker = i === 0
           ? (opts.color ? " \x1b[33m->\x1b[0m" : " ->")
           : "   ";
@@ -138,11 +209,22 @@ export function createFormat() {
      */
     threads(threads: ThreadInfo[], options?: FormatOptions): string {
       const opts = { ...defaultOptions, ...options };
-      if (threads.length === 0) return options?.color ? "\x1b[90m(no threads)\x1b[0m" : "(no threads)";
+      const pattern = opts.pattern;
+      const filtered = pattern === undefined || pattern === ""
+        ? threads
+        : threads.filter((t) => matchesPattern(`${t.id} ${t.name} ${t.state}`, pattern));
+      const limit = normalizeLimit(opts.limit, filtered.length);
+      const display = filtered.slice(0, Math.min(filtered.length, limit));
+      if (display.length === 0) {
+        if (pattern !== undefined && pattern !== "") {
+          return opts.color ? "\x1b[90m(no matches)\x1b[0m" : "(no matches)";
+        }
+        return opts.color ? "\x1b[90m(no threads)\x1b[0m" : "(no threads)";
+      }
 
       // Use first thread as active marker if no context
-      const activeId = threads[0]?.id;
-      const lines = threads.map((t) => {
+      const activeId = display[0]?.id;
+      const lines = display.map((t) => {
         const marker = t.id === activeId
           ? (opts.color ? " \x1b[33m*\x1b[0m" : " *")
           : "  ";
@@ -164,9 +246,22 @@ export function createFormat() {
      */
     breakpoints(bps: BreakpointInfo[], options?: FormatOptions): string {
       const opts = { ...defaultOptions, ...options };
-      if (bps.length === 0) return options?.color ? "\x1b[90m(no breakpoints)\x1b[0m" : "(no breakpoints)";
+      const pattern = opts.pattern;
+      const filtered = pattern === undefined || pattern === ""
+        ? bps
+        : bps.filter((bp) =>
+          matchesPattern(`${bp.id} ${bp.location} ${bp.condition ?? ""}`, pattern),
+        );
+      const limit = normalizeLimit(opts.limit, filtered.length);
+      const display = filtered.slice(0, Math.min(filtered.length, limit));
+      if (display.length === 0) {
+        if (pattern !== undefined && pattern !== "") {
+          return opts.color ? "\x1b[90m(no matches)\x1b[0m" : "(no matches)";
+        }
+        return opts.color ? "\x1b[90m(no breakpoints)\x1b[0m" : "(no breakpoints)";
+      }
 
-      const lines = bps.map((bp) => {
+      const lines = display.map((bp) => {
         const status = bp.enabled
           ? (opts.color ? "\x1b[32menabled\x1b[0m" : "enabled")
           : (opts.color ? "\x1b[31mdisabled\x1b[0m" : "disabled");
@@ -227,11 +322,15 @@ export function createFormat() {
       const separator = widths.map((w) => "-".repeat(w ?? 0)).join("-+-");
       result.push(separator);
 
-      // Rows (with truncation)
-      const maxRows = 500;
-      const displayRows = rows.length > maxRows
-        ? [...rows.slice(0, maxRows / 2), [`... [${rows.length - maxRows} rows omitted]`], ...rows.slice(rows.length - maxRows / 2)]
-        : rows;
+      // Rows (with pattern filtering and truncation)
+      const pattern = opts.pattern;
+      const filtered = pattern === undefined || pattern === ""
+        ? rows
+        : rows.filter((row) => row.some((cell) => matchesPattern(cell, pattern)));
+      const maxRows = normalizeLimit(opts.maxRows ?? opts.limit, 500);
+      const displayRows = filtered.length > maxRows
+        ? [...filtered.slice(0, maxRows / 2), [`... [${filtered.length - maxRows} rows omitted]`], ...filtered.slice(filtered.length - maxRows / 2)]
+        : filtered;
 
       for (const row of displayRows) {
         const line = row
@@ -241,6 +340,76 @@ export function createFormat() {
       }
 
       return indent(result.join("\n"), opts.indent ?? 0);
+    },
+
+    /**
+     * Render a one-line summary of an auto-context for logs and polling.
+     */
+    summary(ctx: AutoContext): string {
+      const status = ctx.thread ? (ctx.thread.isSuspended ? "paused" : "running") : "unknown";
+      const threadId = ctx.thread?.id ?? "-";
+      const location = ctx.location ? `${ctx.location.file}:${ctx.location.line}` : "-";
+      const stack = ctx.stack?.length ?? 0;
+      const locals = ctx.locals?.length ?? 0;
+      const output = ctx.output?.length ?? 0;
+      const threads = ctx.threads?.length ?? 0;
+      const breakpoints = ctx.breakpoints?.length ?? 0;
+      return `${status} thread=${threadId} location=${location} stack=${stack} locals=${locals} output=${output} threads=${threads} breakpoints=${breakpoints}`;
+    },
+
+    /**
+     * Render an auto-context as a compact multi-line block with limits.
+     */
+    context(ctx: AutoContext, options?: ContextFormatOptions): string {
+      const opts = { ...defaultOptions, ...options };
+      const fields = opts.fields;
+      const keep = (field: ContextSection): boolean =>
+        fields === undefined || fields.length === 0 || fields.includes(field);
+      const sections: string[] = [];
+
+      if (keep("thread") && ctx.thread) {
+        const t = ctx.thread;
+        const status = t.isSuspended ? "SUSPENDED" : "RUNNING";
+        sections.push(`Thread: ${t.id} - ${t.name} [${status}]`);
+      }
+      if (keep("location") && ctx.location) {
+        sections.push(`Location: ${ctx.location.file}:${ctx.location.line} (${ctx.location.method})`);
+      }
+      if (keep("source") && ctx.sourceContext && ctx.sourceContext.length > 0) {
+        const limit = normalizeLimit(opts.outputLimit ?? opts.limit, ctx.sourceContext.length);
+        const lines = ctx.sourceContext.slice(0, Math.min(ctx.sourceContext.length, limit));
+        sections.push(`Source:\n${lines.map((line) => `  ${line}`).join("\n")}`);
+      }
+      if (keep("locals") && ctx.locals) {
+        const body = this.variables(ctx.locals, {
+          ...opts,
+          limit: opts.localsLimit ?? opts.limit,
+        });
+        sections.push(`Variables:\n${body}`);
+      }
+      if (keep("stack") && ctx.stack) {
+        const body = this.stack(ctx.stack, { ...opts, limit: opts.stackLimit ?? opts.limit });
+        sections.push(`Stack:\n${body}`);
+      }
+      if (keep("output") && ctx.output && ctx.output.length > 0) {
+        const limit = normalizeLimit(opts.outputLimit ?? opts.limit, ctx.output.length);
+        const lines = ctx.output.slice(0, Math.min(ctx.output.length, limit));
+        sections.push(`Output:\n${lines.map((line) => `  ${line}`).join("\n")}`);
+      }
+      if (keep("threads") && ctx.threads) {
+        const body = this.threads(ctx.threads, {
+          ...opts,
+          limit: opts.threadsLimit ?? opts.limit,
+        });
+        sections.push(`Threads:\n${body}`);
+      }
+      if (keep("breakpoints") && ctx.breakpoints) {
+        const body = this.breakpoints(ctx.breakpoints, opts);
+        sections.push(`Breakpoints:\n${body}`);
+      }
+
+      if (sections.length === 0) return "(empty context)";
+      return indent(sections.join("\n"), opts.indent ?? 0);
     },
 
     /**

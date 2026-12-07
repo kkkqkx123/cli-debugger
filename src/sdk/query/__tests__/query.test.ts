@@ -277,3 +277,46 @@ describe("Query Module", () => {
     });
   });
 });
+describe("Agent list limits", () => {
+  function setupClient() {
+    const agentClient = createMockClient();
+    const getAgentClient = () => agentClient;
+    const getThread = () => "thread-1";
+    const getFrame = () => 0;
+    return { agentClient, getAgentClient, getThread, getFrame };
+  }
+
+  it("should limit and filter findVariable results", async () => {
+    const { agentClient, getAgentClient, getThread, getFrame } = setupClient();
+    (agentClient.locals as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { name: "count", type: "int", value: 42, isPrimitive: true, isNull: false },
+      { name: "counter", type: "int", value: 10, isPrimitive: true, isNull: false },
+      { name: "name", type: "string", value: "hello", isPrimitive: true, isNull: false },
+    ]);
+    const query = createQuery(getAgentClient, getThread, getFrame);
+    const limited = await query.findVariable("count.*", { limit: 1 });
+    expect(limited).toHaveLength(1);
+    const byType = await query.findVariable(".*", { typeContains: "string" });
+    expect(byType).toHaveLength(1);
+    expect(byType[0]!.name).toBe("name");
+    const byValue = await query.findVariable(".*", { valueContains: "hello" });
+    expect(byValue).toHaveLength(1);
+  });
+
+  it("should limit stack and breakpoint results", async () => {
+    const { agentClient, getAgentClient, getThread, getFrame } = setupClient();
+    (agentClient.stack as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: "1", method: "App.main", location: "App.java", line: 42, isNative: false },
+      { id: "2", method: "App.run", location: "App.java", line: 10, isNative: false },
+    ]);
+    (agentClient.breakpoints as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: "bp-1", location: "App.java:42", enabled: true, hitCount: 0 },
+      { id: "bp-2", location: "App.java:50", enabled: true, hitCount: 0 },
+    ]);
+    const query = createQuery(getAgentClient, getThread, getFrame);
+    const frames = await query.stack("thread-1", { method: "App", limit: 1 });
+    expect(frames).toHaveLength(1);
+    const bps = await query.breakpoints({ limit: 1 });
+    expect(bps).toHaveLength(1);
+  });
+});

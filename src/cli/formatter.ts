@@ -9,6 +9,68 @@ import type { AutoContext } from "../session/manager.js";
 import type { OutputMode } from "../session/manager.js";
 import { APIError, ErrorType, formatErrorSummary, isPerfErrorLike } from "../protocol/errors.js";
 
+// ─── Format Control ─────────────────────────────────────────────────────────
+
+/** Global format control set once from CLI flags */
+interface FormatControl {
+  noColor?: boolean;
+}
+
+let formatControl: FormatControl = {};
+
+/** Set global format control (called from CLI entry before actions run) */
+export function setFormatControl(control: FormatControl): void {
+  formatControl = { ...control };
+}
+
+/** Whether ANSI colors may be used for text output */
+function useColor(): boolean {
+  if (formatControl.noColor === true) return false;
+  if (process.env["NO_COLOR"] !== undefined) return false;
+  return true;
+}
+
+/** Remove ANSI escape sequences from text */
+export function stripAnsi(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\x1b\[[0-9;]*m/g, "");
+}
+
+// ─── View Options ───────────────────────────────────────────────────────────
+
+/** Selectable auto-context sections */
+export type ContextField =
+  | "thread"
+  | "location"
+  | "source"
+  | "locals"
+  | "stack"
+  | "output"
+  | "threads"
+  | "breakpoints";
+
+/** Field selection and per-section limits for auto-context output */
+export interface ContextView {
+  fields?: ContextField[];
+  stackLimit?: number;
+  localsLimit?: number;
+  threadsLimit?: number;
+  outputLimit?: number;
+  /** Case-sensitive substring filter applied to locals, stack and threads */
+  pattern?: string;
+  /** Disable ANSI colors for this write only */
+  noColor?: boolean;
+}
+
+/** Row limit and pattern filter for table output */
+export interface TableView {
+  limit?: number;
+  /** Case-sensitive substring filter matched against any cell */
+  pattern?: string;
+  /** Disable ANSI colors for this write only */
+  noColor?: boolean;
+}
+
 // ─── Truncation Strategy ────────────────────────────────────────────────────
 
 /** Maximum number of output lines to display */
@@ -58,12 +120,129 @@ function truncateVariables(vars: Array<{ name: string; type: string; value: unkn
   });
 }
 
+/** Normalize an optional limit into a safe non-negative integer */
+function normalizeLimit(value: number | undefined, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.floor(value));
+}
+
+/** Whether a haystack contains the view pattern (empty pattern matches all) */
+function matchesPattern(haystack: string, pattern: string | undefined): boolean {
+  if (pattern === undefined || pattern === "") return true;
+  return haystack.includes(pattern);
+}
+
+/** Apply field selection, limits and pattern filtering to an auto-context */
+function applyContextView(ctx: AutoContext, view: ContextView): AutoContext {
+  const fields = view.fields;
+  const pattern = view.pattern;
+  const out: AutoContext = {};
+
+  const keep = (field: ContextField): boolean =>
+    fields === undefined || fields.length === 0 || fields.includes(field);
+
+  if (keep("thread") && ctx.thread !== undefined) {
+    out.thread = ctx.thread;
+  }
+  if (keep("location") && ctx.location !== undefined) {
+    out.location = ctx.location;
+  }
+  if (keep("source") && ctx.sourceContext !== undefined) {
+    const limit = normalizeLimit(view.outputLimit, ctx.sourceContext.length);
+    out.sourceContext = ctx.sourceContext.slice(0, Math.min(ctx.sourceContext.length, limit));
+  }
+  if (keep("locals") && ctx.locals !== undefined) {
+    const limit = normalizeLimit(view.localsLimit, ctx.locals.length);
+    const filtered = pattern === undefined || pattern === ""
+      ? ctx.locals
+      : ctx.locals.filter((v) =>
+        matchesPattern(`${v.name} ${v.type} ${String(v.value)}`, pattern),
+      );
+    out.locals = filtered.slice(0, Math.min(filtered.length, limit));
+  }
+  if (keep("stack") && ctx.stack !== undefined) {
+    const limit = normalizeLimit(view.stackLimit, ctx.stack.length);
+    const filtered = pattern === undefined || pattern === ""
+      ? ctx.stack
+      : ctx.stack.filter((f) => matchesPattern(`${f.method} ${f.location}:${f.line}`, pattern));
+    out.stack = filtered.slice(0, Math.min(filtered.length, limit));
+  }
+  if (keep("output") && ctx.output !== undefined) {
+    const limit = normalizeLimit(view.outputLimit, ctx.output.length);
+    out.output = ctx.output.slice(0, Math.min(ctx.output.length, limit));
+  }
+  if (keep("threads") && ctx.threads !== undefined) {
+    const limit = normalizeLimit(view.threadsLimit, ctx.threads.length);
+    const filtered = pattern === undefined || pattern === ""
+      ? ctx.threads
+      : ctx.threads.filter((t) => matchesPattern(`${t.id} ${t.name} ${t.state}`, pattern));
+    out.threads = filtered.slice(0, Math.min(filtered.length, limit));
+  }
+  if (keep("breakpoints") && ctx.breakpoints !== undefined) {
+    out.breakpoints = pattern === undefined || pattern === ""
+      ? ctx.breakpoints
+      : ctx.breakpoints.filter((bp) =>
+        matchesPattern(`${bp.id} ${bp.location} ${bp.condition ?? ""}`, pattern),
+      );
+  }
+
+  return out;
+}
+
+/** Apply row limit and pattern filtering to table rows */
+function applyTableView(rows: string[][], view: TableView): string[][] {
+  const pattern = view.pattern;
+  const filtered = pattern === undefined || pattern === ""
+    ? rows
+    : rows.filter((row) => row.some((cell) => matchesPattern(cell, pattern)));
+  const limit = normalizeLimit(view.limit, filtered.length);
+  return filtered.slice(0, Math.min(filtered.length, limit));
+}
+
+/** One-line machine-friendly summary of an auto-context */
+export function summarizeContext(ctx: AutoContext): string {
+  const status = ctx.thread ? (ctx.thread.isSuspended ? "paused" : "running") : "unknown";
+  const threadId = ctx.thread?.id ?? "-";
+  const location = ctx.location ? `${ctx.location.file}:${ctx.location.line}` : "-";
+  const stack = ctx.stack?.length ?? 0;
+  const locals = ctx.locals?.length ?? 0;
+  const output = ctx.output?.length ?? 0;
+  const threads = ctx.threads?.length ?? 0;
+  const breakpoints = ctx.breakpoints?.length ?? 0;
+  return `${status} thread=${threadId} location=${location} stack=${stack} locals=${locals} output=${output} threads=${threads} breakpoints=${breakpoints}`;
+}
+
 /** Formatted output writer */
-export function writeContext(ctx: AutoContext, mode: OutputMode): void {
+export function writeContext(ctx: AutoContext, mode: OutputMode, view: ContextView = {}): void {
+  const filtered = applyContextView(ctx, view);
+  const colorEnabled = view.noColor === true ? false : useColor();
   if (mode === "json") {
-    writeJsonContext(ctx);
+    writeJsonContext(filtered);
   } else {
-    writeTextContext(ctx);
+    writeTextContext(filtered, colorEnabled);
+  }
+}
+
+/** Write a one-line summary instead of the full auto-context */
+export function writeSummary(ctx: AutoContext, mode: OutputMode): void {
+  if (mode === "json") {
+    const payload = {
+      type: "summary",
+      status: ctx.thread ? (ctx.thread.isSuspended ? "paused" : "running") : "unknown",
+      threadId: ctx.thread?.id,
+      location: ctx.location,
+      stack: ctx.stack?.length ?? 0,
+      locals: ctx.locals?.length ?? 0,
+      output: ctx.output?.length ?? 0,
+      threads: ctx.threads?.length ?? 0,
+      breakpoints: ctx.breakpoints?.length ?? 0,
+    };
+    process.stdout.write(JSON.stringify(payload) + "\n");
+  } else if (useColor()) {
+    process.stdout.write(summarizeContext(ctx) + "\n");
+  } else {
+    process.stdout.write(stripAnsi(summarizeContext(ctx)) + "\n");
   }
 }
 
@@ -98,8 +277,11 @@ function writeJsonContext(ctx: AutoContext): void {
   process.stdout.write(JSON.stringify(output, null, 2) + "\n");
 }
 
-function writeTextContext(ctx: AutoContext): void {
-  const out = (text: string) => process.stdout.write(text);
+function writeTextContext(ctx: AutoContext, colorEnabled = true): void {
+  let buffer = "";
+  const out = (text: string) => {
+    buffer += text;
+  };
 
   // Thread info
   if (ctx.thread) {
@@ -179,14 +361,18 @@ function writeTextContext(ctx: AutoContext): void {
       out(`  ${bp.id}: ${bp.location} ${status} (hits: ${bp.hitCount})\n`);
     }
   }
+
+  process.stdout.write(colorEnabled ? buffer : stripAnsi(buffer));
 }
 
 /** Write a simple message */
 export function writeMessage(msg: string, mode: OutputMode): void {
   if (mode === "json") {
     process.stdout.write(JSON.stringify({ message: msg }) + "\n");
-  } else {
+  } else if (useColor()) {
     process.stdout.write(msg + "\n");
+  } else {
+    process.stdout.write(stripAnsi(msg) + "\n");
   }
 }
 
@@ -224,9 +410,15 @@ export function writeError(msg: string, mode: OutputMode, detail?: WriteErrorDet
     process.stderr.write(JSON.stringify(payload) + "\n");
   } else if (detail) {
     const tag = `[${detail.type ?? "error"}:${detail.code ?? "?"}]`;
-    process.stderr.write(`\x1b[31mError:\x1b[0m ${tag} ${msg}\n`);
-  } else {
+    if (useColor()) {
+      process.stderr.write(`\x1b[31mError:\x1b[0m ${tag} ${msg}\n`);
+    } else {
+      process.stderr.write(`Error: ${tag} ${msg}\n`);
+    }
+  } else if (useColor()) {
     process.stderr.write(`\x1b[31mError:\x1b[0m ${msg}\n`);
+  } else {
+    process.stderr.write(`Error: ${msg}\n`);
   }
 }
 
@@ -263,8 +455,10 @@ export function writeSuccess(msg: string, mode: OutputMode): void {
     process.stdout.write(
       JSON.stringify({ type: "success", message: msg }) + "\n",
     );
-  } else {
+  } else if (useColor()) {
     process.stdout.write(`\x1b[32m${msg}\x1b[0m\n`);
+  } else {
+    process.stdout.write(msg + "\n");
   }
 }
 
@@ -272,8 +466,10 @@ export function writeSuccess(msg: string, mode: OutputMode): void {
 export function writeResult(key: string, value: unknown, mode: OutputMode): void {
   if (mode === "json") {
     process.stdout.write(JSON.stringify({ [key]: value }) + "\n");
-  } else {
+  } else if (useColor()) {
     process.stdout.write(`\x1b[1m${key}:\x1b[0m ${String(value)}\n`);
+  } else {
+    process.stdout.write(`${key}: ${String(value)}\n`);
   }
 }
 
@@ -282,9 +478,11 @@ export function writeTable(
   headers: string[],
   rows: string[][],
   mode: OutputMode,
+  view: TableView = {},
 ): void {
+  const displayRows = applyTableView(rows, view);
   if (mode === "json") {
-    const data = rows.map((row) =>
+    const data = displayRows.map((row) =>
       Object.fromEntries(headers.map((h, i) => [h, row[i] ?? ""])),
     );
     process.stdout.write(JSON.stringify(data) + "\n");
@@ -293,24 +491,35 @@ export function writeTable(
 
   // Calculate column widths
   const widths = headers.map((h, i) =>
-    Math.max(h.length, ...rows.map((r) => r[i]?.length ?? 0)),
+    Math.max(h.length, ...displayRows.map((r) => r[i]?.length ?? 0)),
   );
 
+  let buffer = "";
   // Header
   const headerLine = headers
     .map((h, i) => h.padEnd(widths[i] ?? 0))
     .join(" | ");
-  process.stdout.write(`\x1b[1m${headerLine}\x1b[0m\n`);
+  buffer += `${headerLine}\n`;
 
   // Separator
   const separator = widths.map((w) => "-".repeat(w ?? 0)).join("-+-");
-  process.stdout.write(separator + "\n");
+  buffer += separator + "\n";
 
   // Rows
-  for (const row of rows) {
+  for (const row of displayRows) {
     const line = row
       .map((cell, i) => cell.padEnd(widths[i] ?? 0))
       .join(" | ");
-    process.stdout.write(line + "\n");
+    buffer += line + "\n";
   }
+
+  const colorEnabled = view.noColor === true ? false : useColor();
+  if (!colorEnabled) {
+    process.stdout.write(stripAnsi(buffer));
+    return;
+  }
+  const lines = buffer.split("\n");
+  const header = lines[0] ?? "";
+  const rest = lines.slice(1).join("\n");
+  process.stdout.write(`\x1b[1m${header}\x1b[0m\n${rest}`);
 }

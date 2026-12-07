@@ -21,7 +21,8 @@ import {
 import type { RemoteSessionMeta } from "../daemon/index.js";
 import { resolveProjectSocketPath, resolveSocketPath } from "../ipc/index.js";
 import { context } from "./context.js";
-import { writeCliError, writeError } from "./formatter.js";
+import { setFormatControl, writeCliError, writeError } from "./formatter.js";
+import type { ContextField } from "./formatter.js";
 import { registerBreakpointCommands } from "./commands/breakpoints.js";
 import { registerDaemonCommands } from "./commands/daemon.js";
 import { registerExecutionCommands } from "./commands/execution.js";
@@ -41,6 +42,15 @@ program
   .version("0.1.0")
   .option("--json", "Output in JSON format")
   .option("--context-lines <number>", "Number of source context lines", "5")
+  .option("--no-color", "Disable ANSI colors (also honors NO_COLOR)")
+  .option("--quiet", "Print a one-line summary instead of the full auto-context")
+  .option("--fields <list>", "Comma-separated context sections (thread,location,source,locals,stack,output,threads,breakpoints)")
+  .option("--stack-limit <number>", "Maximum stack frames shown in auto-context")
+  .option("--locals-limit <number>", "Maximum variables shown in auto-context")
+  .option("--threads-limit <number>", "Maximum threads shown in auto-context")
+  .option("--output-limit <number>", "Maximum source/output lines shown in auto-context")
+  .option("--filter <pattern>", "Substring filter applied to locals, stack and threads")
+  .option("--limit <number>", "Maximum table rows shown by list commands")
   .option("--session <id>", "Session ID to use")
   .option("--daemon", "Route all commands through the persistent debug daemon")
   .option("--socket <path>", "Daemon socket path (implies --daemon for session commands)")
@@ -50,6 +60,18 @@ program
     const opts = thisCommand.optsWithGlobals() as Record<string, unknown>;
     context.outputMode = opts["json"] ? "json" : "text";
     context.contextLines = parseInt((opts["contextLines"] as string) ?? "5", 10) || 5;
+    const noColor = opts["color"] === false;
+    setFormatControl({ noColor });
+    context.quiet = Boolean(opts["quiet"]);
+    const fieldsRaw = opts["fields"] as string | undefined;
+    context.fields = parseFields(fieldsRaw);
+    context.stackLimit = parseLimit(opts["stackLimit"] as string | undefined);
+    context.localsLimit = parseLimit(opts["localsLimit"] as string | undefined);
+    context.threadsLimit = parseLimit(opts["threadsLimit"] as string | undefined);
+    context.outputLimit = parseLimit(opts["outputLimit"] as string | undefined);
+    context.filterPattern = (opts["filter"] as string | undefined) || undefined;
+    context.tableLimit = parseLimit(opts["limit"] as string | undefined);
+    context.tablePattern = context.filterPattern;
     const sessionId = opts["session"] as string | undefined;
 
     const socket = opts["socket"] as string | undefined;
@@ -138,6 +160,37 @@ program
     }
   });
 
+
+/** Parse a non-negative integer limit flag; invalid input yields undefined */
+function parseLimit(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  const parsed = parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+  return Math.floor(parsed);
+}
+
+const KNOWN_FIELDS: ContextField[] = [
+  "thread",
+  "location",
+  "source",
+  "locals",
+  "stack",
+  "output",
+  "threads",
+  "breakpoints",
+];
+
+/** Parse a comma-separated field list; unknown names are ignored */
+function parseFields(raw: string | undefined): ContextField[] | undefined {
+  if (raw === undefined || raw.trim() === "") return undefined;
+  const fields = raw
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter((part): part is ContextField =>
+      (KNOWN_FIELDS as string[]).includes(part),
+    );
+  return fields.length > 0 ? fields : undefined;
+}
 
 // ─── Command Groups ──────────────────────────────────────────────────────────
 

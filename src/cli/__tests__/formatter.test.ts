@@ -24,7 +24,10 @@ import {
   writeCliError,
   writeSuccess,
   writeResult,
+  writeSummary,
   writeTable,
+  stripAnsi,
+  summarizeContext,
 } from "../formatter.js";
 import { APIError, ErrorType, ErrorCodes } from "../../protocol/errors.js";
 
@@ -200,5 +203,94 @@ describe("CLI Formatter", () => {
       );
       expect(stdoutWrite).toHaveBeenCalledWith(expect.stringContaining("App.java"));
     });
+  });
+});
+describe("Agent view options", () => {
+  it("should strip ANSI codes", () => {
+    expect(stripAnsi("\x1b[1mhello\x1b[0m")).toBe("hello");
+  });
+
+  it("should summarize context in one line", () => {
+    const summary = summarizeContext({
+      thread: { id: "1", name: "main", state: "RUNNING", status: "running", isSuspended: true, isDaemon: false, priority: 5, createdAt: new Date() },
+      location: { file: "App.java", line: 42, method: "main" },
+      stack: [{ id: "1", method: "App.main", location: "App.java", line: 42, isNative: false }],
+      locals: [],
+    });
+    expect(summary).toContain("paused");
+    expect(summary).toContain("App.java:42");
+  });
+
+  it("should write a summary in json mode", () => {
+    writeSummary({ location: { file: "App.java", line: 1, method: "m" } }, "json");
+    const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain('"type":"summary"');
+  });
+
+  it("should filter context sections by fields", () => {
+    writeContext(
+      {
+        location: { file: "App.java", line: 42, method: "main" },
+        locals: [{ name: "count", type: "int", value: 1, isPrimitive: true, isNull: false }],
+      },
+      "json",
+      { fields: ["location"] },
+    );
+    const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain("App.java");
+    expect(output).not.toContain("count");
+  });
+
+  it("should limit locals and filter by pattern", () => {
+    writeContext(
+      {
+        locals: [
+          { name: "count", type: "int", value: 1, isPrimitive: true, isNull: false },
+          { name: "name", type: "string", value: "x", isPrimitive: true, isNull: false },
+        ],
+      },
+      "json",
+      { localsLimit: 1 },
+    );
+    let output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain("count");
+    expect(output).not.toContain('"name": "name"');
+    stdoutWrite.mockClear();
+    writeContext(
+      {
+        locals: [
+          { name: "count", type: "int", value: 1, isPrimitive: true, isNull: false },
+          { name: "name", type: "string", value: "x", isPrimitive: true, isNull: false },
+        ],
+      },
+      "json",
+      { pattern: "count" },
+    );
+    output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain("count");
+    expect(output).not.toContain('"name": "name"');
+  });
+
+  it("should limit table rows and filter by pattern", () => {
+    writeTable(["ID", "Name"], [["1", "main"], ["2", "worker"]], "json", { limit: 1 });
+    let output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain("main");
+    expect(output).not.toContain("worker");
+    stdoutWrite.mockClear();
+    writeTable(["ID", "Name"], [["1", "main"], ["2", "worker"]], "json", { pattern: "work" });
+    output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain("worker");
+    expect(output).not.toContain("main");
+  });
+
+  it("should omit colors when noColor is set", () => {
+    writeContext(
+      { location: { file: "App.java", line: 42, method: "main" } },
+      "text",
+      { noColor: true },
+    );
+    const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain("App.java");
+    expect(output).not.toContain("\x1b[");
   });
 });

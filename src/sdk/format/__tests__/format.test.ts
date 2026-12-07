@@ -209,3 +209,51 @@ describe("Format Module", () => {
     });
   });
 });
+describe("Agent list filtering", () => {
+  const format = createFormat();
+
+  it("should limit variables and filter by pattern", () => {
+    const vars = [
+      { name: "count", type: "int", value: 1, isPrimitive: true, isNull: false },
+      { name: "name", type: "string", value: "x", isPrimitive: true, isNull: false },
+    ];
+    expect(format.variables(vars, { limit: 1 })).toContain("count");
+    expect(format.variables(vars, { limit: 1 })).not.toContain("name =");
+    expect(format.variables(vars, { pattern: "count" })).toContain("count");
+    expect(format.variables(vars, { pattern: "count" })).not.toContain("name =");
+    expect(format.variables(vars, { pattern: "zzz" })).toContain("no matches");
+  });
+
+  it("should limit stack frames and filter by method", () => {
+    const frames = [
+      { id: "1", method: "App.main", location: "App.java", line: 42, isNative: false },
+      { id: "2", method: "App.run", location: "App.java", line: 10, isNative: false },
+    ];
+    expect(format.stack(frames, { limit: 1 })).toContain("App.main");
+    expect(format.stack(frames, { limit: 1 })).not.toContain("App.run");
+    expect(format.stack(frames, { pattern: "run" })).toContain("App.run");
+    expect(format.stack(frames, { pattern: "run" })).not.toContain("App.main");
+  });
+
+  it("should summarize and render compact context", () => {
+    const ctx = {
+      thread: { id: "1", name: "main", state: "RUNNING", status: "running", isSuspended: true, isDaemon: false, priority: 5, createdAt: new Date() },
+      location: { file: "App.java", line: 42, method: "main" },
+      stack: [{ id: "1", method: "App.main", location: "App.java", line: 42, isNative: false }],
+      locals: [{ name: "count", type: "int", value: 1, isPrimitive: true, isNull: false }],
+    };
+    expect(format.summary(ctx)).toContain("paused");
+    expect(format.summary(ctx)).toContain("App.java:42");
+    const compact = format.context(ctx, { fields: ["location"] });
+    expect(compact).toContain("App.java");
+    expect(compact).not.toContain("count");
+  });
+
+  it("should filter table rows by pattern and maxRows", () => {
+    const out = format.table(["ID", "Name"], [["1", "main"], ["2", "worker"]], { pattern: "work" });
+    expect(out).toContain("worker");
+    expect(out).not.toContain("main");
+    const limited = format.table(["ID", "Name"], [["1", "main"], ["2", "worker"]], { maxRows: 1 });
+    expect(limited).toContain("rows omitted");
+  });
+});

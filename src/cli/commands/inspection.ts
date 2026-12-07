@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { context } from "../context.js";
-import { writeContext, writeError, writeMessage, writeResult, writeSuccess, writeTable, writeCliError } from "../formatter.js";
+import { writeContext, writeError, writeMessage, writeResult, writeSuccess, writeSummary, writeTable, writeCliError } from "../formatter.js";
+import type { ContextField } from "../formatter.js";
 import { commandError, ErrorCodes } from "../../protocol/errors.js";
 
 export function registerInspectionCommands(program: Command): void {
@@ -55,7 +56,12 @@ program
   .description("Show current debug context")
   .argument("[thread-id]", "Thread ID (defaults to active thread)")
   .option("-l, --lines <number>", "Number of source context lines")
-  .action(async (threadId?: string, options?: { lines?: string }) => {
+  .option("--fields <list>", "Comma-separated sections (overrides --fields)")
+  .option("--stack-limit <number>", "Maximum stack frames (overrides --stack-limit)")
+  .option("--locals-limit <number>", "Maximum variables (overrides --locals-limit)")
+  .option("--filter <pattern>", "Substring filter (overrides --filter)")
+  .option("--quiet", "Print a one-line summary")
+  .action(async (threadId?: string, options?: { lines?: string; fields?: string; stackLimit?: string; localsLimit?: string; filter?: string; quiet?: boolean }) => {
     try {
       const client = context.requireClient();
       const state = await context.loadSessionState();
@@ -84,7 +90,23 @@ program
         // Ignore
       }
 
-      writeContext(ctx, context.outputMode);
+      if (opts.quiet === true || context.quiet) {
+        writeSummary(ctx, context.outputMode);
+        return;
+      }
+
+      const knownFields: ContextField[] = ["thread", "location", "source", "locals", "stack", "output", "threads", "breakpoints"];
+      const parsedFields = opts.fields !== undefined && opts.fields !== ""
+        ? (opts.fields.split(",").map((part) => part.trim().toLowerCase()).filter((part): part is ContextField => (knownFields as string[]).includes(part)))
+        : undefined;
+      const view = {
+        ...context.viewOptions(),
+        ...(parsedFields !== undefined && parsedFields.length > 0 ? { fields: parsedFields } : {}),
+        ...(opts.stackLimit !== undefined ? { stackLimit: parseInt(opts.stackLimit, 10) } : {}),
+        ...(opts.localsLimit !== undefined ? { localsLimit: parseInt(opts.localsLimit, 10) } : {}),
+        ...(opts.filter !== undefined ? { pattern: opts.filter } : {}),
+      };
+      writeContext(ctx, context.outputMode, view);
     } catch (err) {
       writeCliError(err, context.outputMode, "Context failed");
     }
@@ -205,7 +227,9 @@ program
 program
   .command("threads")
   .description("List all threads")
-  .action(async () => {
+  .option("--limit <number>", "Maximum rows (overrides --limit)")
+  .option("--filter <pattern>", "Substring filter on id, name or state")
+  .action(async (options?: { limit?: string; filter?: string }) => {
     try {
       const client = context.requireClient();
       const threads = await client.threads();
@@ -213,6 +237,10 @@ program
         writeMessage("No threads", context.outputMode);
         return;
       }
+      const limit = options?.limit !== undefined
+        ? parseInt(options.limit, 10)
+        : context.tableLimit;
+      const pattern = options?.filter ?? context.tablePattern;
       writeTable(
         ["ID", "Name", "State", "Suspended", "Priority", "Daemon"],
         threads.map((t) => [
@@ -224,6 +252,10 @@ program
           t.isDaemon ? "Yes" : "No",
         ]),
         context.outputMode,
+        {
+          ...(limit !== undefined ? { limit } : {}),
+          ...(pattern !== undefined ? { pattern } : {}),
+        },
       );
     } catch (err) {
       writeCliError(err, context.outputMode, "List threads failed");

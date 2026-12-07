@@ -14,7 +14,9 @@ breakCmd
   .command("list")
   .alias("ls")
   .description("List all breakpoints")
-  .action(async () => {
+  .option("--limit <number>", "Maximum rows (overrides --limit)")
+  .option("--filter <pattern>", "Substring filter on id, location or condition")
+  .action(async (options?: { limit?: string; filter?: string }) => {
     try {
       const client = context.requireClient();
       const bps = await client.breakpoints();
@@ -22,6 +24,10 @@ breakCmd
         writeMessage("No breakpoints set", context.outputMode);
         return;
       }
+      const limit = options?.limit !== undefined
+        ? parseInt(options.limit, 10)
+        : context.tableLimit;
+      const pattern = options?.filter ?? context.tablePattern;
       writeTable(
         ["ID", "Location", "Enabled", "Hits", "Condition"],
         bps.map((bp) => [
@@ -32,6 +38,10 @@ breakCmd
           bp.condition ?? "-",
         ]),
         context.outputMode,
+        {
+          ...(limit !== undefined ? { limit } : {}),
+          ...(pattern !== undefined ? { pattern } : {}),
+        },
       );
     } catch (err) {
       writeCliError(err, context.outputMode, "List breakpoints failed");
