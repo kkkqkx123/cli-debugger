@@ -21,7 +21,7 @@ export interface OutputLine {
   source: OutputSource;
 }
 
-/** Options for querying collected output */
+/** Options for querying collected output; limits take the most recent lines */
 export interface OutputQueryOptions {
   /** Remove the returned lines from the buffer (default: false) */
   clear?: boolean;
@@ -35,6 +35,8 @@ export interface OutputQueryOptions {
   stripAnsi?: boolean;
   /** Truncate each returned line to this length */
   maxLength?: number;
+  /** Remove secrets from returned text; enabled by default */
+  redact?: boolean;
 }
 
 /** One-line digest of buffered output for polling and logs */
@@ -51,11 +53,24 @@ function stripOutputAnsi(text: string): string {
   return text.replace(/\x1b\[[0-9;]*m/g, "");
 }
 
+/** Remove home directories and credential query fragments from shown text */
+function redactContent(text: string): string {
+  let out = text;
+  const home = process.env["HOME"] ?? process.env["USERPROFILE"];
+  if (home !== undefined && home !== "") {
+    out = out.split(home).join("~");
+  }
+  out = out.replace(/([?&](?:password|secret|token)=)[^&\s]+/gi, "$1[redacted]");
+  out = out.replace(/(password["']?\s*[:=]\s*["']?)([^"',\s}]+)/gi, "$1[redacted]");
+  return out;
+}
+
 /** Apply per-line presentation options to output text */
 function formatOutputLine(text: string, options: OutputQueryOptions): string {
   let out = options.stripAnsi === true ? stripOutputAnsi(text) : text;
+  if (options.redact !== false) out = redactContent(out);
   const maxLength = options.maxLength;
-  if (maxLength !== undefined && Number.isFinite(maxLength) && out.length > Math.max(0, Math.floor(maxLength))) {
+  if (maxLength !== undefined && Number.isFinite(maxLength) && maxLength >= 0 && out.length > Math.max(0, Math.floor(maxLength))) {
     const limit = Math.max(0, Math.floor(maxLength));
     out = out.slice(0, limit) + `... [truncated, ${text.length} chars total]`;
   }
@@ -158,7 +173,7 @@ export class OutputCollector {
       lines: this.lines.length,
       stdout,
       stderr,
-      ...(last === undefined ? {} : { last: last.text }),
+      ...(last === undefined ? {} : { last: redactContent(last.text) }),
     };
   }
 

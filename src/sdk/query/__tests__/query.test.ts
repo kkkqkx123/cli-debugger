@@ -303,6 +303,18 @@ describe("Agent list limits", () => {
     expect(byValue).toHaveLength(1);
   });
 
+  it("should fall back to substring when the pattern is not a valid expression", async () => {
+    const { agentClient, getAgentClient, getThread, getFrame } = setupClient();
+    (agentClient.locals as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { name: "count(", type: "int", value: 1, isPrimitive: true, isNull: false },
+      { name: "other", type: "int", value: 2, isPrimitive: true, isNull: false },
+    ]);
+    const query = createQuery(getAgentClient, getThread, getFrame);
+    const results = await query.findVariable("count(");
+    expect(results).toHaveLength(1);
+    expect(results[0]!.name).toBe("count(");
+  });
+
   it("should limit stack and breakpoint results", async () => {
     const { agentClient, getAgentClient, getThread, getFrame } = setupClient();
     (agentClient.stack as ReturnType<typeof vi.fn>).mockResolvedValue([

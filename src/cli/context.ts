@@ -24,7 +24,10 @@ export class CliContext {
   stackLimit: number | undefined;
   localsLimit: number | undefined;
   threadsLimit: number | undefined;
+  sourceLimit: number | undefined;
   outputLimit: number | undefined;
+  maxValueLength: number | undefined;
+  maxArrayPreview: number | undefined;
   filterPattern: string | undefined;
   tableLimit: number | undefined;
   tablePattern: string | undefined;
@@ -205,7 +208,10 @@ export class CliContext {
     stackLimit?: number;
     localsLimit?: number;
     threadsLimit?: number;
+    sourceLimit?: number;
     outputLimit?: number;
+    maxValueLength?: number;
+    maxArrayPreview?: number;
     pattern?: string;
   } {
     return {
@@ -213,7 +219,10 @@ export class CliContext {
       stackLimit: this.stackLimit,
       localsLimit: this.localsLimit,
       threadsLimit: this.threadsLimit,
+      sourceLimit: this.sourceLimit,
       outputLimit: this.outputLimit,
+      maxValueLength: this.maxValueLength,
+      maxArrayPreview: this.maxArrayPreview,
       pattern: this.filterPattern,
     };
   }

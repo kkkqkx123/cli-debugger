@@ -116,6 +116,16 @@ function normalizeListLimit(value: number | undefined, fallback: number): number
   return Math.min(Math.max(0, Math.floor(value)), fallback);
 }
 
+/** Build a variable-name filter; invalid expressions fall back to substring */
+function compileNameFilter(pattern: string): (name: string) => boolean {
+  try {
+    const regex = new RegExp(pattern);
+    return (name: string) => regex.test(name);
+  } catch {
+    return (name: string) => name.includes(pattern);
+  }
+}
+
 // ─── Query Module ────────────────────────────────────────────────────────────
 
 /**
@@ -230,9 +240,9 @@ export function createQuery(
       const tid = await resolveThreadId(options?.threadId);
       const frameIndex = options?.frameIndex ?? getActiveFrameIndex();
       const locals = await client.locals(tid, frameIndex);
-      const regex = new RegExp(pattern);
+      const nameMatches = compileNameFilter(pattern);
       const matched = locals.filter((v) => {
-        if (!regex.test(v.name)) return false;
+        if (!nameMatches(v.name)) return false;
         if (options?.typeContains !== undefined && options.typeContains !== "" && !v.type.includes(options.typeContains)) {
           return false;
         }

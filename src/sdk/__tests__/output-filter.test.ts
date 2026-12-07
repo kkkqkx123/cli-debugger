@@ -33,4 +33,12 @@ describe("OutputCollector filtering", () => {
     expect(summary.stderr).toBe(1);
     expect(summary.last).toBe("err");
   });
+
+  it("should redact credentials unless disabled", () => {
+    const collector = new OutputCollector();
+    collector.push("connect ?password=hunter2 ok", "stdout");
+    expect(collector.query()[0]!.text).toContain("password=[redacted]");
+    expect(collector.query()[0]!.text).not.toContain("hunter2");
+    expect(collector.query({ redact: false })[0]!.text).toContain("hunter2");
+  });
 });

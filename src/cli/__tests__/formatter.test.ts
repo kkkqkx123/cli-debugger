@@ -293,4 +293,80 @@ describe("Agent view options", () => {
     expect(output).toContain("App.java");
     expect(output).not.toContain("\x1b[");
   });
+
+  it("should control source and output lines independently", () => {
+    const ctx = {
+      sourceContext: ["a", "b", "c"],
+      output: ["1", "2", "3"],
+    };
+    writeContext(ctx, "json", { sourceLimit: 1, outputLimit: 2 });
+    let output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain('"sourceContext": [\n    "a"');
+    expect(output).not.toContain('"b"');
+    stdoutWrite.mockClear();
+    writeContext(ctx, "json", { outputLimit: 1 });
+    output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain('"sourceContext": [\n    "a"');
+  });
+
+  it("should append an omitted marker for truncated text tables", () => {
+    writeTable(["ID", "Name"], [["1", "main"], ["2", "worker"]], "text", { limit: 1 });
+    const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain("main");
+    expect(output).toContain("rows omitted");
+  });
+
+  it("should respect per-call noColor for summaries", () => {
+    const ctx = { location: { file: "App.java", line: 1, method: "m" } };
+    writeSummary(ctx, "text", true);
+    const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).not.toContain("\x1b[");
+  });
+
+  it("should tag messages with a type in json mode", () => {
+    writeMessage("hello", "json");
+    const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain('"type":"message"');
+    expect(output).toContain("hello");
+  });
+
+  it("should redact secret variable values", () => {
+    const locals = [
+      { name: "dbPassword", type: "string", value: "s3cret", isPrimitive: true, isNull: false },
+    ];
+    writeContext({ locals }, "json", {});
+    let output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain("[redacted]");
+    expect(output).not.toContain("s3cret");
+    stdoutWrite.mockClear();
+    writeContext({ locals }, "json", { redact: false });
+    output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain("s3cret");
+  });
+
+  it("should honor per-write value length caps", () => {
+    const locals = [
+      { name: "data", type: "string", value: "abcdefgh", isPrimitive: true, isNull: false },
+    ];
+    writeContext({ locals }, "json", { maxValueLength: 4 });
+    const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain("truncated");
+    expect(output).not.toContain("abcdefgh");
+  });
+
+  it("should enrich summaries with top frame and breakpoint ids", () => {
+    const ctx = {
+      thread: { id: "1", name: "main", state: "RUNNING", status: "running", isSuspended: true, isDaemon: false, priority: 5, createdAt: new Date() },
+      stack: [{ id: "1", method: "App.main", location: "App.java", line: 42, isNative: false }],
+      breakpoints: [{ id: "bp-1", location: "App.java:42", enabled: true, hitCount: 0 }],
+    };
+    const text = summarizeContext(ctx);
+    expect(text).toContain("top=App.main@App.java:42");
+    expect(text).toContain("breakpointIds=bp-1");
+    stdoutWrite.mockClear();
+    writeSummary(ctx, "json");
+    const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain('"top":"App.main@App.java:42"');
+    expect(output).toContain('"breakpointIds":["bp-1"]');
+  });
 });

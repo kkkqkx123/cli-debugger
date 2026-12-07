@@ -59,9 +59,15 @@ program
   .option("--fields <list>", "Comma-separated sections (overrides --fields)")
   .option("--stack-limit <number>", "Maximum stack frames (overrides --stack-limit)")
   .option("--locals-limit <number>", "Maximum variables (overrides --locals-limit)")
+  .option("--threads-limit <number>", "Maximum threads (overrides --threads-limit)")
+  .option("--source-limit <number>", "Maximum source lines (overrides --source-limit)")
+  .option("--output-limit <number>", "Maximum output lines (overrides --output-limit)")
+  .option("--max-value-length <number>", "Maximum value length (overrides --max-value-length)")
+  .option("--max-array-preview <number>", "Maximum array items (overrides --max-array-preview)")
   .option("--filter <pattern>", "Substring filter (overrides --filter)")
+  .option("--no-redact", "Disable secret redaction for this view")
   .option("--quiet", "Print a one-line summary")
-  .action(async (threadId?: string, options?: { lines?: string; fields?: string; stackLimit?: string; localsLimit?: string; filter?: string; quiet?: boolean }) => {
+  .action(async (threadId?: string, options?: { lines?: string; fields?: string; stackLimit?: string; localsLimit?: string; threadsLimit?: string; sourceLimit?: string; outputLimit?: string; maxValueLength?: string; maxArrayPreview?: string; filter?: string; redact?: boolean; quiet?: boolean }) => {
     try {
       const client = context.requireClient();
       const state = await context.loadSessionState();
@@ -104,7 +110,13 @@ program
         ...(parsedFields !== undefined && parsedFields.length > 0 ? { fields: parsedFields } : {}),
         ...(opts.stackLimit !== undefined ? { stackLimit: parseInt(opts.stackLimit, 10) } : {}),
         ...(opts.localsLimit !== undefined ? { localsLimit: parseInt(opts.localsLimit, 10) } : {}),
+        ...(opts.threadsLimit !== undefined ? { threadsLimit: parseInt(opts.threadsLimit, 10) } : {}),
+        ...(opts.sourceLimit !== undefined ? { sourceLimit: parseInt(opts.sourceLimit, 10) } : {}),
+        ...(opts.outputLimit !== undefined ? { outputLimit: parseInt(opts.outputLimit, 10) } : {}),
+        ...(opts.maxValueLength !== undefined ? { maxValueLength: parseInt(opts.maxValueLength, 10) } : {}),
+        ...(opts.maxArrayPreview !== undefined ? { maxArrayPreview: parseInt(opts.maxArrayPreview, 10) } : {}),
         ...(opts.filter !== undefined ? { pattern: opts.filter } : {}),
+        ...(opts.redact === false ? { redact: false } : {}),
       };
       writeContext(ctx, context.outputMode, view);
     } catch (err) {

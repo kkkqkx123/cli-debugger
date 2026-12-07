@@ -256,4 +256,34 @@ describe("Agent list filtering", () => {
     const limited = format.table(["ID", "Name"], [["1", "main"], ["2", "worker"]], { maxRows: 1 });
     expect(limited).toContain("rows omitted");
   });
+
+  it("should redact secret values unless disabled", () => {
+    const vars = [
+      { name: "apiToken", type: "string", value: "abc123", isPrimitive: true, isNull: false },
+    ];
+    expect(format.variables(vars)).toContain("[redacted]");
+    expect(format.variables(vars)).not.toContain("abc123");
+    expect(format.variables(vars, { redact: false })).toContain("abc123");
+  });
+
+  it("should enrich summaries with top frame and breakpoint ids", () => {
+    const ctx = {
+      stack: [{ id: "1", method: "App.main", location: "App.java", line: 42, isNative: false }],
+      breakpoints: [{ id: "bp-1", location: "App.java:42", enabled: true, hitCount: 0 }],
+    };
+    const out = format.summary(ctx);
+    expect(out).toContain("top=App.main@App.java:42");
+    expect(out).toContain("breakpointIds=bp-1");
+  });
+
+  it("should control source and output lines independently", () => {
+    const ctx = { sourceContext: ["a", "b", "c"], output: ["1", "2", "3"] };
+    const both = format.context(ctx, { sourceLimit: 1, outputLimit: 2 });
+    expect(both).toContain("  a");
+    expect(both).not.toContain("  b");
+    expect(both).toContain("  1");
+    const inherited = format.context(ctx, { outputLimit: 1 });
+    expect(inherited).toContain("  a");
+    expect(inherited).not.toContain("  b");
+  });
 });

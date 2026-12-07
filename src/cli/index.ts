@@ -48,7 +48,11 @@ program
   .option("--stack-limit <number>", "Maximum stack frames shown in auto-context")
   .option("--locals-limit <number>", "Maximum variables shown in auto-context")
   .option("--threads-limit <number>", "Maximum threads shown in auto-context")
-  .option("--output-limit <number>", "Maximum source/output lines shown in auto-context")
+  .option("--source-limit <number>", "Maximum source context lines shown in auto-context")
+  .option("--output-limit <number>", "Maximum program output lines shown in auto-context")
+  .option("--max-value-length <number>", "Maximum length of a single variable value")
+  .option("--max-array-preview <number>", "Maximum items shown in an array preview")
+  .option("--no-redact", "Disable secret redaction in output")
   .option("--filter <pattern>", "Substring filter applied to locals, stack and threads")
   .option("--limit <number>", "Maximum table rows shown by list commands")
   .option("--session <id>", "Session ID to use")
@@ -61,14 +65,17 @@ program
     context.outputMode = opts["json"] ? "json" : "text";
     context.contextLines = parseInt((opts["contextLines"] as string) ?? "5", 10) || 5;
     const noColor = opts["color"] === false;
-    setFormatControl({ noColor });
+    setFormatControl({ noColor, redact: opts["redact"] !== false });
     context.quiet = Boolean(opts["quiet"]);
     const fieldsRaw = opts["fields"] as string | undefined;
     context.fields = parseFields(fieldsRaw);
     context.stackLimit = parseLimit(opts["stackLimit"] as string | undefined);
     context.localsLimit = parseLimit(opts["localsLimit"] as string | undefined);
     context.threadsLimit = parseLimit(opts["threadsLimit"] as string | undefined);
+    context.sourceLimit = parseLimit(opts["sourceLimit"] as string | undefined);
     context.outputLimit = parseLimit(opts["outputLimit"] as string | undefined);
+    context.maxValueLength = parseLimit(opts["maxValueLength"] as string | undefined);
+    context.maxArrayPreview = parseLimit(opts["maxArrayPreview"] as string | undefined);
     context.filterPattern = (opts["filter"] as string | undefined) || undefined;
     context.tableLimit = parseLimit(opts["limit"] as string | undefined);
     context.tablePattern = context.filterPattern;

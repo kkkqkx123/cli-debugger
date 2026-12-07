@@ -44,6 +44,8 @@ export interface FormatOptions {
   maxRows?: number;
   /** Case-sensitive substring filter matched against rendered content */
   pattern?: string;
+  /** Remove secrets from rendered values; enabled by default */
+  redact?: boolean;
 }
 
 /** Sections selectable for compact context rendering */
@@ -67,7 +69,9 @@ export interface ContextFormatOptions extends FormatOptions {
   localsLimit?: number;
   /** Maximum threads rendered */
   threadsLimit?: number;
-  /** Maximum source and output lines rendered */
+  /** Maximum source context lines rendered; inherits outputLimit when absent */
+  sourceLimit?: number;
+  /** Maximum program output lines rendered */
   outputLimit?: number;
 }
 
@@ -82,7 +86,9 @@ function truncateValue(val: string, maxLen = MAX_VALUE_LENGTH): string {
 
 function formatVariableValue(v: Variable, options: FormatOptions): string {
   if (v.isNull) return options.color ? "\x1b[31mnull\x1b[0m" : "null";
+  if (options.redact !== false && isSensitiveKey(v.name)) return "[redacted]";
   let val = String(v.value);
+  if (options.redact !== false) val = redactContent(val);
   if (options.truncate !== false) {
     val = truncateValue(val, options.maxValueLength ?? MAX_VALUE_LENGTH);
   }
@@ -100,6 +106,23 @@ function normalizeLimit(value: number | undefined, fallback: number): number {
 function matchesPattern(text: string, pattern: string | undefined): boolean {
   if (pattern === undefined || pattern === "") return true;
   return text.includes(pattern);
+}
+
+/** Whether a variable name looks like it holds a secret */
+function isSensitiveKey(name: string): boolean {
+  return /password|secret|token|credential/i.test(name);
+}
+
+/** Remove home directories and credential query fragments from shown text */
+function redactContent(text: string): string {
+  let out = text;
+  const home = process.env["HOME"] ?? process.env["USERPROFILE"];
+  if (home !== undefined && home !== "") {
+    out = out.split(home).join("~");
+  }
+  out = out.replace(/([?&](?:password|secret|token)=)[^&\s]+/gi, "$1[redacted]");
+  out = out.replace(/(password["']?\s*[:=]\s*["']?)([^"',\s}]+)/gi, "$1[redacted]");
+  return out;
 }
 
 function indent(text: string, level: number): string {
@@ -149,7 +172,9 @@ export function createFormat() {
       const filtered = pattern === undefined || pattern === ""
         ? vars
         : vars.filter((v) =>
-          matchesPattern(`${v.name} ${v.type} ${String(v.value)}`, pattern),
+          matchesPattern(v.name, pattern) ||
+          matchesPattern(v.type, pattern) ||
+          matchesPattern(String(v.value), pattern),
         );
       const limit = normalizeLimit(opts.limit, filtered.length);
       const display = filtered.slice(0, Math.min(filtered.length, limit));
@@ -178,7 +203,8 @@ export function createFormat() {
       const filtered = pattern === undefined || pattern === ""
         ? frames
         : frames.filter((f) =>
-          matchesPattern(`${f.method} ${f.location}:${f.line}`, pattern),
+          matchesPattern(f.method, pattern) ||
+          matchesPattern(`${f.location}:${f.line}`, pattern),
         );
       const limit = normalizeLimit(opts.limit, filtered.length);
       const display = filtered.slice(0, Math.min(filtered.length, limit));
@@ -212,7 +238,7 @@ export function createFormat() {
       const pattern = opts.pattern;
       const filtered = pattern === undefined || pattern === ""
         ? threads
-        : threads.filter((t) => matchesPattern(`${t.id} ${t.name} ${t.state}`, pattern));
+        : threads.filter((t) => matchesPattern(t.id, pattern) || matchesPattern(t.name, pattern) || matchesPattern(t.state, pattern));
       const limit = normalizeLimit(opts.limit, filtered.length);
       const display = filtered.slice(0, Math.min(filtered.length, limit));
       if (display.length === 0) {
@@ -250,7 +276,9 @@ export function createFormat() {
       const filtered = pattern === undefined || pattern === ""
         ? bps
         : bps.filter((bp) =>
-          matchesPattern(`${bp.id} ${bp.location} ${bp.condition ?? ""}`, pattern),
+          matchesPattern(bp.id, pattern) ||
+          matchesPattern(bp.location, pattern) ||
+          matchesPattern(bp.condition ?? "", pattern),
         );
       const limit = normalizeLimit(opts.limit, filtered.length);
       const display = filtered.slice(0, Math.min(filtered.length, limit));
@@ -305,9 +333,19 @@ export function createFormat() {
 
       if (headers.length === 0) return "";
 
-      // Calculate column widths
+      // Rows (with pattern filtering and truncation)
+      const pattern = opts.pattern;
+      const filtered = pattern === undefined || pattern === ""
+        ? rows
+        : rows.filter((row) => row.some((cell) => matchesPattern(cell, pattern)));
+      const maxRows = normalizeLimit(opts.maxRows ?? opts.limit, filtered.length);
+      const displayRows = filtered.slice(0, Math.min(filtered.length, maxRows));
+      const shownRows = opts.redact === false ? displayRows : displayRows.map((row) => row.map(redactContent));
+      const omitted = filtered.length - displayRows.length;
+
+      // Calculate column widths from visible rows only
       const widths = headers.map((h, i) =>
-        Math.max(h.length, ...rows.map((r) => r[i]?.length ?? 0)),
+        Math.max(h.length, ...shownRows.map((r) => r[i]?.length ?? 0)),
       );
 
       const result: string[] = [];
@@ -322,21 +360,14 @@ export function createFormat() {
       const separator = widths.map((w) => "-".repeat(w ?? 0)).join("-+-");
       result.push(separator);
 
-      // Rows (with pattern filtering and truncation)
-      const pattern = opts.pattern;
-      const filtered = pattern === undefined || pattern === ""
-        ? rows
-        : rows.filter((row) => row.some((cell) => matchesPattern(cell, pattern)));
-      const maxRows = normalizeLimit(opts.maxRows ?? opts.limit, 500);
-      const displayRows = filtered.length > maxRows
-        ? [...filtered.slice(0, maxRows / 2), [`... [${filtered.length - maxRows} rows omitted]`], ...filtered.slice(filtered.length - maxRows / 2)]
-        : filtered;
-
-      for (const row of displayRows) {
+      for (const row of shownRows) {
         const line = row
           .map((cell, i) => cell.padEnd(widths[i] ?? 0))
           .join(" | ");
         result.push(line);
+      }
+      if (omitted > 0) {
+        result.push(`... [${omitted} rows omitted]`);
       }
 
       return indent(result.join("\n"), opts.indent ?? 0);
@@ -345,7 +376,7 @@ export function createFormat() {
     /**
      * Render a one-line summary of an auto-context for logs and polling.
      */
-    summary(ctx: AutoContext): string {
+    summary(ctx: AutoContext, options?: FormatOptions): string {
       const status = ctx.thread ? (ctx.thread.isSuspended ? "paused" : "running") : "unknown";
       const threadId = ctx.thread?.id ?? "-";
       const location = ctx.location ? `${ctx.location.file}:${ctx.location.line}` : "-";
@@ -354,7 +385,13 @@ export function createFormat() {
       const output = ctx.output?.length ?? 0;
       const threads = ctx.threads?.length ?? 0;
       const breakpoints = ctx.breakpoints?.length ?? 0;
-      return `${status} thread=${threadId} location=${location} stack=${stack} locals=${locals} output=${output} threads=${threads} breakpoints=${breakpoints}`;
+      const base = `${status} thread=${threadId} location=${location} stack=${stack} locals=${locals} output=${output} threads=${threads} breakpoints=${breakpoints}`;
+      const top = ctx.stack?.[0];
+      const topPart = top === undefined ? "" : ` top=${top.method}@${top.location}:${top.line}`;
+      const ids = ctx.breakpoints?.map((bp) => bp.id) ?? [];
+      const bpPart = ids.length === 0 ? "" : ` breakpointIds=${ids.join(",")}`;
+      const raw = `${base}${topPart}${bpPart}`;
+      return options?.redact === false ? raw : redactContent(raw);
     },
 
     /**
@@ -376,9 +413,11 @@ export function createFormat() {
         sections.push(`Location: ${ctx.location.file}:${ctx.location.line} (${ctx.location.method})`);
       }
       if (keep("source") && ctx.sourceContext && ctx.sourceContext.length > 0) {
-        const limit = normalizeLimit(opts.outputLimit ?? opts.limit, ctx.sourceContext.length);
+        const configured = opts.sourceLimit ?? opts.outputLimit ?? opts.limit;
+        const limit = normalizeLimit(configured, ctx.sourceContext.length);
         const lines = ctx.sourceContext.slice(0, Math.min(ctx.sourceContext.length, limit));
-        sections.push(`Source:\n${lines.map((line) => `  ${line}`).join("\n")}`);
+        const shown = opts.redact === false ? lines : lines.map(redactContent);
+        sections.push(`Source:\n${shown.map((line) => `  ${line}`).join("\n")}`);
       }
       if (keep("locals") && ctx.locals) {
         const body = this.variables(ctx.locals, {
@@ -394,7 +433,8 @@ export function createFormat() {
       if (keep("output") && ctx.output && ctx.output.length > 0) {
         const limit = normalizeLimit(opts.outputLimit ?? opts.limit, ctx.output.length);
         const lines = ctx.output.slice(0, Math.min(ctx.output.length, limit));
-        sections.push(`Output:\n${lines.map((line) => `  ${line}`).join("\n")}`);
+        const shown = opts.redact === false ? lines : lines.map(redactContent);
+        sections.push(`Output:\n${shown.map((line) => `  ${line}`).join("\n")}`);
       }
       if (keep("threads") && ctx.threads) {
         const body = this.threads(ctx.threads, {
