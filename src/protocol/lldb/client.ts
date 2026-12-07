@@ -973,15 +973,24 @@ export class LLDBClient implements ExtendedDebugProtocol {
     if (this.config.coreFile !== undefined) {
       return null;
     }
+    const runtime = this.perfRuntimeForTarget(this.config.target);
     const pid = this.config.attachPid ?? this.perfPid;
     if (pid !== undefined) {
-      return { launchPid: pid, runtime: "native", source: "pid" };
+      return { launchPid: pid, runtime, source: "pid" };
     }
     return {
       name: basename(this.config.target),
-      runtime: "native",
+      runtime,
       source: "name",
     };
+  }
+
+  private perfRuntimeForTarget(target: string): "native" | "rust" {
+    const normalized = target.toLowerCase().replace(/\\/g, "/");
+    if (normalized.endsWith(".rs") || normalized.includes("cargo") || normalized.includes("rustc") || normalized.includes("/rust/") || normalized.includes("target/debug") || normalized.includes("target/release")) {
+      return "rust";
+    }
+    return "native";
   }
 
   supportsPerf(): boolean {

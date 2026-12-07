@@ -210,6 +210,10 @@ export function registerRunCommands(perf: Command, context: PerfCommandContext):
         return analyzer.go.heap(t);
       case "go.goroutine":
         return analyzer.go.goroutine(t);
+      case "go.block":
+        return analyzer.go.block(t);
+      case "go.mutex":
+        return analyzer.go.mutex(t);
       case "go.trace":
         return analyzer.compose.traceAnalysis(t, {
           durationMs: parseDurationMs(options.duration, 5000),

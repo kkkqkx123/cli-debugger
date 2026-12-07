@@ -42,13 +42,13 @@ breakCmd
   .command("add")
   .description("Add a breakpoint")
   .argument("<location>", "Breakpoint location (file:line or file:line:condition; use 'exception' for exception breakpoints)")
-  .option("--type <type>", "Breakpoint type: line, exception, method-entry, method-exit (default: line)", "line")
+  .option("--type <type>", "Breakpoint type: line, exception, method-entry, method-exit, field-access, field-modify, class-load, class-unload, thread-start, thread-death (default: line)", "line")
   .option("--condition <expr>", "Breakpoint condition (overrides the inline file:line:condition form)")
   .option("--hit-count <n>", "Stop on the Nth hit (supported by jdwp, dlv, lldb and DAP)")
   .action(async (location: string, options: { type?: string; condition?: string; hitCount?: string }) => {
     try {
       const client = context.requireClient();
-      const bpType = (options.type ?? "line") as "line" | "exception" | "method-entry" | "method-exit";
+      const bpType = (options.type ?? "line") as "line" | "exception" | "method-entry" | "method-exit" | "field-access" | "field-modify" | "class-load" | "class-unload" | "thread-start" | "thread-death";
 
       // Parse optional condition from location (file:line:condition)
       const parts = location.split(":");

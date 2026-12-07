@@ -127,4 +127,69 @@ describe("TargetResolver", () => {
 
     await expect(resolver.byPid(9999)).rejects.toBeInstanceOf(PerfError);
   });
+
+  it("maps deno and bun to js", async () => {
+    for (const binary of ["/usr/bin/deno", "/usr/local/bin/bun"]) {
+      const baseName = binary.split("/").pop() ?? "deno";
+      const resolver = new TargetResolver({
+        discoverer: createDiscoverer(),
+        proc: {
+          ...createProc(),
+          async cmdline(pid) {
+            return pid === PID ? [binary, "run", "app.ts"] : null;
+          },
+          async exe(pid) {
+            return pid === PID ? binary : null;
+          },
+          async status(pid) {
+            return pid === PID ? { uid: 1000, name: baseName } : null;
+          },
+        },
+      });
+      const target = await resolver.byPid(PID);
+      expect(target.runtime).toBe("js");
+    }
+  });
+
+  it("maps pypy to python", async () => {
+    const resolver = new TargetResolver({
+      discoverer: createDiscoverer(),
+      proc: {
+        ...createProc(),
+        async cmdline(pid) {
+          return pid === PID ? ["pypy3", "app.py"] : null;
+        },
+        async exe(pid) {
+          return pid === PID ? "/usr/bin/pypy3" : null;
+        },
+        async status(pid) {
+          return pid === PID ? { uid: 1000, name: "pypy3" } : null;
+        },
+      },
+    });
+    const target = await resolver.byPid(PID);
+    expect(target.runtime).toBe("python");
+  });
+
+  it("maps cargo build outputs to rust on posix and windows paths", async () => {
+    for (const exe of ["/work/app/target/debug/app", "C:\\work\\app\\target\\release\\app.exe"]) {
+      const resolver = new TargetResolver({
+        discoverer: createDiscoverer(),
+        proc: {
+          ...createProc(),
+          async cmdline(pid) {
+            return pid === PID ? [exe] : null;
+          },
+          async exe(pid) {
+            return pid === PID ? exe : null;
+          },
+          async status(pid) {
+            return pid === PID ? { uid: 1000, name: "app" } : null;
+          },
+        },
+      });
+      const target = await resolver.byPid(PID);
+      expect(target.runtime).toBe("rust");
+    }
+  });
 });

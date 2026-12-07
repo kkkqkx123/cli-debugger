@@ -14,7 +14,7 @@ export function registerSessionCommands(program: Command): void {
 program
   .command("debug")
   .description("Start a new debug session")
-  .argument("[protocol]", "Debug protocol (dlv, jdwp, lldb, py-debug, js-debug) - auto-detected if not specified based on program extension")
+  .argument("[protocol]", "Debug protocol (dlv, jdwp, lldb, py-debug, js-debug, dotnet, ruby, php) - auto-detected if not specified based on program extension")
   .option("-H, --host <host>", "Debug adapter host", "127.0.0.1")
   .option("-p, --port <port>", "Debug adapter port", "5005")
   .option("-t, --timeout <ms>", "Connection timeout", "30000")
@@ -23,7 +23,7 @@ program
   .option("--launch-command <cmd>", "Custom target/adapter launch command")
   .option("--no-launch", "Attach without launching a target")
   .option("--attach <host:port>", "Remote attach to existing debug adapter")
-  .option("--pid <pid>", "Attach to running process by PID (requires lldb/dlv)")
+  .option("--pid <pid>", "Attach to running process by PID (requires lldb)")
   .argument("[args...]", "Program arguments (passed after --)")
   .action(async (protocol: string | undefined, args: string[], options: { host: string; port: string; timeout: string; breakOnException?: boolean; program?: string; launchCommand?: string; launch?: boolean; attach?: string; pid?: string }, command: Command) => {
     try {
@@ -62,6 +62,9 @@ program
         "py-debug": 5678,
         debugpy: 5678,
         "js-debug": 9229,
+        dotnet: 4711,
+        ruby: 1234,
+        php: 9003,
       };
       const protocolDefaultPort = protocolDefaultPorts[resolvedProtocol] ?? 5005;
       const portSource = command.getOptionValueSource("port");
@@ -84,10 +87,16 @@ program
           writeError("Invalid PID value", context.outputMode);
           process.exit(1);
         }
-        config["attachPid"] = pid;
-        if (resolvedProtocol === "lldb") {
-          config["target"] = options.program ?? "";
+        if (resolvedProtocol !== "lldb") {
+          writeError(`PID attach is only supported by lldb; for '${resolvedProtocol}' start the debugger manually and connect via host/port`, context.outputMode);
+          process.exit(1);
         }
+        if (!options.program) {
+          writeError("LLDB PID attach requires --program <target> as the executable path", context.outputMode);
+          process.exit(1);
+        }
+        config["attachPid"] = pid;
+        config["target"] = options.program;
         writeMessage(`Attach to PID mode: ${pid}`, context.outputMode);
       }
 
@@ -100,6 +109,11 @@ program
       if (programArgs.length > 0) config["launchArgs"] = programArgs;
       if (options.launchCommand) config["launchCommand"] = options.launchCommand;
       config["launch"] = options.launch !== false && !options.attach && !options.pid;
+
+      if ((resolvedProtocol === "dotnet" || resolvedProtocol === "ruby" || resolvedProtocol === "php") && config["launch"] && !options.launchCommand) {
+        writeError(`Protocol '${resolvedProtocol}' does not manage local launch; start the adapter manually and connect with --no-launch --attach host:port, or provide --launch-command`, context.outputMode);
+        process.exit(1);
+      }
 
       const sessionId = await context.sessionManager.createSession(config as DebugConfig);
       const targetInfo = options.program ?? `${config["host"]}:${config["port"]}`;

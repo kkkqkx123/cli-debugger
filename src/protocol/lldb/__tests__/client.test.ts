@@ -665,4 +665,28 @@ describe("LLDBClient", () => {
       });
     });
   });
+
+  describe("resolvePerfTargetHint", () => {
+    it("maps rust build outputs to rust including windows paths", async () => {
+      for (const target of ["/work/app/target/debug/app", "C:\\work\\app\\target\\release\\app.exe", "/work/main.rs"]) {
+        const rustClient = new LLDBClient({
+          protocol: "lldb",
+          target,
+          timeout: 30000,
+        } as unknown as DebugConfig);
+        const hint = await rustClient.resolvePerfTargetHint();
+        expect(hint?.runtime).toBe("rust");
+      }
+    });
+
+    it("keeps native binaries as native", async () => {
+      const nativeClient = new LLDBClient({
+        protocol: "lldb",
+        target: "/usr/bin/myapp",
+        timeout: 30000,
+      } as unknown as DebugConfig);
+      const hint = await nativeClient.resolvePerfTargetHint();
+      expect(hint?.runtime).toBe("native");
+    });
+  });
 });

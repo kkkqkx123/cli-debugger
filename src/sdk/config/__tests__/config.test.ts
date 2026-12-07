@@ -81,6 +81,15 @@ describe("Presets", () => {
     expect(config.protocol).toBe("js-debug");
     expect(config.port).toBe(9229);
   });
+
+  it("should provide dotnet/ruby/php presets", () => {
+    expect(Presets.dotnet().protocol).toBe("dotnet");
+    expect(Presets.dotnet().port).toBe(4711);
+    expect(Presets.ruby().protocol).toBe("ruby");
+    expect(Presets.ruby().port).toBe(1234);
+    expect(Presets.php().protocol).toBe("php");
+    expect(Presets.php().port).toBe(9003);
+  });
 });
 
 describe("detectProtocol", () => {
@@ -103,10 +112,33 @@ describe("detectProtocol", () => {
   it("should detect JS/TS files", () => {
     expect(detectProtocol("app.js")).toBe("js-debug");
     expect(detectProtocol("app.ts")).toBe("js-debug");
+    expect(detectProtocol("app.jsx")).toBe("js-debug");
+    expect(detectProtocol("app.tsx")).toBe("js-debug");
     expect(detectProtocol("app.mjs")).toBe("js-debug");
     expect(detectProtocol("app.cjs")).toBe("js-debug");
     expect(detectProtocol("app.mts")).toBe("js-debug");
     expect(detectProtocol("app.cts")).toBe("js-debug");
+  });
+
+  it("should detect JVM family files", () => {
+    expect(detectProtocol("App.kt")).toBe("jdwp");
+    expect(detectProtocol("App.kts")).toBe("jdwp");
+    expect(detectProtocol("App.scala")).toBe("jdwp");
+  });
+
+  it("should detect dotnet/ruby/php files", () => {
+    expect(detectProtocol("App.cs")).toBe("dotnet");
+    expect(detectProtocol("App.csproj")).toBe("dotnet");
+    expect(detectProtocol("App.dll")).toBe("dotnet");
+    expect(detectProtocol("app.rb")).toBe("ruby");
+    expect(detectProtocol("index.php")).toBe("php");
+  });
+
+  it("should detect native source files", () => {
+    expect(detectProtocol("main.c")).toBe("lldb");
+    expect(detectProtocol("main.cpp")).toBe("lldb");
+    expect(detectProtocol("main.rs")).toBe("lldb");
+    expect(detectProtocol("main.swift")).toBe("lldb");
   });
 
   it("should detect native binaries", () => {

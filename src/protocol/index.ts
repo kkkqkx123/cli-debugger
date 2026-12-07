@@ -58,6 +58,18 @@ export * as lldb from "./lldb/index.js";
 export { DebugPyClient } from "./py-debug/client.js";
 export * as pydebug from "./py-debug/index.js";
 
+// dotnet protocol implementation
+export { DotnetClient } from "./dotnet/client.js";
+export * as dotnet from "./dotnet/index.js";
+
+// ruby protocol implementation
+export { RubyClient } from "./ruby/client.js";
+export * as ruby from "./ruby/index.js";
+
+// php protocol implementation
+export { PhpClient } from "./php/client.js";
+export * as php from "./php/index.js";
+
 // js-debug (JavaScript/TypeScript) protocol implementation
 export { JsDebugClient } from "./js-debug/client.js";
 export * as jsdebug from "./js-debug/index.js";
@@ -68,6 +80,9 @@ import { JDWPClient } from "./jdwp/client.js";
 import { DlvClient } from "./dlv/client.js";
 import { LLDBClient } from "./lldb/client.js";
 import { DebugPyClient } from "./py-debug/client.js";
+import { DotnetClient } from "./dotnet/client.js";
+import { RubyClient } from "./ruby/client.js";
+import { PhpClient } from "./php/client.js";
 import { JsDebugClient } from "./js-debug/client.js";
 
 registerProtocol("jdwp", (config) => new JDWPClient(config));
@@ -75,4 +90,7 @@ registerProtocol("dlv", (config) => new DlvClient(config));
 registerProtocol("lldb", (config) => new LLDBClient(config));
 registerProtocol("debugpy", (config) => new DebugPyClient(config));
 registerProtocol("py-debug", (config) => new DebugPyClient(config));
+registerProtocol("dotnet", (config) => new DotnetClient(config));
+registerProtocol("ruby", (config) => new RubyClient(config));
+registerProtocol("php", (config) => new PhpClient(config));
 registerProtocol("js-debug", (config) => new JsDebugClient(config));

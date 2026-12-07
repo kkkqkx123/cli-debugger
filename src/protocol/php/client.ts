@@ -1,0 +1,36 @@
+/**
+ * PHP Client Implementation
+ *
+ * Connects to a PHP debug adapter over DAP.
+ * The adapter is started externally; this client attaches via host and port.
+ */
+
+import type { DebugConfig } from "../../types/config.js";
+import { BaseDAPClient, type DAPAdapterConfig } from "../dap/client.js";
+
+/** Default PHP adapter configuration */
+const DEFAULT_LAUNCH_CONFIG: Record<string, unknown> = {
+  type: "php",
+  request: "attach",
+};
+
+/**
+ * PHP debug client using DAP
+ */
+export class PhpClient extends BaseDAPClient {
+  constructor(config: DebugConfig) {
+    const launchConfig = { ...DEFAULT_LAUNCH_CONFIG };
+    const configExt = config as Record<string, unknown>;
+    if (configExt["launchConfig"] && typeof configExt["launchConfig"] === "object") {
+      Object.assign(launchConfig, configExt["launchConfig"]);
+    }
+    const adapterConfig: DAPAdapterConfig = {
+      name: "php",
+      languages: ["php"],
+      runtimeName: "php",
+      protocolVersion: "1.0.0",
+      launchConfig,
+    };
+    super(config, adapterConfig);
+  }
+}

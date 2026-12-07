@@ -23,7 +23,7 @@ import { SessionManager } from "../session/manager.js";
 import type { AutoContext } from "../session/manager.js";
 import type { DebugProtocol } from "../protocol/base.js";
 import type { ExtendedDebugProtocol } from "../protocol/extended.js";
-import type { EvalOptions, EvalResult, ExpandedVariable } from "../protocol/extended.js";
+import type { EvalOptions, EvalResult, ExpandedVariable, TypeInfo, SymbolInfo, TargetMetadata, ThreadBatchInfo } from "../protocol/extended.js";
 import type {
   DebugConfig,
   PartialDebugConfig,
@@ -1524,6 +1524,73 @@ export class Debugger {
       );
     }
     return client.expandVariable(objectId, depth);
+  }
+
+  /**
+   * Get type information for a named type.
+   * @param typeName - Type name reported by the target
+   * @param includeFields - Include field layout when true
+   * @param includeTemplateArgs - Include template arguments when true
+   */
+  async getTypeInfo(typeName: string, includeFields?: boolean, includeTemplateArgs?: boolean): Promise<TypeInfo> {
+    const client = this.requireExtendedClient();
+    if (typeof client.getTypeInfo !== "function") {
+      throw commandError(
+        ErrorCodes.UnsupportedCommand,
+        `Type information is not supported by the '${this._config.protocol}' protocol`,
+      );
+    }
+    return client.getTypeInfo(typeName, includeFields, includeTemplateArgs);
+  }
+
+  /**
+   * Get symbol information for the current context.
+   * @param threadId - Thread ID (defaults to active thread)
+   * @param frameIndex - Stack frame index (defaults to active frame)
+   * @param symbolName - Symbol name to search (optional)
+   * @param fuzzyMatch - Enable fuzzy matching (optional)
+   */
+  async getSymbol(threadId?: string, frameIndex?: number, symbolName?: string, fuzzyMatch?: boolean): Promise<SymbolInfo> {
+    const client = this.requireExtendedClient();
+    if (typeof client.getSymbol !== "function") {
+      throw commandError(
+        ErrorCodes.UnsupportedCommand,
+        `Symbol information is not supported by the '${this._config.protocol}' protocol`,
+      );
+    }
+    const tid = await this.resolveThreadId(threadId);
+    const fi = frameIndex ?? this.manager.getActiveFrameIndex();
+    return client.getSymbol(tid, fi, symbolName, fuzzyMatch);
+  }
+
+  /**
+   * Get target metadata such as executable and module counts.
+   */
+  async getTargetMetadata(): Promise<TargetMetadata> {
+    const client = this.requireExtendedClient();
+    if (typeof client.getTargetMetadata !== "function") {
+      throw commandError(
+        ErrorCodes.UnsupportedCommand,
+        `Target metadata is not supported by the '${this._config.protocol}' protocol`,
+      );
+    }
+    return client.getTargetMetadata();
+  }
+
+  /**
+   * Get batched thread information for a thread.
+   * @param threadId - Thread ID (defaults to active thread)
+   */
+  async getThreadBatchInfo(threadId?: string): Promise<ThreadBatchInfo> {
+    const client = this.requireExtendedClient();
+    if (typeof client.getThreadBatchInfo !== "function") {
+      throw commandError(
+        ErrorCodes.UnsupportedCommand,
+        `Thread batch information is not supported by the '${this._config.protocol}' protocol`,
+      );
+    }
+    const tid = await this.resolveThreadId(threadId);
+    return client.getThreadBatchInfo(tid);
   }
 
   /**

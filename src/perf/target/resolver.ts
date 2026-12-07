@@ -508,28 +508,29 @@ export class TargetResolver {
     if (haystack.trim() === "") {
       return undefined;
     }
-    if (/\bjava\b|kotlin|scala|jdk/.test(haystack)) {
+    const normalized = haystack.replace(/\\/g, "/");
+    if (/\bjava\b|kotlin|scala|jdk/.test(normalized)) {
       return "jvm";
     }
-    if (/\bdotnet\b|\bclr\b|\bw3wp\b/.test(haystack)) {
+    if (/\bdotnet\b|\bclr\b|\bw3wp\b/.test(normalized)) {
       return "dotnet";
     }
-    if (/\bruby\b|\bbundle\b|\brails\b|\bpuma\b|\bsidekiq\b|\bunicorn\b/.test(haystack)) {
+    if (/\bruby\b|\bbundle\b|\brails\b|\bpuma\b|\bsidekiq\b|\bunicorn\b/.test(normalized)) {
       return "ruby";
     }
-    if (/\bphp\b|php-fpm|\bcomposer\b|\bartisan\b/.test(haystack)) {
+    if (/\bphp\b|php-fpm|\bcomposer\b|\bartisan\b/.test(normalized)) {
       return "php";
     }
-    if (/\brustc?\b|\bcargo\b/.test(haystack)) {
+    if (/\brustc?\b|\bcargo\b|target\/debug|target\/release/.test(normalized)) {
       return "rust";
     }
-    if (/python/.test(haystack)) {
+    if (/python|pypy/.test(normalized)) {
       return "python";
     }
-    if (/\bnode\b|nodejs/.test(haystack)) {
+    if (/\bnode\b|nodejs|\bdeno\b|\bbun\b/.test(normalized)) {
       return "js";
     }
-    if (/\bgo\b|golang/.test(haystack)) {
+    if (/\bgo\b|golang/.test(normalized)) {
       return "go";
     }
     return "native";

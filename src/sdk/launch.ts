@@ -18,6 +18,9 @@ const DEFAULT_PORTS: Record<string, number> = {
   "py-debug": 5678,
   debugpy: 5678,
   "js-debug": 9229,
+  dotnet: 4711,
+  ruby: 1234,
+  php: 9003,
 };
 
 const DEFAULT_HOST = "127.0.0.1";

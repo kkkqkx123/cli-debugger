@@ -199,6 +199,27 @@ describe("buildLaunchSpec", () => {
     expect(buildLaunchSpec(base({ protocol: "lldb", program: "/bin/app" }))).toBeNull();
     expect(buildLaunchSpec(base({ program: "/tmp/app.jar", launch: false }))).toBeNull();
   });
+
+  it("rejects managed launch for dotnet/ruby/php without a custom command", () => {
+    for (const protocol of ["dotnet", "ruby", "php"]) {
+      expect(() => buildLaunchSpec(base({ protocol, program: "app" })))
+        .toThrowError(/does not manage local launch/);
+      expect(() => buildLaunchSpec(base({ protocol })))
+        .toThrowError(/does not manage local launch/);
+    }
+  });
+
+  it("allows custom launch commands and attach-only mode for dotnet/ruby/php", () => {
+    for (const protocol of ["dotnet", "ruby", "php"]) {
+      const custom = buildLaunchSpec(base({
+        protocol,
+        program: "app",
+        launchCommand: "my-adapter --port {port}",
+      }));
+      expect(custom?.command).toBe("my-adapter");
+      expect(buildLaunchSpec(base({ protocol, program: "app", launch: false }))).toBeNull();
+    }
+  });
 });
 
 describe("buildWatchdogSpec", () => {

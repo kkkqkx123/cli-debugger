@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { context } from "../context.js";
 import { writeContext, writeError, writeMessage, writeResult, writeSuccess, writeTable, writeCliError } from "../formatter.js";
+import { commandError, ErrorCodes } from "../../protocol/errors.js";
 
 export function registerInspectionCommands(program: Command): void {
 // ─── frame - Select the active stack frame ───────────────────────────────────
@@ -101,9 +102,15 @@ program
     try {
       const client = context.requireClient();
       const tid = await context.resolveThreadId(threadId);
-      const frameIndex = options?.frame !== undefined
-        ? parseInt(options.frame, 10) || 0
-        : (await context.loadSessionState()).activeFrameIndex;
+      let frameIndex = (await context.loadSessionState()).activeFrameIndex;
+      if (options?.frame !== undefined) {
+        const parsed = parseInt(options.frame, 10);
+        if (!Number.isInteger(parsed) || parsed < 0) {
+          writeError("Invalid frame index. Use an integer >= 0.", context.outputMode);
+          return;
+        }
+        frameIndex = parsed;
+      }
 
       // Try extended eval first
       const extClient = context.sessionManager.getExtendedClient();
@@ -153,9 +160,15 @@ program
     try {
       const client = context.requireClient();
       const tid = await context.resolveThreadId(threadId);
-      const frameIndex = options?.frame !== undefined
-        ? parseInt(options.frame, 10) || 0
-        : (await context.loadSessionState()).activeFrameIndex;
+      let frameIndex = (await context.loadSessionState()).activeFrameIndex;
+      if (options?.frame !== undefined) {
+        const parsed = parseInt(options.frame, 10);
+        if (!Number.isInteger(parsed) || parsed < 0) {
+          writeError("Invalid frame index. Use an integer >= 0.", context.outputMode);
+          return;
+        }
+        frameIndex = parsed;
+      }
 
       // Show locals and find the requested variable
       const locals = await client.locals(tid, frameIndex);
@@ -237,6 +250,74 @@ program
       await context.emitAutoContext(id);
     } catch (err) {
       writeCliError(err, context.outputMode, "Switch thread failed");
+    }
+  });
+
+// ─── info - Extended target inspection ─────────────────────────────────────
+
+program
+  .command("info")
+  .description("Show extended target information (type, symbol, target, batch)")
+  .argument("<kind>", "Information kind: type, symbol, target or batch")
+  .argument("[name]", "Type or symbol name (required for type, optional for symbol)")
+  .option("--thread <id>", "Thread ID (defaults to active thread)")
+  .option("--frame <index>", "Stack frame index")
+  .action(async (kind: string, name?: string, options?: { thread?: string; frame?: string }) => {
+    try {
+      const normalized = kind.toLowerCase();
+      if (normalized !== "type" && normalized !== "symbol" && normalized !== "target" && normalized !== "batch") {
+        writeError("Invalid info kind. Use type, symbol, target or batch.", context.outputMode);
+        return;
+      }
+      if (normalized === "type" && (name === undefined || name.trim() === "")) {
+        writeError("Info type requires a type name.", context.outputMode);
+        return;
+      }
+      const extClient = context.sessionManager.getExtendedClient();
+      if (!extClient) {
+        throw commandError(ErrorCodes.ResourceNotFound, "No active debug session.");
+      }
+      const tid = await context.resolveThreadId(options?.thread);
+      let frameIndex = (await context.loadSessionState()).activeFrameIndex;
+      if (options?.frame !== undefined) {
+        const parsed = parseInt(options.frame, 10);
+        if (!Number.isInteger(parsed) || parsed < 0) {
+          writeError("Invalid frame index. Use an integer >= 0.", context.outputMode);
+          return;
+        }
+        frameIndex = parsed;
+      }
+      if (normalized === "type") {
+        if (typeof extClient.getTypeInfo !== "function") {
+          throw commandError(ErrorCodes.UnsupportedCommand, "Type information is not supported by this protocol.");
+        }
+        const info = await extClient.getTypeInfo(name as string);
+        writeResult("Type", JSON.stringify(info), context.outputMode);
+        return;
+      }
+      if (normalized === "symbol") {
+        if (typeof extClient.getSymbol !== "function") {
+          throw commandError(ErrorCodes.UnsupportedCommand, "Symbol information is not supported by this protocol.");
+        }
+        const info = await extClient.getSymbol(tid, frameIndex, name);
+        writeResult("Symbol", JSON.stringify(info), context.outputMode);
+        return;
+      }
+      if (normalized === "target") {
+        if (typeof extClient.getTargetMetadata !== "function") {
+          throw commandError(ErrorCodes.UnsupportedCommand, "Target metadata is not supported by this protocol.");
+        }
+        const info = await extClient.getTargetMetadata();
+        writeResult("Target", JSON.stringify(info), context.outputMode);
+        return;
+      }
+      if (typeof extClient.getThreadBatchInfo !== "function") {
+        throw commandError(ErrorCodes.UnsupportedCommand, "Thread batch information is not supported by this protocol.");
+      }
+      const info = await extClient.getThreadBatchInfo(tid);
+      writeResult("Batch", JSON.stringify(info), context.outputMode);
+    } catch (err) {
+      writeCliError(err, context.outputMode, "Info failed");
     }
   });
 }

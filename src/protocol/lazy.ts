@@ -21,6 +21,9 @@ const BUILTIN_PROTOCOLS: Record<string, () => Promise<new (config: DebugConfig) 
   lldb: () => import("./lldb/client.js").then((m) => m.LLDBClient),
   debugpy: () => import("./py-debug/client.js").then((m) => m.DebugPyClient),
   "py-debug": () => import("./py-debug/client.js").then((m) => m.DebugPyClient),
+  dotnet: () => import("./dotnet/client.js").then((m) => m.DotnetClient),
+  ruby: () => import("./ruby/client.js").then((m) => m.RubyClient),
+  php: () => import("./php/client.js").then((m) => m.PhpClient),
   "js-debug": () => import("./js-debug/client.js").then((m) => m.JsDebugClient),
 };
 

@@ -302,6 +302,13 @@ export function buildLaunchSpec(config: DebugConfig): LaunchSpec | null {
     return buildCustomSpec(config, launchCommand, program);
   }
 
+  if ((config.protocol === "dotnet" || config.protocol === "ruby" || config.protocol === "php") && config["launch"] !== false && !launchCommand) {
+    throw new LaunchError(
+      "launch_unsupported",
+      `Protocol '${config.protocol}' does not manage local launch; start the adapter manually and connect with --no-launch --attach host:port, or provide --launch-command`,
+    );
+  }
+
   switch (config.protocol) {
     case "lldb":
       // The LLDB bridge owns target launch/attach.
