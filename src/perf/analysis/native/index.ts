@@ -70,6 +70,7 @@ export interface SymbolizedProfile {
 export class NativeProfiler {
   private readonly config: Partial<PerfConfig>;
   private readonly runner: ExternalCommandRunner | undefined;
+  private cachedSymbolizerName: string | undefined;
 
   constructor(options: NativeProfilerOptions = {}) {
     this.config = options.config ?? {};
@@ -354,9 +355,17 @@ export class NativeProfiler {
     const { findExecutable } = await import("../../capability.js");
     const toolPaths =
       this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() };
+    if (this.cachedSymbolizerName !== undefined) {
+      const cached = findExecutable(this.cachedSymbolizerName, toolPaths);
+      if (cached !== undefined) {
+        return { name: this.cachedSymbolizerName, path: cached };
+      }
+      this.cachedSymbolizerName = undefined;
+    }
     for (const name of ["addr2line", "llvm-symbolizer", "eu-addr2line"]) {
       const resolved = findExecutable(name, toolPaths);
       if (resolved !== undefined) {
+        this.cachedSymbolizerName = name;
         return { name, path: resolved };
       }
     }

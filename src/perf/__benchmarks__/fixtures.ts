@@ -247,3 +247,273 @@ export function createFakeSymbolRunner(
     },
   };
 }
+
+const JFR_METHODS = [
+  "com.example.Worker.hot",
+  "com.example.Service.handle",
+  "com.example.Store.flush",
+  "com.example.Codec.encode",
+] as const;
+
+/** Options for JFR JSON generation. */
+export interface JfrGenOptions {
+  /** Number of events in recording.events. */
+  events: number;
+  /** PRNG seed. */
+  seed?: number;
+}
+
+/**
+ * Generate a `jfr print --json` document with mixed GC, compilation,
+ * thread-park and exception events. Covers both flat fields and the
+ * nested `values` lookup path plus ISO and duration string parsing.
+ */
+export function generateJfrJson(options: JfrGenOptions): string {
+  const random = createPrng(options.seed ?? 0x6a09e667);
+  const base = Date.parse("2026-01-01T00:00:00.000Z");
+  const events: unknown[] = new Array(options.events);
+  for (let index = 0; index < options.events; index += 1) {
+    const startTime = new Date(base + index * 10).toISOString();
+    const kind = index % 4;
+    if (kind === 0) {
+      events[index] = {
+        type: "jdk.GarbageCollection",
+        startTime,
+        duration: `PT${(0.1 + random() * 0.4).toFixed(3)}S`,
+      };
+    } else if (kind === 1) {
+      const method = JFR_METHODS[index % JFR_METHODS.length] as string;
+      events[index] = {
+        type: "jdk.Compilation",
+        startTime,
+        duration: `${Math.floor(random() * 5_000_000)} ns`,
+        method,
+      };
+    } else if (kind === 2) {
+      events[index] = {
+        type: "jdk.ThreadPark",
+        values: { startTime, duration: "PT0.100S" },
+      };
+    } else {
+      events[index] = {
+        eventType: "jdk.JavaExceptionThrow",
+        startTime,
+        exceptionClass: `java.lang.Error${Math.floor(random() * 5)}`,
+      };
+    }
+  }
+  return JSON.stringify({
+    recording: {
+      startTime: new Date(base).toISOString(),
+      stopTime: new Date(base + options.events * 10).toISOString(),
+      events,
+    },
+  });
+}
+
+/** Options for Node cpuprofile generation. */
+export interface NodeCpuGenOptions {
+  /** Number of call-tree nodes (binary-heap layout, depth ~log2). */
+  nodes: number;
+  /** Number of samples referencing random nodes. */
+  samples: number;
+  /** PRNG seed. */
+  seed?: number;
+}
+
+/**
+ * Generate a V8 `.cpuprofile` JSON document. Nodes form a binary-heap
+ * tree so per-sample parent-link walks have logarithmic depth, matching
+ * real profiles where many samples share common ancestors.
+ */
+export function generateNodeCpuProfileJson(options: NodeCpuGenOptions): string {
+  const random = createPrng(options.seed ?? 0x510e527f);
+  const nodes: unknown[] = new Array(options.nodes);
+  for (let id = 1; id <= options.nodes; id += 1) {
+    const children: number[] = [];
+    if (id * 2 <= options.nodes) {
+      children.push(id * 2);
+    }
+    if (id * 2 + 1 <= options.nodes) {
+      children.push(id * 2 + 1);
+    }
+    nodes[id - 1] = {
+      id,
+      callFrame: {
+        functionName: `fn${id % 64}`,
+        url: `app${id % 8}.js`,
+        lineNumber: id % 200,
+      },
+      hitCount: 0,
+      children,
+    };
+  }
+  const samples: number[] = new Array(options.samples);
+  const timeDeltas: number[] = new Array(options.samples);
+  for (let index = 0; index < options.samples; index += 1) {
+    samples[index] = 1 + Math.floor(random() * options.nodes);
+    timeDeltas[index] = 100;
+  }
+  return JSON.stringify({
+    nodes,
+    samples,
+    timeDeltas,
+    startTime: 0,
+    endTime: options.samples * 100,
+  });
+}
+
+/** Options for HTML report generation. */
+export interface HtmlReportGenOptions {
+  /** Number of timeline points (all eight signals populated). */
+  points: number;
+  /** Number of finding rows. */
+  findings?: number;
+  /** Folded-stack lines embedded to exercise the JSON appendix path. */
+  foldedLines?: number;
+  /** PRNG seed. */
+  seed?: number;
+}
+
+/**
+ * Generate a checkup-style report for `renderHtmlReport`. The timeline
+ * carries every signal so all charts render; optionally embeds folded
+ * stacks so the raw-JSON appendix cost is measured as well.
+ */
+export function generateHtmlReport(options: HtmlReportGenOptions): unknown {
+  const random = createPrng(options.seed ?? 0x9b05688c);
+  const timeline: Array<Record<string, number>> = new Array(options.points);
+  for (let index = 0; index < options.points; index += 1) {
+    timeline[index] = {
+      t: index * 1000,
+      cpuPercent: 10 + random() * 80,
+      rssBytes: 200_000_000 + index * 4096,
+      pssBytes: 150_000_000 + index * 2048,
+      threadCount: 8 + (index % 24),
+      gcPauseMs: index % 7,
+      gcCount: index % 11 === 0 ? 1 : 0,
+      ioReadBytes: 1024 * (index % 64),
+      ioWriteBytes: 512 * (index % 32),
+    };
+  }
+  const findingCount = options.findings ?? 12;
+  const findings: unknown[] = new Array(findingCount);
+  for (let index = 0; index < findingCount; index += 1) {
+    findings[index] = {
+      severity: index % 3 === 0 ? "warning" : "info",
+      code: `BENCH_${index % 4}`,
+      message: `Bench finding ${index} for worker ${index % 8}`,
+    };
+  }
+  const report: Record<string, unknown> = {
+    target: { pid: 4242, runtime: "jvm" },
+    verdict: { kind: "cpu-bound", confidence: 0.8, summary: "CPU saturated in bench fixture" },
+    findings,
+    degradations: [
+      { capability: "perf", reason: "bench", suggestion: "none" },
+    ],
+    timeline,
+  };
+  const foldedLines = options.foldedLines ?? 0;
+  if (foldedLines > 0) {
+    report["foldedStacks"] = generateFoldedStacks({
+      lines: foldedLines,
+      seed: (options.seed ?? 0x9b05688c) ^ 0xf01ded,
+    });
+  }
+  return report;
+}
+
+/** Options for pprof top generation. */
+export interface PprofTopGenOptions {
+  /** Number of hotspot rows. */
+  rows: number;
+  /** PRNG seed. */
+  seed?: number;
+}
+
+/** Generate `go tool pprof -top` text with the given row count. */
+export function generatePprofTop(options: PprofTopGenOptions): string {
+  const random = createPrng(options.seed ?? 0x85ebca6b);
+  const lines = [
+    "File: benchcpu",
+    "Build ID: bench",
+    "Type: cpu",
+    "Time: 2026-12-07 00:00:00 UTC",
+    "Duration: 5s, Total samples = 4.90s (98.00%)",
+    "Showing nodes accounting for 4.90s, 100% of 4.90s total",
+    "      flat  flat%   sum%        cum   cum%",
+  ];
+  for (let index = 0; index < options.rows; index += 1) {
+    const flat = (random() * 2).toFixed(2);
+    const flatPercent = (random() * 40).toFixed(2);
+    const sumPercent = (50 + random() * 50).toFixed(2);
+    const cum = (random() * 3).toFixed(2);
+    const cumPercent = (50 + random() * 50).toFixed(2);
+    lines.push(
+      `     ${flat}s ${flatPercent}% ${sumPercent}%      ${cum}s   ${cumPercent}%  bench.Func${index % 64} (inline)`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** Options for massif generation. */
+export interface MassifGenOptions {
+  /** Number of snapshots. */
+  snapshots: number;
+  /** PRNG seed. */
+  seed?: number;
+}
+
+/** Generate `massif.out` text with the given snapshot count. */
+export function generateMassif(options: MassifGenOptions): string {
+  const random = createPrng(options.seed ?? 0xc2b2ae35);
+  const lines: string[] = ["desc: bench", "cmd: bench", "time_unit: i"];
+  for (let snapshot = 0; snapshot < options.snapshots; snapshot += 1) {
+    const heap = 1_000_000 + Math.floor(random() * 9_000_000);
+    lines.push(
+      "#-----------",
+      `snapshot=${snapshot}`,
+      "#-----------",
+      `time=${snapshot * 1_000_000}`,
+      `mem_heap_B=${heap}`,
+      `mem_heap_extra_B=${Math.floor(heap / 10)}`,
+      `heap_tree=bench::alloc${snapshot % 32}`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** Options for thread-dump generation. */
+export interface ThreadDumpGenOptions {
+  /** Number of threads. */
+  threads: number;
+  /** PRNG seed. */
+  seed?: number;
+}
+
+/** Generate `jstack -l` text with the given thread count. */
+export function generateThreadDump(options: ThreadDumpGenOptions): string {
+  const random = createPrng(options.seed ?? 0x27b70a85);
+  const states = ["RUNNABLE", "TIMED_WAITING", "WAITING", "BLOCKED"];
+  const lines = [
+    "2026-12-07 00:00:00",
+    "Full thread dump OpenJDK 64-Bit Server VM (bench)",
+    "",
+  ];
+  for (let index = 1; index <= options.threads; index += 1) {
+    const state = states[index % states.length] as string;
+    const frames = 2 + Math.floor(random() * 5);
+    lines.push(
+      `"worker-${index}" #${index} prio=5 tid=0x00007f${index.toString(16)} nid=${1000 + index} waiting on condition  [0x1234]`,
+      `   java.lang.Thread.State: ${state}`,
+    );
+    for (let frame = 0; frame < frames; frame += 1) {
+      lines.push(
+        `\tat com.example.Worker${frame % 4}.run(Worker.java:${10 + ((index + frame) % 90)})`,
+      );
+    }
+    lines.push("", "   Locked ownable synchronizers:", "\t- None", "");
+  }
+  return `${lines.join("\n")}\n`;
+}

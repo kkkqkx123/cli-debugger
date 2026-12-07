@@ -59,6 +59,20 @@ function isExecutableFile(file: string): boolean {
 }
 
 /**
+ * Memoized PATH-scan hits. A full scan stats every directory, so repeated
+ * probes for the same tool repeat that work; a hit revalidates with a
+ * single stat so deleted binaries never go stale. Misses stay uncached so
+ * newly installed tools are picked up without a restart.
+ */
+const executableCache = new Map<string, string>();
+
+function cacheKey(name: string, options: FindExecutableOptions): string {
+  const jdkHome = options.jdkHome?.trim() ?? "";
+  const extraDirs = (options.extraDirs ?? []).join(path.delimiter);
+  return `${name} ${jdkHome} ${extraDirs} ${process.env["PATH"] ?? ""}`;
+}
+
+/**
  * Locate an executable by explicit override, JDK home, extra dirs or PATH.
  */
 export function findExecutable(
@@ -79,6 +93,15 @@ export function findExecutable(
     return isExecutableFile(resolved) ? resolved : undefined;
   }
 
+  const key = cacheKey(name, options);
+  const cached = executableCache.get(key);
+  if (cached !== undefined) {
+    if (isExecutableFile(cached)) {
+      return cached;
+    }
+    executableCache.delete(key);
+  }
+
   const dirs: string[] = [];
   if (options.jdkHome !== undefined && options.jdkHome.trim() !== "") {
     dirs.push(path.join(options.jdkHome, "bin"));
@@ -96,6 +119,7 @@ export function findExecutable(
     for (const candidate of executableNames(name)) {
       const fullPath = path.join(dir, candidate);
       if (isExecutableFile(fullPath)) {
+        executableCache.set(key, fullPath);
         return fullPath;
       }
     }
