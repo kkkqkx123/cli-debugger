@@ -407,8 +407,8 @@ class JvmProfiler {
   /** jinfo：查看 / 动态修改 manageable 参数 */
   jinfo(target: PerfTarget): Promise<{ flags: Array<{ name: string; value: string; manageable: boolean }> }>;
 
-  /** jcmd VM.native_memory：NMT 分类统计 */
-  nativeMemory(target: PerfTarget): Promise<{ categories: Array<{ name: string; bytes: number }> }>;
+  /** jcmd VM.native_memory：NMT 分类统计（bytes = committed，reservedBytes = reserved；NMT 未启用时抛错） */
+  nativeMemory(target: PerfTarget): Promise<{ categories: Array<{ name: string; bytes: number; reservedBytes: number }> }>;
 }
 ```
 

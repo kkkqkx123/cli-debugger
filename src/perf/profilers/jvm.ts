@@ -533,7 +533,7 @@ export class JvmProfiler {
 
   /** jcmd VM.native_memory summary categories */
   async nativeMemory(target: PerfTarget): Promise<{
-    categories: Array<{ name: string; bytes: number }>;
+    categories: Array<{ name: string; bytes: number; reservedBytes: number }>;
   }> {
     ensureJvmTarget(target);
     const result = await runJdkTool(
@@ -542,16 +542,48 @@ export class JvmProfiler {
       [String(target.pid), "VM.native_memory", "summary"],
       { ...this.toolOptions({}) },
     );
-    const categories: Array<{ name: string; bytes: number }> = [];
+    const summary = `${result.stdout}\n${result.stderr}`;
+    if (/Native memory tracking is not enabled/i.test(summary)) {
+      throw new PerfError(
+        PerfErrorCode.CommandFailed,
+        `Native memory tracking is not enabled for PID ${target.pid}`,
+        [
+          "Start the JVM with -XX:NativeMemoryTracking=summary (or =detail) and retry.",
+          "NMT cannot be enabled on a running JVM; restart the target with the flag.",
+        ],
+      );
+    }
+    const categories: Array<{ name: string; bytes: number; reservedBytes: number }> = [];
     for (const line of result.stdout.split("\n")) {
-      const match = /^-\s+(.+?):\s*([\d.]+)\s*([KMG]?B)/i.exec(line.trim());
+      const match =
+        /^-\s+(.+?)\s+\(reserved=([\d.]+)\s*([KMG]?B),\s*committed=([\d.]+)\s*([KMG]?B)\)/i.exec(
+          line.trim(),
+        );
       if (match === null) {
         continue;
       }
-      const value = Number.parseFloat(match[2] ?? "0");
-      const unit = (match[3] ?? "B").toUpperCase();
-      const multiplier = unit === "KB" ? 1024 : unit === "MB" ? 1024 * 1024 : unit === "GB" ? 1024 * 1024 * 1024 : 1;
-      categories.push({ name: (match[1] ?? "").trim(), bytes: value * multiplier });
+      const name = (match[1] ?? "").trim();
+      if (name === "") {
+        continue;
+      }
+      const reservedValue = Number.parseFloat(match[2] ?? "0");
+      const reservedUnit = (match[3] ?? "B").toUpperCase();
+      const committedValue = Number.parseFloat(match[4] ?? "0");
+      const committedUnit = (match[5] ?? "B").toUpperCase();
+      const reservedMultiplier = reservedUnit === "KB" ? 1024 : reservedUnit === "MB" ? 1024 * 1024 : reservedUnit === "GB" ? 1024 * 1024 * 1024 : 1;
+      const committedMultiplier = committedUnit === "KB" ? 1024 : committedUnit === "MB" ? 1024 * 1024 : committedUnit === "GB" ? 1024 * 1024 * 1024 : 1;
+      categories.push({
+        name,
+        bytes: committedValue * committedMultiplier,
+        reservedBytes: reservedValue * reservedMultiplier,
+      });
+    }
+    if (categories.length === 0) {
+      throw new PerfError(
+        PerfErrorCode.OutputParseError,
+        `Could not parse native memory summary for PID ${target.pid}`,
+        ["Verify that 'jcmd <pid> VM.native_memory summary' prints category lines for this JDK."],
+      );
     }
     void fs;
     return { categories };

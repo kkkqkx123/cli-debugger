@@ -383,10 +383,11 @@ describe("jinfo / jattach / jhsdb / nativeMemory", () => {
     );
   });
 
-  it("converts native memory summary units to bytes", async () => {
+  it("parses the real jcmd native memory summary format", async () => {
     runJdkToolMock.mockResolvedValue({
       exitCode: 0,
-      stdout: "-    Class: 1024.5KB\n-    Metaspace: 2.5MB\n-    Code: 1GB\nnoise",
+      stdout:
+        "7:\n\nNative Memory Tracking:\n\nTotal: reserved=3510774KB, committed=196462KB\n-                 Java Heap (reserved=2039808KB, committed=131072KB)\n                            (mmap: reserved=2039808KB, committed=131072KB)\n-                     Class (reserved=1995KB, committed=1895KB)\n-                    Thread (reserved=20645KB, committed=20645KB)\n",
       stderr: "",
       durationMs: 5,
     });
@@ -399,9 +400,36 @@ describe("jinfo / jattach / jhsdb / nativeMemory", () => {
       expect.anything(),
     );
     expect(outcome.categories).toEqual([
-      { name: "Class", bytes: 1024.5 * 1024 },
-      { name: "Metaspace", bytes: 2.5 * 1024 * 1024 },
-      { name: "Code", bytes: 1024 * 1024 * 1024 },
+      { name: "Java Heap", bytes: 131072 * 1024, reservedBytes: 2039808 * 1024 },
+      { name: "Class", bytes: 1895 * 1024, reservedBytes: 1995 * 1024 },
+      { name: "Thread", bytes: 20645 * 1024, reservedBytes: 20645 * 1024 },
     ]);
+  });
+
+  it("rejects when native memory tracking is disabled", async () => {
+    runJdkToolMock.mockResolvedValue({
+      exitCode: 0,
+      stdout: "7:\nNative memory tracking is not enabled\n",
+      stderr: "",
+      durationMs: 5,
+    });
+    const profiler = new JvmProfiler();
+    await expect(profiler.nativeMemory(jvmTarget)).rejects.toMatchObject({
+      code: PerfErrorCode.CommandFailed,
+      message: "Native memory tracking is not enabled for PID 7",
+    });
+  });
+
+  it("throws OutputParseError when no category lines are present", async () => {
+    runJdkToolMock.mockResolvedValue({
+      exitCode: 0,
+      stdout: "7:\n\nNative Memory Tracking:\n\nTotal: reserved=1KB, committed=1KB\n",
+      stderr: "",
+      durationMs: 5,
+    });
+    const profiler = new JvmProfiler();
+    await expect(profiler.nativeMemory(jvmTarget)).rejects.toMatchObject({
+      code: PerfErrorCode.OutputParseError,
+    });
   });
 });

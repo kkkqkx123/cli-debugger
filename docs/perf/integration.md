@@ -180,53 +180,55 @@ createPerfAnalyzer({ ...PerfPresets.jvm, outputDir: "./artifacts" });
 
 ```text
 dap perf probe [--jvm | --go | --python | --node | --all]   # 列出进程并解析目标
-# 通用能力（按 runtime 自动分发工具链）
-dap perf cpu --pid <pid> [--duration 5000]           # on-CPU 采样画像
-dap perf cpu-stat --pid <pid> [--duration 5000]      # perf stat 事件计数（原 perf stat，避免与工具名混淆）
-dap perf off-cpu --pid <pid> [--duration 5000]       # async-profiler wall / perf off-cpu / fgprof
-dap perf trace --pid <pid> [--duration 5000] [--file x.json]  # Go runtime/trace 或 JFR 轨迹
-dap perf memory --pid <pid> [--duration 10000]       # memoryProfile：跨语言内存画像
-dap perf gc --pid <pid> [--interval 1000] [--duration 10000]  # gcAnalysis
-dap perf checkup --pid <pid> [--format json|markdown] [--output-file x.md] [--yes]
-dap perf diff --pid <pid> [--interval 10000] [--top 20]       # heapDiffAnalysis
-dap perf cpu-diff --baseline a.json --current b.json          # CPU 回归对比
-dap perf hang --pid <pid> [--samples 3]                       # 死锁 / 阻塞 / 自旋
-dap perf lock --pid <pid> [--duration 5000] [--tool auto|jstack|async-profiler|perf-lock|helgrind]
-dap perf io --pid <pid> [--duration 5000] [--top 20]          # IO 画像
-dap perf system --pid <pid>                                    # CPU / RSS / PSS / cgroup
-dap perf baseline --pid <pid> [--capture full|cpu|memory|gc|system] [--output-file baseline.json]
+dap perf doctor [--json]                                      # 工具 / 权限 / 端点预检（不采样）
+# 通用能力（按 runtime 自动分发工具链，统一经 run 调用）
+dap perf run cpu.profile --pid <pid> [--duration 8s] [--symbolize]
+dap perf run cpu.stat --pid <pid> [--duration 5s]
+dap perf run cpu.offcpu --pid <pid> [--duration 5s]
+dap perf run trace.run --pid <pid> [--duration 5s] [--file x.json]
+dap perf run mem.profile --pid <pid>
+dap perf run gc.sample --pid <pid> [--interval 1000] [--duration 15s]
+dap perf run checkup --pid <pid>
+dap perf run mem.diff --pid <pid> [--interval 10000] [--top 20]
+dap perf compare <baseline> <current>                          # 已存运行 / 报告对比
+dap perf run thread.hang --pid <pid> [--samples 3]
+dap perf run thread.lock --pid <pid> [--tool auto|jstack|async-profiler|perf-lock|helgrind]
+dap perf run io.profile --pid <pid> [--duration 5s] [--top 20]
+dap perf run system.snapshot --pid <pid>
+dap perf run baseline --pid <pid> [--capture full|cpu|memory|gc|system] [--baseline-file baseline.json]
 # JVM 专属（JDK 工具链 + JFR / async-profiler）
-dap perf heap --pid <pid>             # 堆摘要 + 直方图 top（jmap）
-dap perf histo --pid <pid> [--live] [--top 20]
-dap perf dump --pid <pid> --file heap.hprof --yes
-dap perf threads --pid <pid> [--only-deadlocks]   # jstack
-dap perf jfr --pid <pid> [--duration 15000] [--file x.jfr]
-dap perf async-cpu --pid <pid> [--duration 5000] [--event cpu|wall|alloc|lock]
-dap perf jinfo --pid <pid>
-dap perf nmt --pid <pid>              # jcmd VM.native_memory
+dap perf run mem.heap --pid <pid>
+dap perf run mem.histo --pid <pid> [--live] [--top 20]
+dap perf run mem.dump --pid <pid> --file heap.hprof --allow-destructive --yes
+dap perf run thread.dump --pid <pid> [--only-deadlocks]
+dap perf run gc.jfr --pid <pid> [--duration 15s] [--file x.jfr]
+dap perf run cpu.async --pid <pid> [--duration 5s] [--event cpu|wall|alloc|lock]
+dap perf run vm.jinfo --pid <pid>
+dap perf run vm.nmt --pid <pid>              # jcmd VM.native_memory（目标需启用 NMT）
+dap perf run vm.jattach --pid <pid> [--cmd threaddump]
 # Go 专属
-dap perf go-cpu --pid <pid> [--duration 5000]     # pprof CPU
-dap perf go-goroutine --pid <pid>                 # goroutine 转储
-dap perf go-heap --pid <pid>                      # pprof heap
-dap perf go-trace --pid <pid> [--duration 5000]   # runtime/trace
-dap perf go-bench [--bench .] [--profiles cpu,mem,block,mutex]
+dap perf run go.cpu --pid <pid> [--duration 5s]
+dap perf run go.goroutine --pid <pid>
+dap perf run go.heap --pid <pid>
+dap perf run go.trace --pid <pid> [--duration 5s]
+dap perf run go.bench --command ./... [--profiles cpu,mem,block,mutex]
 # Python 专属
-dap perf py-dump --pid <pid>                      # py-spy dump
-dap perf py-record --pid <pid> [--duration 8000]  # py-spy record
-dap perf py-instrument --pid <pid>                # pyinstrument
-dap perf py-scalene --pid <pid>                   # scalene
+dap perf run python.dump --pid <pid>
+dap perf run python.record --pid <pid> [--duration 8s]
+dap perf run python.instrument --command python app.py
+dap perf run python.scalene --command python app.py
 # Node 专属
-dap perf node-cpu --pid <pid> [--duration 8000]   # CDP Profiler
-dap perf node-heap --pid <pid>                    # CDP 堆快照
-dap perf node-gc --log ./trace-gc.log             # 解析 --trace-gc 日志
-dap perf node-report --pid <pid>                  # 诊断报告
-dap perf node-loop --pid <pid> [--duration 5000]  # 事件循环延迟
-dap perf node-snapshot --pid <pid>                # --heapsnapshot-signal
+dap perf run node.cpu --pid <pid> [--duration 8s]
+dap perf run node.heap --pid <pid>
+dap perf run node.gc --log ./trace-gc.log
+dap perf run node.report --pid <pid>
+dap perf run node.loop --pid <pid> [--duration 5s]
+dap perf run node.snapshot --pid <pid>
 # 原生专属
-dap perf syscalls --pid <pid> [--duration 5000]   # strace -c 汇总
-dap perf cachegrind -- <command>                  # 缓存 / 分支分析
-dap perf helgrind -- <command>                    # 竞态 / 锁顺序
-dap perf symbol-quality --pid <pid>               # 符号质量检查
+dap perf run syscall.summary --pid <pid> [--duration 5s]
+dap perf run native.cachegrind --command ./app
+dap perf run native.helgrind --command ./app
+dap perf run native.symbols --pid <pid>
 ```
 
 ### 4.2 目标解析优先级

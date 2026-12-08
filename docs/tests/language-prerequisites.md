@@ -30,7 +30,7 @@
 | Go | Go 工具链存在，`pprof` 夹具可通过 `go run` 启动 | 无，需构造非法运行时目标即可 | 快乐路径见 Go 工具链场景，负向见语言负向矩阵 |
 | Python | `python3` 存在；`cProfile` 无需附加，`py-spy` 附加需 `ptrace_scope <= 1` 或同用户附加权限 | 无，非法运行时目标即可触发拒绝 | 快乐路径见 Python 工具链场景，附加分支同时覆盖正向与权限拒绝 |
 | Node | `node` 存在；`--cpu-prof` 与 `--trace-gc` 无需附加，CDP 采样需 `--inspect` 端口可达 | 无，非法运行时目标即可触发拒绝 | 快乐路径见 Node 工具链场景 |
-| JVM | 本地 JDK（含 `jps`、`jmap`、`jstack`、`jstat`、`jcmd`），同用户附加权限；`mem.dump` 需显式允许破坏性操作 | 无，非法运行时目标即可触发拒绝；`jattach` 缺失时断言工具未找到 | 细分能力见 JVM 扩展场景，含标志查询、本地内存、容器友好命令、堆转储、堆差异与容器信号 |
+| JVM | 本地 JDK（含 `jps`、`jmap`、`jstack`、`jstat`、`jcmd`），同用户附加权限；`mem.dump` 需显式允许破坏性操作；`vm.nmt` 需目标以 `-XX:NativeMemoryTracking=summary` 启动 | 无，非法运行时目标即可触发拒绝；`jattach` 缺失时断言工具未找到；NMT 未启用时断言明确拒绝 | 细分能力见 JVM 扩展场景，含标志查询、本地内存、容器友好命令、堆转储、堆差异与容器信号 |
 | Rust | `rustc` 与 `valgrind` 存在时走 DHAT；`perf` 存在且 `paranoid <= 2` 时走回退采样 | 无，非法运行时目标即可触发拒绝 | 快乐路径见 Rust 工具链场景 |
 | .NET | `dotnet`、`dotnet-trace`、`dotnet-counters` 存在且诊断通道可达 | 无，非法运行时目标即可触发拒绝 | 快乐路径见 .NET 工具链场景，诊断不可达时跳过 |
 | Ruby | `ruby` 与 `stackprof`、`ruby-prof`、`memory_profiler` 存在时走包裹执行；`rbspy` 附加需 ptrace 权限 | 无，非法运行时目标即可触发拒绝 | 快乐路径见 Ruby 工具链场景 |
@@ -60,8 +60,8 @@
 | `python3`、`py-spy` | 正向与拒绝双分支通过 | 包裹执行无需附加，附加采样在同用户下通过，受限时走结构化拒绝 |
 | `node` | 正向通过 | 启动剖析与日志解析无需附加，CDP 采样经本地检查端口完成 |
 | JDK 全套（`jps`、`jmap`、`jstack`、`jstat`、`jcmd`、`jinfo`、`jstatd`） | 正向通过 | 发现、堆、线程、采样、标志查询与远端查询均完成 |
-| `jattach` | 缺件分支通过 | 缺失时断言工具未找到，不视为回归 |
-| 本地内存跟踪 | 受限分支通过 | 未启用跟踪时走明确拒绝而非静默成功 |
+| `jattach` 2.2 | 正向通过 | 经 gitee 镜像源码编译安装后，`threaddump` / `jcmd` 真实输出通过；缺件时仍断言工具未找到 |
+| 本地内存跟踪 | 双分支通过 | 启用 `-XX:NativeMemoryTracking=summary` 时解析真实分类（含 reserved/committed）；未启用时明确拒绝（`perf.command_failed`），不再静默空 |
 | `rustc`、`valgrind` | 正向通过 | 编译与分配跟踪完成 |
 | `perf` | 双分支均验证 | 受限内核下断言权限拒绝，提权放行后回退采样正向通过 |
 | `strace` | 正向与拒绝双分支通过 | 具备时采样，受限时走结构化拒绝 |

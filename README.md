@@ -301,56 +301,56 @@ await group.stopAll();
 
 ```bash
 # 目标解析：--pid / --port / --name / --endpoint / --jmx / --session
-# 通用能力（按 runtime 自动分发工具链）
+# 通用能力（按 runtime 自动分发工具链，统一经 run 调用）
 dap perf probe --jvm
-dap perf checkup --pid 3421 --json
-dap perf cpu --pid 3421 --duration 8000
-dap perf cpu-stat --pid 3421
-dap perf off-cpu --pid 3421
-dap perf trace --pid 7777
-dap perf memory --pid 3421
-dap perf gc --pid 3421 --interval 1000 --duration 10000
-dap perf diff --pid 3421 --interval 10000
-dap perf cpu-diff --baseline a.json --current b.json
-dap perf hang --pid 3421 --samples 3
-dap perf lock --pid 3421
-dap perf io --pid 3421
-dap perf system --pid 3421
-dap perf baseline --pid 3421 --capture full --output-file baseline.json
+dap perf run checkup --pid 3421
+dap perf run cpu.profile --pid 3421 --duration 8s --symbolize
+dap perf run cpu.stat --pid 3421 --duration 5s
+dap perf run cpu.offcpu --pid 3421 --duration 5s
+dap perf run trace.run --pid 3421 --duration 5s
+dap perf run mem.profile --pid 3421
+dap perf run gc.sample --pid 3421 --interval 1000 --duration 15s
+dap perf run mem.diff --pid 3421 --interval 10000
+dap perf compare a.json b.json
+dap perf run thread.hang --pid 3421 --samples 3
+dap perf run thread.lock --pid 3421 --tool auto
+dap perf run io.profile --pid 3421
+dap perf run system.snapshot --pid 3421
+dap perf run baseline --pid 3421 --capture full
 # JVM 专属
-dap perf heap --pid 3421
-dap perf histo --pid 3421 --live --yes --allow-destructive
-dap perf dump --pid 3421 --file heap.hprof --yes --allow-destructive
-dap perf threads --pid 3421
-dap perf jfr --pid 3421 --duration 15000
+dap perf run mem.heap --pid 3421
+dap perf run mem.histo --pid 3421 --top 30
+dap perf run mem.dump --pid 3421 --file heap.hprof --allow-destructive --yes
+dap perf run thread.dump --pid 3421
+dap perf run gc.jfr --pid 3421 --duration 15s
+dap perf run cpu.async --pid 3421 --event wall --duration 5s
+dap perf run vm.jinfo --pid 3421
+dap perf run vm.nmt --pid 3421
+dap perf run vm.jattach --pid 3421 --cmd threaddump
 # 远端 JVM（仅开 JMX 端口，无 Attach / daemon / jstatd）：JFR 事件直读流
- dap perf jfr --jmx service:jmx:rmi:///jndi/rmi://host:9999/jmxrmi --duration 15000
+dap perf run gc.jfr --jmx service:jmx:rmi:///jndi/rmi://host:9999/jmxrmi --duration 15s
 # 远端 JVM（仅开 jstatd）：GC 计数器采样（JMX 不提供计数器语义，属有意为之）
-dap perf gc --jmx jstatd://host:1099/42 --interval 1000 --duration 10000
-dap perf async-cpu --pid 3421 --event wall
-dap perf jinfo --pid 3421
-dap perf nmt --pid 3421
-dap perf jattach --pid 3421 --cmd threaddump
+dap perf run gc.sample --jmx jstatd://host:1099/42 --interval 1000 --duration 10s
 # Go / Python / Node / 原生专属
-dap perf go-cpu --pid 7777
-dap perf go-goroutine --pid 7777
-dap perf go-trace --pid 7777
-dap perf go-bench ./... --profiles cpu,mem
-dap perf py-dump --pid 8888
-dap perf py-record --pid 8888
-dap perf py-line -- python app.py
-# perf / valgrind / syscall 专属
-dap perf c2c --pid 1234
-dap perf gdb-stack --pid 1234
-dap perf node-cpu --pid 9999
-dap perf node-heap --pid 9999
-dap perf node-gc --log ./trace-gc.log
-dap perf node-report --pid 9999
-dap perf node-loop --pid 9999
-dap perf syscalls --pid 1234
-dap perf cachegrind -- ./app --bench
-dap perf helgrind -- ./app --test
-dap perf symbol-quality --pid 1234
+dap perf run go.cpu --pid 7777 --duration 5s
+dap perf run go.goroutine --pid 7777
+dap perf run go.trace --pid 7777 --duration 5s
+dap perf run go.bench --command ./... --profiles cpu,mem
+dap perf run python.dump --pid 8888
+dap perf run python.record --pid 8888 --duration 8s
+dap perf run python.line --command python app.py
+# 性能工具专属
+dap perf run cpu.c2c --pid 1234
+dap perf run native.gdbstack --pid 1234
+dap perf run node.cpu --pid 9999 --duration 8s
+dap perf run node.heap --pid 9999
+dap perf run node.gc --log ./trace-gc.log
+dap perf run node.report --pid 9999
+dap perf run node.loop --pid 9999 --duration 5s
+dap perf run syscall.summary --pid 1234 --duration 5s
+dap perf run native.cachegrind --command ./app
+dap perf run native.helgrind --command ./app
+dap perf run native.symbols --pid 1234
 ```
 
 ```typescript
@@ -368,7 +368,7 @@ const report = await analyzer.compose.checkup(target);
 
 | 发起方 | JMX 端口可达 | 生效路径 |
 | ------ | ------------ | -------- |
-| CLI 本机 | 是 | `dap perf jfr --jmx service:jmx:...`（本方案：clone + readStream 直读流） |
+| CLI 本机 | 是 | `dap perf run gc.jfr --jmx service:jmx:...`（本方案：clone + readStream 直读流） |
 | CLI 本机 | 否，daemon 主机可达 | 不适用——daemon 同样需要 RMI 能力；在目标主机跑 `dap perf` 或用 daemon `perfRun` 走本地 jcmd |
 | 都不可达 | 否 | 开 `jstatd`（仅 GC 计数器）/ 在目标主机执行（全量），明确报错不静默 |
 

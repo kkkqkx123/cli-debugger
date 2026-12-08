@@ -32,7 +32,10 @@ describe("Perf JVM extended toolchain", () => {
     if (!javaAvailable) {
       return;
     }
-    jvm = await launchSimpleProgram({ suspend: false });
+    jvm = await launchSimpleProgram({
+      suspend: false,
+      vmArgs: ["-XX:NativeMemoryTracking=summary"],
+    });
   }, 60000);
 
   afterAll(async () => {
@@ -59,21 +62,43 @@ describe("Perf JVM extended toolchain", () => {
     }
   }, 60000);
 
-  it("tracks native memory or reports NMT disabled", async ({ skip }) => {
+  it("parses native memory categories when NMT is enabled", async ({ skip }) => {
     if (!javaAvailable || jvm === null) {
       skip();
       return;
     }
     const analyzer = createPerfAnalyzer({ config: { timeout: 30000 } });
     const target = await analyzer.probe.pid(jvm.pid);
-    try {
-      const memory = await analyzer.jvm.nativeMemory(target);
-      expect(Array.isArray(memory.categories)).toBe(true);
-    } catch (error) {
-      expect(error).toBeInstanceOf(PerfError);
-      expect((error as Error).message).toMatch(/native memory|NMT|jcmd/i);
+    const memory = await analyzer.jvm.nativeMemory(target);
+    expect(memory.categories.length).toBeGreaterThan(0);
+    const heap = memory.categories.find((entry) => /Java Heap/i.test(entry.name));
+    expect(heap).toBeDefined();
+    expect(heap?.bytes).toBeGreaterThan(0);
+    expect(heap?.reservedBytes).toBeGreaterThan(0);
+    for (const entry of memory.categories.slice(0, 5)) {
+      expect(typeof entry.name).toBe("string");
+      expect(entry.name.length).toBeGreaterThan(0);
+      expect(entry.bytes).toBeGreaterThan(0);
+      expect(entry.reservedBytes).toBeGreaterThan(0);
     }
   }, 60000);
+
+  it("rejects native memory when NMT is disabled", async ({ skip }) => {
+    if (!javaAvailable) {
+      skip();
+      return;
+    }
+    const plain = await launchSimpleProgram({ suspend: false });
+    try {
+      const analyzer = createPerfAnalyzer({ config: { timeout: 30000 } });
+      const target = await analyzer.probe.pid(plain.pid);
+      await expect(analyzer.jvm.nativeMemory(target)).rejects.toMatchObject({
+        code: PerfErrorCode.CommandFailed,
+      });
+    } finally {
+      await terminateJava(plain);
+    }
+  }, 90000);
 
   it("runs container-friendly jattach or reports a missing binary", async ({ skip }) => {
     if (!javaAvailable || jvm === null) {
