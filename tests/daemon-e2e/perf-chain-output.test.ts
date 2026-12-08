@@ -311,4 +311,17 @@ describe("daemon perf chain output", () => {
       expect(typeof parsed.t).toBe("number");
     }
   });
+
+  it("serves history and artifact listings through the daemon socket", async () => {
+    const socket = socketPath("history");
+    expect((await run(["daemon", "start", "--socket", socket])).code).toBe(0);
+    const runs = await run(["--socket", socket, "perf", "runs", "list", "--json"]);
+    expect(runs.code).toBe(0);
+    expect(runs.stderr).toBe("");
+    expect(Array.isArray(JSON.parse(runs.stdout))).toBe(true);
+    const artifacts = await run(["--socket", socket, "perf", "artifacts", "list", "--json"]);
+    expect(artifacts.code).toBe(0);
+    expect(artifacts.stderr).toBe("");
+    expect(Array.isArray(JSON.parse(artifacts.stdout))).toBe(true);
+  });
 });

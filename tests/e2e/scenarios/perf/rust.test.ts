@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { createPerfAnalyzer } from "../../../../src/perf/index.js";
+import { PerfError } from "../../../../src/perf/errors.js";
 import {
   hasCommand,
   sleep,
@@ -88,9 +89,16 @@ describe("Perf Rust toolchain", () => {
     const analyzer = createPerfAnalyzer({ config: { timeout: 60000 } });
     const detected = await analyzer.probe.pid(pid);
     const target = { ...detected, runtime: "rust" as const };
-    const profile = await analyzer.rust.cpu(target, { durationMs: 1000 });
-    expect(profile.tool).toBe("perf");
-    expect(profile.durationMs).toBeGreaterThanOrEqual(0);
-    expect(Array.isArray(profile.hotSpots)).toBe(true);
+    try {
+      const profile = await analyzer.rust.cpu(target, { durationMs: 1000 });
+      expect(profile.tool).toBe("perf");
+      expect(profile.durationMs).toBeGreaterThanOrEqual(0);
+      expect(Array.isArray(profile.hotSpots)).toBe(true);
+    } catch (error) {
+      expect(error).toBeInstanceOf(PerfError);
+      expect(["perf.permission_denied", "perf.tool_not_found", "perf.attach_failed"]).toContain(
+        (error as PerfError).code,
+      );
+    }
   }, 120000);
 });

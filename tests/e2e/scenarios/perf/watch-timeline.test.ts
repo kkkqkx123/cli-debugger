@@ -15,7 +15,7 @@ import {
   renderWatchSparkline,
   summarizeWatchPoints,
 } from "../../../../src/perf/watch.js";
-import { describeTimelineSignals, renderHtmlReport } from "../../../../src/perf/html.js";
+import { describeTimelineSignals, renderHtmlReport } from "../../../../src/perf/output/html.js";
 import { buildWatchTuiLines } from "../../../../src/cli/commands/perf/shared.js";
 
 describe("perf interactive timeline e2e", () => {

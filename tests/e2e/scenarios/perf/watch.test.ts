@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import { runWatch } from "../../../../src/perf/watch.js";
-import { isRemoteTarget } from "../../../../src/perf/remote.js";
+import { isRemoteTarget } from "../../../../src/perf/runners/remote.js";
 
 describe("perf watch e2e", () => {
   it("samples the current process with ordered points and alerts", async () => {

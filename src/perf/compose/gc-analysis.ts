@@ -25,22 +25,6 @@ export async function gcAnalysis(
   const config = deps.config ?? {};
   const findings: Finding[] = [];
 
-  const provider = resolveRuntimeProvider(target.runtime);
-  if (provider?.gc !== undefined) {
-    const provided = await provider.gc(
-      target,
-      {
-        ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
-        ...(options.intervalMs === undefined ? {} : { intervalMs: options.intervalMs }),
-        ...(options.traceGcLog === undefined ? {} : { traceGcLog: options.traceGcLog }),
-      },
-      { config },
-    );
-    if (provided !== null) {
-      return provided;
-    }
-  }
-
   if (target.remote === true && target.jmxEndpoint !== undefined) {
     const { isJstatdEndpoint, parseJstatdEndpoint } = await import("../runners/remote.js");
     const { GcMonitor } = await import("../analysis/gc.js");
@@ -62,6 +46,22 @@ export async function gcAnalysis(
         "Or run the analysis through the daemon on the target host.",
       ],
     );
+  }
+
+  const provider = resolveRuntimeProvider(target.runtime);
+  if (provider?.gc !== undefined) {
+    const provided = await provider.gc(
+      target,
+      {
+        ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
+        ...(options.intervalMs === undefined ? {} : { intervalMs: options.intervalMs }),
+        ...(options.traceGcLog === undefined ? {} : { traceGcLog: options.traceGcLog }),
+      },
+      { config },
+    );
+    if (provided !== null) {
+      return provided;
+    }
   }
 
   if (target.runtime === "jvm") {

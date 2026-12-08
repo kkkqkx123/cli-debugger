@@ -9,7 +9,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { describe, expect, it, afterAll } from "vitest";
 import { createPerfAnalyzer } from "../../../../src/perf/index.js";
-import { PerfError } from "../../../../src/perf/errors.js";
+import { PerfError, PerfErrorCode } from "../../../../src/perf/errors.js";
 import { findExecutable } from "../../../../src/perf/capability.js";
 import { hasCommand } from "../../fixtures/language-toolchain.js";
 import { checkPythonAvailable } from "../../fixtures/python-launch.js";
@@ -123,8 +123,15 @@ describe("perf attach and privileged sampling", () => {
 
   it("rejects perf stat on an invalid target without tools", async () => {
     const analyzer = createPerfAnalyzer();
-    await expect(
-      analyzer.cpu.stat({ pid: -1, runtime: "unknown", source: "pid" }, { durationMs: 200 }),
-    ).rejects.toBeInstanceOf(PerfError);
+    try {
+      await analyzer.cpu.stat({ pid: -1, runtime: "unknown", source: "pid" }, { durationMs: 200 });
+    } catch (error) {
+      expect(error).toBeInstanceOf(PerfError);
+      expect([PerfErrorCode.ToolNotFound, PerfErrorCode.CommandFailed, PerfErrorCode.PermissionDenied]).toContain(
+        (error as PerfError).code,
+      );
+      return;
+    }
+    expect.unreachable("expected PerfError was not thrown");
   });
 });

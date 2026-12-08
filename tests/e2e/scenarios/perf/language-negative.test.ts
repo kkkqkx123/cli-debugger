@@ -88,4 +88,44 @@ describe("perf language matrix negative paths", () => {
       PerfErrorCode.InvalidTarget,
     );
   });
+
+  it("reports missing py-spy through tool paths", async () => {
+    const analyzer = createPerfAnalyzer({
+      config: { toolPaths: { "py-spy": "/nonexistent-py-spy" } },
+    });
+    await expectPerfCode(
+      analyzer.python.dump({ pid: 1, runtime: "python", source: "pid" }),
+      PerfErrorCode.ToolNotFound,
+    );
+  });
+
+  it("reports missing jinfo through tool paths", async () => {
+    const analyzer = createPerfAnalyzer({
+      config: { toolPaths: { jinfo: "/nonexistent-jinfo" } },
+    });
+    await expectPerfCode(
+      analyzer.jvm.jinfo({ pid: 1, runtime: "jvm", source: "pid" }),
+      PerfErrorCode.ToolNotFound,
+    );
+  });
+
+  it("reports missing rbspy through tool paths", async () => {
+    const analyzer = createPerfAnalyzer({
+      config: { toolPaths: { rbspy: "/nonexistent-rbspy" } },
+    });
+    await expectPerfCode(
+      analyzer.ruby.dump({ pid: 1, runtime: "ruby", source: "pid" }),
+      PerfErrorCode.ToolNotFound,
+    );
+  });
+
+  it("reports missing dotnet-counters through tool paths", async () => {
+    const analyzer = createPerfAnalyzer({
+      config: { toolPaths: { "dotnet-counters": "/nonexistent-dotnet-counters" } },
+    });
+    await expectPerfCode(
+      analyzer.dotnet.gc({ pid: 1, runtime: "dotnet", source: "pid" }, { durationMs: 500 }),
+      PerfErrorCode.ToolNotFound,
+    );
+  });
 });

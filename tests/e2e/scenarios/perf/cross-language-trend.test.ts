@@ -11,7 +11,7 @@ import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { RunStore, readUnifiedMetrics } from "../../../../src/perf/store/index.js";
+import { RunStore, readUnifiedMetrics } from "../../../../src/perf/store.js";
 import {
   caliberNoteFor,
   computeUnifiedTrendStats,
@@ -19,7 +19,7 @@ import {
   extractUnifiedMetrics,
   parseThreshold,
 } from "../../../../src/perf/gate/index.js";
-import { formatTrendValue } from "../../../../src/perf/markdown.js";
+import { formatTrendValue } from "../../../../src/perf/output/markdown/index.js";
 import { createPerfAnalyzer } from "../../../../src/perf/index.js";
 import type { PerfTarget } from "../../../../src/perf/types/index.js";
 

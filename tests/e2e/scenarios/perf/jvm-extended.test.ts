@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { createPerfAnalyzer } from "../../../../src/perf/index.js";
 import { wrapPerfResult } from "../../../../src/perf/schema.js";
 import { findExecutable } from "../../../../src/perf/capability.js";
-import { PerfError } from "../../../../src/perf/errors.js";
+import { PerfError, PerfErrorCode } from "../../../../src/perf/errors.js";
 import { createBundle } from "../../../../src/perf/output/bundle.js";
 import { RunStore } from "../../../../src/perf/store.js";
 import {
@@ -182,5 +182,39 @@ describe("Perf JVM extended toolchain", () => {
     expect(cgroup === undefined || typeof cgroup === "object").toBe(true);
     const container = await analyzer.system.container(target);
     expect(typeof container).toBe("object");
+  }, 30000);
+
+  it("rejects live histogram without destructive consent", async ({ skip }) => {
+    if (!javaAvailable || jvm === null) {
+      skip();
+      return;
+    }
+    const analyzer = createPerfAnalyzer({ config: { timeout: 30000 } });
+    const target = await analyzer.probe.pid(jvm.pid);
+    try {
+      await analyzer.heap.histogram(target, { live: true });
+    } catch (error) {
+      expect(error).toBeInstanceOf(PerfError);
+      expect((error as PerfError).code).toBe(PerfErrorCode.PermissionDenied);
+      return;
+    }
+    expect.unreachable("expected PerfError was not thrown");
+  }, 30000);
+
+  it("rejects heap dump without destructive consent", async ({ skip }) => {
+    if (!javaAvailable || jvm === null) {
+      skip();
+      return;
+    }
+    const analyzer = createPerfAnalyzer({ config: { timeout: 30000 } });
+    const target = await analyzer.probe.pid(jvm.pid);
+    try {
+      await analyzer.heap.dump(target, { file: "heap-no-consent.hprof" });
+    } catch (error) {
+      expect(error).toBeInstanceOf(PerfError);
+      expect((error as PerfError).code).toBe(PerfErrorCode.PermissionDenied);
+      return;
+    }
+    expect.unreachable("expected PerfError was not thrown");
   }, 30000);
 });
