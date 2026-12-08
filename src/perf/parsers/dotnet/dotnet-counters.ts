@@ -6,7 +6,11 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
-import type { Finding, GcAnalysisResult, PerfRuntime } from "../../types/index.js";
+import type {
+  Finding,
+  GcAnalysisResult,
+  PerfRuntime,
+} from "../../types/index.js";
 
 /** One counter sample */
 export interface DotnetCounterSample {
@@ -91,20 +95,29 @@ function parseJsonLines(lines: string[]): DotnetCounterSample[] {
     try {
       const parsed = JSON.parse(trimmed) as {
         ProviderName?: string;
+        provider?: string;
         DisplayName?: string;
+        displayName?: string;
         Name?: string;
+        name?: string;
         Value?: number;
+        value?: number;
         Timestamp?: string;
+        timestamp?: string;
       };
-      const rawName = parsed.Name ?? parsed.DisplayName;
-      if (rawName === undefined || typeof parsed.Value !== "number") {
+      const rawName =
+        parsed.DisplayName ?? parsed.displayName ?? parsed.Name ?? parsed.name;
+      const value = parsed.Value ?? parsed.value;
+      if (rawName === undefined || typeof value !== "number") {
         continue;
       }
+      const provider = parsed.ProviderName ?? parsed.provider;
+      const timestamp = parsed.Timestamp ?? parsed.timestamp;
       samples.push({
         name: normalizeCounterName(rawName),
-        value: parsed.Value,
-        ...(parsed.ProviderName === undefined ? {} : { provider: parsed.ProviderName }),
-        ...(parsed.Timestamp === undefined ? {} : { timestamp: parsed.Timestamp }),
+        value,
+        ...(provider === undefined ? {} : { provider }),
+        ...(timestamp === undefined ? {} : { timestamp }),
       });
     } catch {
       // Skip malformed lines; dotnet-counters can interleave status text.
@@ -145,7 +158,10 @@ function parseCsv(lines: string[]): DotnetCounterSample[] {
     cell.toLowerCase().replace(/"/g, ""),
   );
   const nameIndex = header.findIndex((cell) => cell.includes("counter name"));
-  const valueIndex = header.findIndex((cell) => cell === "value");
+  const valueIndex = header.findIndex(
+    (cell) =>
+      cell === "value" || (cell.includes("mean") && cell.includes("increment")),
+  );
   const providerIndex = header.findIndex((cell) => cell.includes("provider"));
   if (nameIndex < 0 || valueIndex < 0) {
     return [];
@@ -222,9 +238,7 @@ export function aggregateDotnetCounters(
   );
   const explicitPauseMs = maxByName(samples, "gc-pause-time");
   const totalPauseMs =
-    explicitPauseMs > 0
-      ? explicitPauseMs
-      : (pausePercent / 100) * durationMs;
+    explicitPauseMs > 0 ? explicitPauseMs : (pausePercent / 100) * durationMs;
   const count = Math.max(totalGcCount, 1);
   return {
     samples,
@@ -274,6 +288,8 @@ export function dotnetCountersToGc(
 }
 
 /** Convert a counters summary into a 0-100 string for reports */
-export function summarizeDotnetCounters(summary: DotnetCountersSummary): string {
+export function summarizeDotnetCounters(
+  summary: DotnetCountersSummary,
+): string {
   return `gc=${summary.totalGcCount} pause=${summary.pausePercent.toFixed(1)}%`;
 }

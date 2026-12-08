@@ -12,7 +12,10 @@ import { readArtifactText, removeArtifact } from "../artifacts.js";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
-import { parseDotnetCounters, dotnetCountersToGc } from "../parsers/dotnet/dotnet-counters.js";
+import {
+  parseDotnetCounters,
+  dotnetCountersToGc,
+} from "../parsers/dotnet/dotnet-counters.js";
 import { parseDotnetMonitorMetrics } from "../parsers/dotnet/dotnet-monitor-metrics.js";
 import { parseSosHistogram } from "../parsers/dotnet/sos-histo.js";
 import { parseSosThreads } from "../parsers/dotnet/sos-threads.js";
@@ -58,8 +61,12 @@ export class DotnetProfiler {
     runner?: ExternalCommandRunner;
   } {
     return {
-      ...(this.config.timeout === undefined ? {} : { timeout: this.config.timeout }),
-      ...(this.config.toolPaths === undefined ? {} : { toolPaths: this.config.toolPaths }),
+      ...(this.config.timeout === undefined
+        ? {}
+        : { timeout: this.config.timeout }),
+      ...(this.config.toolPaths === undefined
+        ? {}
+        : { toolPaths: this.config.toolPaths }),
       ...(this.runner === undefined ? {} : { runner: this.runner }),
     };
   }
@@ -88,7 +95,10 @@ export class DotnetProfiler {
       target.dotnetMonitorEndpoint === undefined &&
       this.config.dotnetMonitorEndpoint !== undefined
     ) {
-      return { ...target, dotnetMonitorEndpoint: this.config.dotnetMonitorEndpoint };
+      return {
+        ...target,
+        dotnetMonitorEndpoint: this.config.dotnetMonitorEndpoint,
+      };
     }
     return target;
   }
@@ -97,9 +107,12 @@ export class DotnetProfiler {
   async detect(
     target: PerfTarget,
   ): Promise<{ monitor: boolean; trace: boolean }> {
-    const endpoint = target.dotnetMonitorEndpoint ?? this.config.dotnetMonitorEndpoint;
+    const endpoint =
+      target.dotnetMonitorEndpoint ?? this.config.dotnetMonitorEndpoint;
     const monitor =
-      endpoint === undefined ? false : (await probeDotnetMonitor(endpoint)).enabled;
+      endpoint === undefined
+        ? false
+        : (await probeDotnetMonitor(endpoint)).enabled;
     const trace =
       findExecutable("dotnet-trace", {
         ...(this.config.toolPaths === undefined
@@ -115,12 +128,17 @@ export class DotnetProfiler {
     options: { durationMs?: number; outputFile?: string } = {},
   ): Promise<CpuProfile> {
     ensureDotnetTarget(target);
-    const { file, format } = await collectDotnetTrace(this.withMonitor(target), {
-      ...this.toolOptions(),
-      durationMs: options.durationMs ?? 5000,
-      format: "speedscope",
-      ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
-    });
+    const { file, format, rawFile } = await collectDotnetTrace(
+      this.withMonitor(target),
+      {
+        ...this.toolOptions(),
+        durationMs: options.durationMs ?? 5000,
+        format: "speedscope",
+        ...(options.outputFile === undefined
+          ? {}
+          : { outputFile: options.outputFile }),
+      },
+    );
     if (format === "nettrace") {
       if (options.outputFile === undefined) {
         await this.cleanup(file);
@@ -137,6 +155,9 @@ export class DotnetProfiler {
     const content = await readArtifactText(this.runner, file);
     if (options.outputFile === undefined) {
       await this.cleanup(file);
+      if (rawFile !== undefined && rawFile !== file) {
+        await this.cleanup(rawFile);
+      }
     }
     const parsed = parseSpeedscope(content);
     return {
@@ -155,16 +176,27 @@ export class DotnetProfiler {
   ): Promise<GcAnalysisResult> {
     ensureDotnetTarget(target);
     const durationMs = options.durationMs ?? 5000;
-    const { text, prometheus } = await collectDotnetCounters(this.withMonitor(target), {
-      ...this.toolOptions(),
-      durationMs,
-      ...(options.counters === undefined ? {} : { counters: options.counters }),
-    });
-    const summary =
-      prometheus === true
-        ? parseDotnetMonitorMetrics(text, durationMs)
-        : parseDotnetCounters(text, durationMs);
-    return dotnetCountersToGc(summary);
+    const { text, prometheus, file } = await collectDotnetCounters(
+      this.withMonitor(target),
+      {
+        ...this.toolOptions(),
+        durationMs,
+        ...(options.counters === undefined
+          ? {}
+          : { counters: options.counters }),
+      },
+    );
+    try {
+      const summary =
+        prometheus === true
+          ? parseDotnetMonitorMetrics(text, durationMs)
+          : parseDotnetCounters(text, durationMs);
+      return dotnetCountersToGc(summary);
+    } finally {
+      if (file !== undefined) {
+        await this.cleanup(file);
+      }
+    }
   }
 
   /** Object histogram through dotnet-dump + SOS dumpheap -stat */
@@ -176,7 +208,9 @@ export class DotnetProfiler {
     this.requireConsent("dotnet-dump");
     const dump = await collectDotnetDump(this.withMonitor(target), {
       ...this.toolOptions(),
-      ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
+      ...(options.outputFile === undefined
+        ? {}
+        : { outputFile: options.outputFile }),
     });
     try {
       const text = await analyzeDotnetDump(
@@ -223,7 +257,10 @@ export class DotnetProfiler {
   async threads(target: PerfTarget): Promise<ThreadDump> {
     ensureDotnetTarget(target);
     this.requireConsent("dotnet-dump");
-    const dump = await collectDotnetDump(this.withMonitor(target), this.toolOptions());
+    const dump = await collectDotnetDump(
+      this.withMonitor(target),
+      this.toolOptions(),
+    );
     try {
       const text = await analyzeDotnetDump(
         dump.file,
@@ -245,7 +282,9 @@ export class DotnetProfiler {
     this.requireConsent("dotnet-gcdump");
     return collectDotnetGcDump(this.withMonitor(target), {
       ...this.toolOptions(),
-      ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
+      ...(options.outputFile === undefined
+        ? {}
+        : { outputFile: options.outputFile }),
     });
   }
 
@@ -258,7 +297,9 @@ export class DotnetProfiler {
     this.requireConsent("dotnet-dump");
     return collectDotnetDump(this.withMonitor(target), {
       ...this.toolOptions(),
-      ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
+      ...(options.outputFile === undefined
+        ? {}
+        : { outputFile: options.outputFile }),
     });
   }
 
@@ -268,14 +309,20 @@ export class DotnetProfiler {
     options: { durationMs?: number } = {},
   ): Promise<GcAnalysisResult> {
     return this.gc(target, {
-      ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
+      ...(options.durationMs === undefined
+        ? {}
+        : { durationMs: options.durationMs }),
     });
   }
 
   /** Ensure the target has a usable diagnostics toolchain */
-  ensureTool(name: "dotnet-trace" | "dotnet-dump" | "dotnet-gcdump" | "dotnet-counters"): void {
+  ensureTool(
+    name: "dotnet-trace" | "dotnet-dump" | "dotnet-gcdump" | "dotnet-counters",
+  ): void {
     const resolved = findExecutable(name, {
-      ...(this.config.toolPaths === undefined ? {} : { toolPaths: this.config.toolPaths }),
+      ...(this.config.toolPaths === undefined
+        ? {}
+        : { toolPaths: this.config.toolPaths }),
     });
     if (resolved === undefined) {
       throw new PerfError(

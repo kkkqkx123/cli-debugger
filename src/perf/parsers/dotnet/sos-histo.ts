@@ -10,18 +10,32 @@
 import { PerfError, PerfErrorCode } from "../../errors.js";
 import type { HistogramResult, HistogramRow } from "../../types/index.js";
 
-const ROW = /^\s*([0-9a-fA-F]+)\s+(\d+)\s+(\d+)\s+(.+?)\s*$/;
+const ROW = /^\s*([0-9a-fA-F]+)\s+([\d,]+)\s+([\d,]+)\s+(.+?)\s*$/;
+const TOTAL = /^Total\s+([\d,]+)\s+objects?,\s*([\d,]+)\s+bytes/i;
+
+function parseNumber(value: string | undefined): number {
+  return Number.parseInt((value ?? "0").replaceAll(",", ""), 10);
+}
 
 /** Parse SOS dumpheap -stat text into a HistogramResult */
 export function parseSosHistogram(output: string): HistogramResult {
   const rows: HistogramRow[] = [];
+  let reportedInstances: number | undefined;
+  let reportedBytes: number | undefined;
+  let freeInstances = 0;
+  let freeBytes = 0;
   for (const line of output.split("\n")) {
     const trimmed = line.trim();
-    if (
-      trimmed === "" ||
-      /^MT\s+Count\s+TotalSize/i.test(trimmed) ||
-      /^Total\s+\d+/i.test(trimmed)
-    ) {
+    if (trimmed === "") {
+      continue;
+    }
+    const total = TOTAL.exec(trimmed);
+    if (total !== null) {
+      reportedInstances = parseNumber(total[1]);
+      reportedBytes = parseNumber(total[2]);
+      continue;
+    }
+    if (/^MT\s+Count\s+TotalSize/i.test(trimmed)) {
       continue;
     }
     const match = ROW.exec(line);
@@ -29,12 +43,14 @@ export function parseSosHistogram(output: string): HistogramResult {
       continue;
     }
     const className = (match[4] ?? "").trim();
-    if (className === "" || /^Free$/i.test(className)) {
+    const instances = parseNumber(match[2]);
+    const bytes = parseNumber(match[3]);
+    if (className === "") {
       continue;
     }
-    const instances = Number.parseInt(match[2] ?? "0", 10);
-    const bytes = Number.parseInt(match[3] ?? "0", 10);
-    if (Number.isNaN(instances) || Number.isNaN(bytes)) {
+    if (/^Free$/i.test(className)) {
+      freeInstances += instances;
+      freeBytes += bytes;
       continue;
     }
     rows.push({ className, instances, bytes });
@@ -45,17 +61,25 @@ export function parseSosHistogram(output: string): HistogramResult {
       PerfErrorCode.OutputParseError,
       "Failed to parse SOS dumpheap output",
       [
-        "Run `dotnet-dump analyze <file> -c \"dumpheap -stat\" -c exit`.",
+        'Run `dotnet-dump analyze <file> -c "dumpheap -stat" -c exit`.',
         "Check that the dump matches the installed SDK version.",
       ],
     );
   }
 
   rows.sort((a, b) => b.bytes - a.bytes);
+  const totalBytes =
+    reportedBytes === undefined
+      ? rows.reduce((sum, row) => sum + row.bytes, 0)
+      : Math.max(0, reportedBytes - freeBytes);
+  const totalInstances =
+    reportedInstances === undefined
+      ? rows.reduce((sum, row) => sum + row.instances, 0)
+      : Math.max(0, reportedInstances - freeInstances);
   return {
     rows: rows.slice(0, 200),
-    totalBytes: rows.reduce((sum, row) => sum + row.bytes, 0),
-    totalInstances: rows.reduce((sum, row) => sum + row.instances, 0),
+    totalBytes,
+    totalInstances,
     timestamp: new Date(),
   };
 }

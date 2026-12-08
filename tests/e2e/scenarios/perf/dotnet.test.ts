@@ -30,7 +30,7 @@ const CSPROJ = `<Project Sdk="Microsoft.NET.Sdk">
 const PROGRAM = `
 var list = new List<byte[]>();
 var random = new Random();
-var end = DateTime.UtcNow.AddSeconds(45);
+var end = DateTime.UtcNow.AddSeconds(150);
 while (DateTime.UtcNow < end)
 {
     list.Add(new byte[4096]);
@@ -48,7 +48,9 @@ beforeAll(async () => {
   if (
     !hasCommand("dotnet") ||
     !hasCommand("dotnet-trace") ||
-    !hasCommand("dotnet-counters")
+    !hasCommand("dotnet-counters") ||
+    !hasCommand("dotnet-dump") ||
+    !hasCommand("dotnet-gcdump")
   ) {
     console.log("dotnet CLI or diagnostic tools missing, skipping");
     return;
@@ -139,4 +141,83 @@ describe("Perf .NET toolchain", () => {
       throw error;
     }
   }, 180000);
+
+  it("collects an object histogram with dumpheap -stat", async ({ skip }) => {
+    if (!ready || appPid === undefined) {
+      skip();
+      return;
+    }
+    const analyzer = createPerfAnalyzer({
+      config: { timeout: 120000, allowDestructive: true },
+    });
+    const target = await analyzer.probe.pid(appPid);
+    try {
+      const heap = await analyzer.dotnet.heap(target, { top: 5 });
+      expect(heap.tool).toBe("sos-histo");
+      expect(heap.peakBytes).toBeGreaterThan(1_000_000);
+      expect(heap.topAllocs.length).toBeGreaterThan(0);
+    } catch (error) {
+      const message = (error as Error).message;
+      if (/diagnostics|ServerNotAvailable|Unable to connect/i.test(message)) {
+        console.log(`dotnet diagnostics unavailable, skipping: ${message}`);
+        skip();
+        return;
+      }
+      throw error;
+    }
+  }, 240000);
+
+  it("collects managed thread stacks", async ({ skip }) => {
+    if (!ready || appPid === undefined) {
+      skip();
+      return;
+    }
+    const analyzer = createPerfAnalyzer({
+      config: { timeout: 120000, allowDestructive: true },
+    });
+    const target = await analyzer.probe.pid(appPid);
+    try {
+      const threads = await analyzer.dotnet.threads(target);
+      expect(threads.threads.length).toBeGreaterThan(0);
+      expect(threads.threads.some((thread) => thread.frames.length > 0)).toBe(
+        true,
+      );
+    } catch (error) {
+      const message = (error as Error).message;
+      if (/diagnostics|ServerNotAvailable|Unable to connect/i.test(message)) {
+        console.log(`dotnet diagnostics unavailable, skipping: ${message}`);
+        skip();
+        return;
+      }
+      throw error;
+    }
+  }, 240000);
+
+  it("writes a gcdump artifact at the returned path", async ({ skip }) => {
+    if (!ready || appPid === undefined) {
+      skip();
+      return;
+    }
+    const analyzer = createPerfAnalyzer({
+      config: { timeout: 120000, allowDestructive: true },
+    });
+    const target = await analyzer.probe.pid(appPid);
+    try {
+      const gcdump = await analyzer.dotnet.gcdump(target);
+      try {
+        const stat = await fs.stat(gcdump.file);
+        expect(stat.size).toBeGreaterThan(0);
+      } finally {
+        await fs.rm(gcdump.file, { force: true });
+      }
+    } catch (error) {
+      const message = (error as Error).message;
+      if (/diagnostics|ServerNotAvailable|Unable to connect/i.test(message)) {
+        console.log(`dotnet diagnostics unavailable, skipping: ${message}`);
+        skip();
+        return;
+      }
+      throw error;
+    }
+  }, 120000);
 });
