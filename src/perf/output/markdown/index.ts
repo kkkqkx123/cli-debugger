@@ -17,12 +17,23 @@ const TOP_N = 10;
 /** Hint pointing to the interactive watch timeline (TTY only, pipes fall back to text) */
 export const WATCH_TUI_HINT = "Tip: re-run with `dap perf watch --tui` for a live multi-signal timeline (TTY only; pipes fall back to text).";
 
+/** Detail level for Markdown result rendering */
+export type MarkdownVerbosity = "minimal" | "normal" | "verbose";
+
 /** Options for Markdown result rendering */
 export interface MarkdownRenderOptions {
   /** Maximum rows per top-N table (defaults to 10) */
   top?: number;
   /** Schema version shown in the HTML comment header */
   schemaVersion?: number;
+  /** Detail level (defaults to normal, minimal keeps verdict plus problems) */
+  verbosity?: MarkdownVerbosity;
+  /** Emit a one-line confirmation when no problems exist (defaults to false) */
+  successShortCircuit?: boolean;
+  /** Message used by the empty-result short circuit */
+  shortCircuitMessage?: string;
+  /** Redact secrets in every section (defaults to true) */
+  redact?: boolean;
 }
 
 export function renderResultMarkdown(
@@ -32,20 +43,27 @@ export function renderResultMarkdown(
 ): string {
   const top = options.top ?? TOP_N;
   const schemaVersion = options.schemaVersion ?? PERF_SCHEMA_VERSION;
+  const verbosity = options.verbosity ?? "normal";
+  const redacted = (options.redact === false ? value : redactValue(value)) as unknown;
   const lines: string[] = [`<!-- perf schemaVersion: ${schemaVersion} -->`, `# perf ${kind}`, ""];
 
-  if (!isRecord(value)) {
-    lines.push("```json", JSON.stringify(value, null, 2), "```");
+  if (!isRecord(redacted)) {
+    lines.push("```json", JSON.stringify(redacted, null, 2), "```");
     return `${lines.join("\n")}\n`;
   }
 
-  lines.push(...renderTarget(value));
+  if (options.successShortCircuit === true && isEmptyResult(redacted)) {
+    lines.push(options.shortCircuitMessage ?? "no issues found", "");
+    return `${lines.join("\n")}\n`;
+  }
+
+  lines.push(...renderTarget(redacted));
   if (lines[lines.length - 1] !== "") {
     lines.push("");
   }
-  lines.push(...renderSummary(value));
+  lines.push(...renderSummary(redacted));
 
-  const findings = asArray(value["findings"]).filter(
+  const findings = asArray(redacted["findings"]).filter(
     (entry): entry is Finding =>
       isRecord(entry) &&
       typeof entry["severity"] === "string" &&
@@ -54,7 +72,7 @@ export function renderResultMarkdown(
   );
   lines.push(...renderFindings(findings));
 
-  const degradations = asArray(value["degradations"]).filter(
+  const degradations = asArray(redacted["degradations"]).filter(
     (entry): entry is Degradation =>
       isRecord(entry) &&
       typeof entry["capability"] === "string" &&
@@ -62,17 +80,19 @@ export function renderResultMarkdown(
   );
   lines.push(...renderDegradations(degradations));
 
-  lines.push(...renderDoctorSections(value));
-  lines.push(...renderNextActions(value));
+  if (verbosity !== "minimal") {
+    lines.push(...renderDoctorSections(redacted));
+    lines.push(...renderNextActions(redacted));
 
-  for (const spec of NAMED_ARRAYS) {
-    lines.push(...renderNamedArray(spec, asArray(value[spec.key]), top));
+    for (const spec of NAMED_ARRAYS) {
+      lines.push(...renderNamedArray(spec, asArray(redacted[spec.key]), top));
+    }
   }
 
   // Generic scalar summary for results without findings/sections.
-  if (findings.length === 0 && degradations.length === 0 && value["checks"] === undefined) {
+  if (verbosity !== "minimal" && findings.length === 0 && degradations.length === 0 && redacted["checks"] === undefined) {
     const scalarRows: string[][] = [];
-    for (const [key, entry] of Object.entries(value)) {
+    for (const [key, entry] of Object.entries(redacted)) {
       if (key === "target" || key === "findings" || key === "degradations") {
         continue;
       }
@@ -85,13 +105,24 @@ export function renderResultMarkdown(
     }
   }
 
-  if (isRecord(value) && (Array.isArray(value["points"]) || Array.isArray(value["timeline"]))) {
+  if (isRecord(redacted) && (Array.isArray(redacted["points"]) || Array.isArray(redacted["timeline"]))) {
     lines.push(WATCH_TUI_HINT, "");
   }
 
-  const redacted = redactValue(value);
   lines.push("## Appendix", "", "```json", JSON.stringify(redacted, null, 2), "```", "");
   return `${lines.join("\n")}\n`;
+}
+
+/** Whether a result carries no actionable problems */
+function isEmptyResult(value: Record<string, unknown>): boolean {
+  if (asArray(value["findings"]).length > 0) return false;
+  if (asArray(value["degradations"]).length > 0) return false;
+  if (asArray(value["checks"]).length > 0) return false;
+  if (asArray(value["tools"]).length > 0) return false;
+  for (const spec of NAMED_ARRAYS) {
+    if (asArray(value[spec.key]).length > 0) return false;
+  }
+  return true;
 }
 
 /** Render the capability catalog as grouped Markdown tables */

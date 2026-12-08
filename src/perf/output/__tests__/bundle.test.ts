@@ -49,4 +49,42 @@ describe("incident bundle", () => {
     expect(manifest.files.some((entry) => entry.path === "report.json")).toBe(true);
     expect(manifest.files.every((entry) => entry.sha256.length === 64)).toBe(true);
   });
+
+  it("redacts secrets and tolerates missing artifacts", async () => {
+    const store = new RunStore({ rootDir: root });
+    const saved = await store.save({
+      report: {
+        target: { pid: 7, runtime: "jvm" },
+        jdbcUrl: "jdbc:mysql://db/app?password=s3cret",
+        findings: [],
+        timeline: [{ t: 0, cpuPercent: 5 }],
+      },
+      target: { pid: 7, runtime: "jvm", source: "pid" },
+      scenario: "checkup",
+      artifacts: [{ path: "/nonexistent-artifact-xyz", bytes: 0 }],
+    });
+    const result = await createBundle(store, saved.id, {
+      outPath: path.join(out, "redacted"),
+      includeArtifacts: true,
+      redact: true,
+    });
+    const raw = await fs.readFile(path.join(result.directory, "report.json"), "utf8");
+    expect(raw).toContain("[redacted]");
+    expect(raw).not.toContain("s3cret");
+  });
+
+  it("keeps secrets when redaction is disabled", async () => {
+    const store = new RunStore({ rootDir: root });
+    const saved = await store.save({
+      report: { jdbcUrl: "jdbc:mysql://db/app?password=s3cret", findings: [] },
+      target: { pid: 7, runtime: "jvm", source: "pid" },
+      scenario: "checkup",
+    });
+    const result = await createBundle(store, saved.id, {
+      outPath: path.join(out, "plain"),
+      redact: false,
+    });
+    const raw = await fs.readFile(path.join(result.directory, "report.json"), "utf8");
+    expect(raw).toContain("s3cret");
+  });
 });

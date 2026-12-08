@@ -63,6 +63,7 @@
     "test:coverage": "vitest run src --coverage",
     "test:unit": "vitest run src",
     "test:e2e": "vitest run -c tests/e2e/vitest.config.ts",
+    "test:e2e:output": "vitest run -c tests/e2e/vitest.config.ts tests/e2e/scenarios/perf/output-golden.test.ts tests/e2e/scenarios/perf/output-real-toolchain.test.ts",
     "test:daemon-e2e": "npm run build && vitest run -c tests/daemon-e2e/vitest.config.ts",
     "lint": "eslint src",
     "format": "prettier --write .",

@@ -1,0 +1,6 @@
+{
+  "target": { "pid": 7, "runtime": "native" },
+  "verdict": { "kind": "healthy", "confidence": 0.6, "summary": "ok" },
+  "findings": [],
+  "degradations": []
+}

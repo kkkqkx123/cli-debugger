@@ -65,3 +65,50 @@ describe("PerfReporter markdown", () => {
     expect(output).toContain(big);
   });
 });
+
+describe("Markdown verbosity and short circuit", () => {
+  it("keeps full output by default", () => {
+    const output = renderResultMarkdown("checkup", {
+      target: { pid: 1, runtime: "jvm" },
+      hotSpots: [{ symbol: "fn", percentage: 9 }],
+      nextActions: [{ reason: "r", command: "run" }],
+    });
+    expect(output).toContain("CPU hot spots");
+    expect(output).toContain("Next actions");
+  });
+
+  it("collapses to verdict plus problems in minimal mode", () => {
+    const value = {
+      target: { pid: 1, runtime: "jvm" },
+      verdict: { kind: "bad", confidence: 0.7, summary: "slow" },
+      findings: [{ severity: "warning", code: "C", message: "m" }],
+      hotSpots: [{ symbol: "fn", percentage: 9 }],
+      nextActions: [{ reason: "r", command: "run" }],
+    };
+    const output = renderResultMarkdown("checkup", value, { verbosity: "minimal" });
+    expect(output).toContain("bad");
+    expect(output).toContain("Findings");
+    expect(output).not.toContain("CPU hot spots");
+    expect(output).not.toContain("Next actions");
+    expect(output).toContain("## Appendix");
+  });
+
+  it("short circuits empty results only when requested", () => {
+    const value = { target: { pid: 1, runtime: "jvm" }, findings: [], degradations: [] };
+    const normal = renderResultMarkdown("checkup", value);
+    expect(normal).not.toBe("# perf checkup\n\nno issues found\n");
+    const short = renderResultMarkdown("checkup", value, { successShortCircuit: true });
+    expect(short).toContain("no issues found");
+    const custom = renderResultMarkdown("checkup", value, {
+      successShortCircuit: true,
+      shortCircuitMessage: "all clear",
+    });
+    expect(custom).toContain("all clear");
+    const withProblem = renderResultMarkdown(
+      "checkup",
+      { findings: [{ severity: "warning", code: "C", message: "m" }] },
+      { successShortCircuit: true },
+    );
+    expect(withProblem).not.toContain("no issues found");
+  });
+});

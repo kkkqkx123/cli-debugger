@@ -1,0 +1,17 @@
+{
+  "target": { "pid": 42, "runtime": "jvm" },
+  "verdict": { "kind": "cpu-bound", "confidence": 0.8, "summary": "CPU saturated" },
+  "findings": [{ "severity": "warning", "code": "CPU_HIGH", "message": "CPU above threshold" }],
+  "degradations": [{ "capability": "jfr", "reason": "JMX unreachable", "suggestion": "check port" }],
+  "hotSpots": [
+    { "symbol": "fnA", "percentage": 42 },
+    { "symbol": "fnB", "percentage": 11 }
+  ],
+  "nextActions": [{ "reason": "drill down", "command": "dap perf run cpu.profile --pid 42" }],
+  "checks": [{ "status": "ok", "name": "tool", "detail": "present", "fix": "-" }],
+  "tools": [{ "name": "perf", "available": true, "path": "/usr/bin/perf" }],
+  "timeline": [
+    { "t": 0, "cpuPercent": 10, "rssBytes": 100 },
+    { "t": 1000, "cpuPercent": 30, "rssBytes": 200 }
+  ]
+}

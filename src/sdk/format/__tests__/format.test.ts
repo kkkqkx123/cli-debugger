@@ -287,3 +287,40 @@ describe("Agent list filtering", () => {
     expect(inherited).not.toContain("  b");
   });
 });
+
+describe("Format hardening", () => {
+  const hardening = createFormat();
+
+  it("supports color, indent and row aliases", () => {
+    const vars = [{ name: "count", type: "int", value: 1, isPrimitive: true, isNull: false }];
+    expect(hardening.variables(vars, { color: true })).toContain("\x1b[");
+    expect(hardening.variables(vars, { indent: 1 }).startsWith("  ")).toBe(true);
+    const out = hardening.table(["ID"], [["1"], ["2"]], { maxRows: 1 });
+    expect(out).toContain("rows omitted");
+    expect(hardening.table(["ID"], [["1"]], { limit: 1 })).toContain("1");
+  });
+
+  it("caps object values and array previews", () => {
+    const longVar = { name: "data", type: "string", value: "y".repeat(900), isPrimitive: true, isNull: false };
+    expect(hardening.variable(longVar, { maxValueLength: 10 })).toContain("truncated");
+    const arrayVar = { name: "items", type: "list", value: ["a", "b", "c"], isPrimitive: false, isNull: false };
+    expect(hardening.variable(arrayVar, { maxArrayPreview: 1 })).toContain("more items");
+  });
+
+  it("marks active threads and keeps table JSON parseable", () => {
+    const threads = [
+      { id: "1", name: "main", state: "RUNNING", status: "running", isSuspended: false, isDaemon: false, priority: 5, createdAt: new Date() },
+    ];
+    expect(hardening.threads(threads, { activeId: "1" })).toContain("*");
+    expect(hardening.threads(threads)).not.toContain("*");
+    expect(() => JSON.parse(hardening.json({ a: 1 }))).not.toThrow();
+  });
+
+  it("redacts nested objects without losing shape", () => {
+    const nested = { name: "cfg", type: "object", value: { dbPassword: "x", nested: { apiKey: "y" } }, isPrimitive: false, isNull: false };
+    const out = hardening.variable(nested);
+    expect(out).toContain("[redacted]");
+    expect(out).not.toContain('"x"');
+    expect(hardening.variable(nested, { redact: false })).toContain("x");
+  });
+});

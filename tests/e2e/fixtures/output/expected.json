@@ -1,0 +1,17 @@
+{
+  "cpuBound": {
+    "markdownMustContain": ["# perf checkup", "CPU_HIGH", "JMX unreachable", "CPU hot spots", "Next actions", "## Appendix"],
+    "htmlMustContain": ["<!DOCTYPE html>", "cpu-bound", "CPU_HIGH", "<svg", "CPU %", "data-toggle="],
+    "mustNotContain": ["s3cret-value", "token-abc123"]
+  },
+  "healthyEmpty": {
+    "markdownMustContain": ["# perf checkup"],
+    "htmlMustContain": ["<!DOCTYPE html>", "healthy"],
+    "shortCircuitMustContain": ["no issues found"]
+  },
+  "secrets": {
+    "mustContainRedacted": ["[redacted]"],
+    "mustNotContain": ["s3cret-value", "token-abc123", "abc123"],
+    "htmlOfflineForbid": ["http://", "https://", "src=\""]
+  }
+}

@@ -370,3 +370,48 @@ describe("Agent view options", () => {
     expect(output).toContain('"breakpointIds":["bp-1"]');
   });
 });
+
+describe("Formatter hardening", () => {
+  it("emits parseable JSON without text omission markers", () => {
+    writeContext(
+      {
+        sourceContext: Array.from({ length: 40 }, (_, index) => `line ${index}`),
+        locals: [{ name: "count", type: "int", value: 1, isPrimitive: true, isNull: false }],
+      },
+      "json",
+      { sourceLimit: 4 },
+    );
+    const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    const parsed = JSON.parse(output) as { sourceContext: string[] };
+    expect(parsed.sourceContext.length).toBeLessThanOrEqual(4);
+    expect(output).not.toContain("rows omitted");
+    expect(output).not.toContain("lines omitted");
+  });
+
+  it("redacts credential query fragments in content", () => {
+    writeContext({ output: ["connect ?password=s3cret done"] }, "json", {});
+    const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    expect(output).toContain("[redacted]");
+    expect(output).not.toContain("s3cret");
+  });
+
+  it("honors the global no-color control", async () => {
+    const formatter = await import("../formatter.js");
+    formatter.setFormatControl({ noColor: true });
+    try {
+      writeContext({ location: { file: "App.java", line: 1, method: "m" } }, "text", {});
+      const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+      expect(output).not.toContain("\x1b[");
+    } finally {
+      formatter.setFormatControl({});
+    }
+  });
+
+  it("emits parseable JSON tables with pattern filtering", () => {
+    writeTable(["ID", "Name"], [["1", "main"], ["2", "worker"]], "json", { pattern: "work" });
+    const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
+    const parsed = JSON.parse(output) as Array<Record<string, string>>;
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).toMatchObject({ Name: "worker" });
+  });
+});
