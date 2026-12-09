@@ -38,6 +38,12 @@ import type { PerfIpcClient } from "../../perf/runners/daemon-runner.js";
 import { SshCommandRunner, parseSshEndpoint } from "../../perf/runners/ssh-runner.js";
 import type { ExternalCommandRunner } from "../../perf/runners/runner.js";
 import { PerfError, PerfErrorCode } from "../../perf/errors.js";
+import {
+  dispatchPerfCapability,
+  capabilityNeedsTarget,
+  capabilitySupportsRemoteRunner,
+} from "../../perf/dispatch.js";
+import type { DispatchOptions } from "../../perf/dispatch.js";
 import type { PerfConfig } from "../../types/config.js";
 import type {
   BaselineResult,
@@ -166,6 +172,30 @@ export class PerfClient {
     return this.assertInstance;
   }
 
+  /**
+   * Run a profiling workflow with timing and event wiring.
+   * Emits a `profile` event with the result and duration on success, and an
+   * `error` event before rethrowing on failure.
+   */
+  private async runProfile<T>(
+    capability: string,
+    target: PerfTarget,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const startedAt = Date.now();
+    try {
+      const result = await fn();
+      this.events.emitProfile(capability, target, {
+        result,
+        durationMs: Date.now() - startedAt,
+      });
+      return result;
+    } catch (error) {
+      this.events.emitError(error instanceof Error ? error.message : String(error));
+      throw error;
+    }
+  }
+
   /** Update configuration and rebuild dependent state */
   configure(partial: Partial<PerfConfig>): this {
     const before = this.analyzerInstance.config.storageDir;
@@ -229,6 +259,52 @@ export class PerfClient {
     return target;
   }
 
+  /**
+   * Execute one canonical capability by name, mirroring `dap perf run`.
+   * Resolves the target when the capability needs one, then dispatches through
+   * the shared perf dispatcher. Events flow through runProfile.
+   */
+  async run(
+    capabilityName: string,
+    target?: PerfTargetInput,
+    options: DispatchOptions = {},
+  ): Promise<unknown> {
+    const capability = getPerfCapability(capabilityName);
+    if (capability === undefined) {
+      throw new PerfError(
+        PerfErrorCode.InvalidInput,
+        `Unknown capability '${capabilityName}'`,
+        [
+          ...this.suggest(capabilityName).map((name) => `Did you mean '${name}'?`),
+          "List capabilities with perf.capabilities().",
+        ],
+      );
+    }
+    const needsTarget = capabilityNeedsTarget(capabilityName);
+    let resolved: PerfTarget | undefined;
+    if (needsTarget) {
+      resolved = await this.resolve(target);
+    } else if (target !== undefined) {
+      resolved = await this.resolve(target);
+    }
+    if (this.runnerInstance instanceof SshCommandRunner && !capabilitySupportsRemoteRunner(capabilityName)) {
+      throw new PerfError(
+        PerfErrorCode.UnsupportedPlatform,
+        `Capability '${capabilityName}' cannot run through an SSH runner`,
+        [
+          "Use an endpoint-based target (pprof, CDP or JMX) for remote sampling,",
+          "run the capability on the target host, or remove the SSH runner to sample locally.",
+        ],
+      );
+    }
+    const exec = (): Promise<unknown> =>
+      dispatchPerfCapability(this.analyzerInstance, capabilityName, resolved, options);
+    if (resolved === undefined) {
+      return exec();
+    }
+    return this.runProfile(capabilityName, resolved, exec);
+  }
+
   /** List catalog capabilities with optional group or runtime filtering */
   capabilities(filter: { group?: string; runtime?: PerfTarget["runtime"]; preferredOnly?: boolean } = {}): PerfCapability[] {
     return filterPerfCapabilities(filter);
@@ -268,17 +344,17 @@ export class PerfClient {
   /** Full checkup with findings */
   async checkup(target: PerfTargetInput, options: CheckupOptions = {}): Promise<CheckupReport> {
     const resolved = await this.resolve(target);
-    const report = await this.analyzerInstance.compose.checkup(resolved, options);
-    this.events.emitProfile("checkup", resolved);
-    return report;
+    return this.runProfile("checkup", resolved, () =>
+      this.analyzerInstance.compose.checkup(resolved, options),
+    );
   }
 
   /** Cross-runtime CPU profile */
   async cpuProfile(target: PerfTargetInput, options: CpuProfileComposeOptions = {}): Promise<CpuProfileResult> {
     const resolved = await this.resolve(target);
-    const report = await this.analyzerInstance.compose.cpuProfile(resolved, options);
-    this.events.emitProfile("cpu.profile", resolved);
-    return report;
+    return this.runProfile("cpu.profile", resolved, () =>
+      this.analyzerInstance.compose.cpuProfile(resolved, options),
+    );
   }
 
   /** CPU diff between two collected profiles */
@@ -289,78 +365,88 @@ export class PerfClient {
   /** Heap growth between two samples */
   async heapDiff(target: PerfTargetInput, options: HeapDiffOptions = {}): Promise<HeapDiffResult> {
     const resolved = await this.resolve(target);
-    const report = await this.analyzerInstance.compose.heapDiff(resolved, options);
-    this.events.emitProfile("mem.diff", resolved);
-    return report;
+    return this.runProfile("mem.diff", resolved, () =>
+      this.analyzerInstance.compose.heapDiff(resolved, options),
+    );
   }
 
   /** Cross-language memory profile */
   async memoryProfile(target: PerfTargetInput, options: MemoryProfileComposeOptions = {}): Promise<MemoryProfileResult> {
     const resolved = await this.resolve(target);
-    const report = await this.analyzerInstance.compose.memoryProfile(resolved, options);
-    this.events.emitProfile("mem.profile", resolved);
-    return report;
+    return this.runProfile("mem.profile", resolved, () =>
+      this.analyzerInstance.compose.memoryProfile(resolved, options),
+    );
   }
 
   /** GC analysis */
   async gcAnalysis(target: PerfTargetInput, options: GcAnalysisComposeOptions = {}): Promise<GcAnalysisResult> {
     const resolved = await this.resolve(target);
-    const report = await this.analyzerInstance.compose.gcAnalysis(resolved, options);
-    this.events.emitProfile("gc.sample", resolved);
-    return report;
+    return this.runProfile("gc.sample", resolved, () =>
+      this.analyzerInstance.compose.gcAnalysis(resolved, options),
+    );
   }
 
   /** JFR analysis */
   async jfrAnalysis(target: PerfTargetInput, options: JfrAnalysisComposeOptions = {}): Promise<JfrAnalysisResult> {
     const resolved = await this.resolve(target);
-    const report = await this.analyzerInstance.compose.jfrAnalysis(resolved, options);
-    this.events.emitProfile("gc.jfr", resolved);
-    return report;
+    return this.runProfile("gc.jfr", resolved, () =>
+      this.analyzerInstance.compose.jfrAnalysis(resolved, options),
+    );
   }
 
   /** Execution trace analysis */
   async traceAnalysis(target: PerfTargetInput, options: TraceAnalysisComposeOptions = {}): Promise<TraceAnalysisResult> {
     const resolved = await this.resolve(target);
-    const report = await this.analyzerInstance.compose.traceAnalysis(resolved, options);
-    this.events.emitProfile("trace.run", resolved);
-    return report;
+    return this.runProfile("trace.run", resolved, () =>
+      this.analyzerInstance.compose.traceAnalysis(resolved, options),
+    );
   }
 
   /** Lock contention analysis */
   async lockAnalysis(target: PerfTargetInput, options: LockAnalysisComposeOptions = {}): Promise<LockAnalysisResult> {
     const resolved = await this.resolve(target);
-    const report = await this.analyzerInstance.compose.lock(resolved, options);
-    this.events.emitProfile("thread.lock", resolved);
-    return report;
+    return this.runProfile("thread.lock", resolved, () =>
+      this.analyzerInstance.compose.lock(resolved, options),
+    );
   }
 
   /** IO profile */
   async ioProfile(target: PerfTargetInput, options: IoProfileComposeOptions = {}): Promise<IoProfileResult> {
     const resolved = await this.resolve(target);
-    const report = await this.analyzerInstance.compose.ioProfile(resolved, options);
-    this.events.emitProfile("io.profile", resolved);
-    return report;
+    return this.runProfile("io.profile", resolved, () =>
+      this.analyzerInstance.compose.ioProfile(resolved, options),
+    );
   }
 
   /** Hang triage */
   async hangAnalysis(target: PerfTargetInput, options: HangAnalysisComposeOptions = {}): Promise<HangAnalysisResult> {
     const resolved = await this.resolve(target);
-    const report = await this.analyzerInstance.compose.hang(resolved, options);
-    this.events.emitProfile("thread.hang", resolved);
-    return report;
+    return this.runProfile("thread.hang", resolved, () =>
+      this.analyzerInstance.compose.hang(resolved, options),
+    );
   }
 
   /** Baseline capture or diff */
   async baseline(target: PerfTargetInput, options: BaselineComposeOptions = {}): Promise<BaselineResult> {
     const resolved = await this.resolve(target);
-    const report = await this.analyzerInstance.compose.baseline(resolved, options);
-    this.events.emitProfile("baseline", resolved);
-    return report;
+    return this.runProfile("baseline", resolved, () =>
+      this.analyzerInstance.compose.baseline(resolved, options),
+    );
   }
 
   /** Continuous sampling with alert evaluation */
   async watch(target: PerfTargetInput, options: PerfWatchOptions = {}): Promise<PerfWatchResult> {
     const resolved = await this.resolve(target);
+    if (this.runnerInstance instanceof SshCommandRunner) {
+      throw new PerfError(
+        PerfErrorCode.UnsupportedPlatform,
+        "Continuous watch is not supported over an SSH runner",
+        [
+          "Run `perf watch` on the target host, or attach a daemon that owns the target.",
+          "Endpoint-based sampling (cpu.profile/cpu.stat) remains available over SSH for supported targets.",
+        ],
+      );
+    }
     const executor = this.runnerInstance as PerfWatchExecutor | undefined;
     const useExecutor =
       executor !== undefined && typeof executor.watch === "function" ? executor : undefined;

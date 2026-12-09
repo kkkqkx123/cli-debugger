@@ -14,11 +14,13 @@ import {
   runLtraceSummary,
   runStraceSummary,
 } from "../tools/syscall.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { PerfTarget, SyscallSummary } from "../types/index.js";
 
 /** Options for SyscallTracer */
 export interface SyscallTracerOptions {
   config?: Partial<PerfConfig>;
+  runner?: ExternalCommandRunner;
 }
 
 /** Options for summary collection */
@@ -31,9 +33,11 @@ export interface SyscallSummaryOptions {
 /** System-call tracing backed by strace / ltrace / bpftrace */
 export class SyscallTracer {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: SyscallTracerOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
   private toolPaths(): Record<string, string> | undefined {
@@ -55,6 +59,7 @@ export class SyscallTracer {
       followFork: options.followFork ?? false,
       timeout: this.timeoutFor(options.timeout) + durationMs,
       ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     return parseStraceSummary(`${result.stdout}\n${result.stderr}`, {
       durationMs,
@@ -72,6 +77,7 @@ export class SyscallTracer {
       durationMs,
       timeout: this.timeoutFor(options.timeout) + durationMs,
       ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     return parseStraceSummary(`${result.stdout}\n${result.stderr}`, {
       durationMs,
@@ -88,6 +94,7 @@ export class SyscallTracer {
       durationMs: options.durationMs ?? 5000,
       timeout: this.timeoutFor(options.timeout),
       ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
   }
 
@@ -101,6 +108,7 @@ export class SyscallTracer {
       durationMs: options.durationMs ?? 5000,
       timeout: this.timeoutFor(options.timeout),
       ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
   }
 }

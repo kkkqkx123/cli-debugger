@@ -20,10 +20,12 @@ import {
   resolvePprofEndpoint,
 } from "../tools/go-pprof.js";
 import type { GoProfile, GoroutineDump, PerfTarget } from "../types/index.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 
 /** Options for GoProfiler */
 export interface GoProfilerOptions {
   config?: Partial<PerfConfig>;
+  runner?: ExternalCommandRunner;
 }
 
 /** Options for profile collection */
@@ -45,9 +47,11 @@ export interface GoHeapOptions {
 /** Go performance analysis backed by net/http/pprof */
 export class GoProfiler {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: GoProfilerOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
   private endpointFor(target: PerfTarget, explicit?: string): string {
@@ -175,6 +179,7 @@ export class GoProfiler {
         ...(this.config.toolPaths === undefined
           ? {}
           : { toolPaths: this.config.toolPaths }),
+        ...(this.runner === undefined ? {} : { runner: this.runner }),
       });
     } catch (error) {
       if (

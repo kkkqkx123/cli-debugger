@@ -11,6 +11,7 @@ import fs from "node:fs/promises";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import { checkPtraceAttach } from "./ptrace.js";
 import type { PerfTarget } from "../types/index.js";
 
@@ -25,6 +26,7 @@ export interface RunPySpyOptions {
   timeout?: number;
   maxOutputBytes?: number;
   toolPaths?: Record<string, string>;
+  runner?: ExternalCommandRunner;
 }
 
 /** Fail when the target is not a Python process */
@@ -86,7 +88,7 @@ export function resolvePythonInterpreter(
 export async function runPythonWrapper(
   tool: "pyinstrument" | "scalene" | "kernprof" | "viztracer",
   command: string[],
-  options: { timeout?: number; maxOutputBytes?: number; toolPaths?: Record<string, string>; extraArgs?: string[] } = {},
+  options: { timeout?: number; maxOutputBytes?: number; toolPaths?: Record<string, string>; extraArgs?: string[]; runner?: ExternalCommandRunner } = {},
 ): Promise<{ exitCode: number; stdout: string; stderr: string; durationMs: number }> {
   if (command.length === 0) {
     throw new PerfError(
@@ -108,7 +110,7 @@ export async function runPythonWrapper(
       ],
     );
   }
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   try {
     return await runner.run(executable, [...(options.extraArgs ?? []), ...command], {
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
@@ -184,7 +186,7 @@ export async function runPySpy(
       ],
     );
   }
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   let result;
   try {
     result = await runner.run(executable, args, {
@@ -231,7 +233,7 @@ export async function runPySpy(
 /** Run a command under cProfile and return the raw pstats file path */
 export async function runCProfileCapture(
   command: string[],
-  options: { timeout?: number; pythonPath?: string } = {},
+  options: { timeout?: number; pythonPath?: string; runner?: ExternalCommandRunner } = {},
 ): Promise<{ file: string; stderr: string }> {
   if (command.length === 0) {
     throw new PerfError(
@@ -241,7 +243,7 @@ export async function runCProfileCapture(
     );
   }
   const python = options.pythonPath ?? "python3";
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const profileFile = `/tmp/cprofile-${Date.now()}-${Math.floor(Math.random() * 1e6)}.prof`;
   // python -m cProfile accepts only script files or -m modules, not -c.
   // Materialize -c code into a temp script so callers can profile snippets.

@@ -113,6 +113,7 @@ export type {
   PerfClientOptions,
   SavePerfRunInput,
   PerfGateThresholds,
+  DispatchOptions,
   PerfTargetInput,
   PidTargetInput,
   PortTargetInput,

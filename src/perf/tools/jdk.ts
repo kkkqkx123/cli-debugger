@@ -10,6 +10,7 @@
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { CommandResult, PerfTarget } from "../types/index.js";
 
 /** JDK tools managed by this module */
@@ -41,6 +42,7 @@ export interface RunJdkToolOptions {
   rawArgs?: boolean;
   jdkHome?: string;
   toolPaths?: Record<string, string>;
+  runner?: ExternalCommandRunner;
 }
 
 /** Fail when the target is not a JVM */
@@ -111,7 +113,7 @@ export async function runJdkTool(
       ],
     );
   }
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   let result: CommandResult;
   try {
     result = await runner.run(executable, args, {
@@ -165,6 +167,7 @@ export interface RunJstatRemoteOptions {
   maxOutputBytes?: number;
   jdkHome?: string;
   toolPaths?: Record<string, string>;
+  runner?: ExternalCommandRunner;
 }
 
 /**
@@ -203,7 +206,7 @@ export async function runJstatRemote(
     );
   }
   const target = `${vmid}@${host}${options.port === undefined ? "" : `:${options.port}`}`;
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   try {
     return await runner.run(executable, ["-gc", "-t", target, ...(options.args ?? [])], {
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
@@ -235,6 +238,7 @@ export interface RunJattachOptions {
   timeout?: number;
   maxOutputBytes?: number;
   toolPaths?: Record<string, string>;
+  runner?: ExternalCommandRunner;
 }
 
 /**
@@ -261,7 +265,7 @@ export async function runJattach(
       ],
     );
   }
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(executable, [String(pid), command, ...args], {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     ...(options.maxOutputBytes === undefined

@@ -34,3 +34,4 @@ export { createPerfFormat } from "./format.js";
 export type { PerfFormatModule, PerfFormatOptions } from "./format.js";
 export { createPerfAssert, PerfAssertionError } from "./assert.js";
 export type { PerfAssertModule, PerfAssertOptions } from "./assert.js";
+export type { DispatchOptions } from "../../perf/dispatch.js";

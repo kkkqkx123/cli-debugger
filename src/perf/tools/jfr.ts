@@ -14,6 +14,7 @@ import { PerfError, PerfErrorCode } from "../errors.js";
 import { parseJfrJson } from "../parsers/jvm/jfr.js";
 import { ensureJvmTarget, resolveJdkToolPath } from "./jdk.js";
 import { LocalCommandRunner } from "../runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { JfrSummary, PerfTarget } from "../types/index.js";
 
 /** Options for JFR operations */
@@ -24,6 +25,7 @@ export interface RunJfrOptions {
   toolPaths?: Record<string, string>;
   settings?: string;
   outputDir?: string;
+  runner?: ExternalCommandRunner;
 }
 
 /** Credentials and endpoint for remote JMX JFR streaming */
@@ -68,7 +70,7 @@ async function runJcmd(
       ["Install a JDK matching the target JVM and ensure jcmd is on PATH."],
     );
   }
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(executable, args, {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
   });
@@ -141,7 +143,7 @@ export async function printJfrFile(
       ["Install JDK 14+ and ensure the jfr tool is on PATH."],
     );
   }
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(executable, ["print", "--json", file], {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     ...(options.maxOutputBytes === undefined

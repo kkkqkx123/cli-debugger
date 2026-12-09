@@ -9,6 +9,7 @@
 
 import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { parseFoldedStacks } from "../parsers/native/perf-report.js";
 import {
@@ -32,6 +33,7 @@ import type {
 /** Options for JvmProfiler */
 export interface JvmProfilerOptions {
   config?: Partial<PerfConfig>;
+  runner?: ExternalCommandRunner;
 }
 
 /** Options for JFR capture */
@@ -73,24 +75,29 @@ export interface JfrStreamOptions {
 /** JVM enhanced profiling backed by JFR and async-profiler */
 export class JvmProfiler {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: JvmProfilerOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
   private toolOptions(extra?: { timeout?: number }): {
     timeout?: number;
     jdkHome?: string;
     toolPaths?: Record<string, string>;
+    runner?: ExternalCommandRunner;
   } {
     return {
       ...(extra?.timeout ?? this.config.timeout === undefined
         ? {}
         : { timeout: extra?.timeout ?? this.config.timeout }),
       ...(this.config.jdkHome === undefined ? {} : { jdkHome: this.config.jdkHome }),
-      ...(this.config.toolPaths === undefined
-        ? {}
-        : { toolPaths: this.config.toolPaths }),
+              ...(this.config.toolPaths === undefined
+                ? {}
+                : { toolPaths: this.config.toolPaths }),
+              ...(this.runner === undefined ? {} : { runner: this.runner }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     };
   }
 
@@ -120,6 +127,7 @@ export class JvmProfiler {
           ...(this.config.toolPaths === undefined
             ? {}
             : { toolPaths: this.config.toolPaths }),
+          ...(this.runner === undefined ? {} : { runner: this.runner }),
         });
       }
     }
@@ -130,9 +138,11 @@ export class JvmProfiler {
       ...(options.settings === undefined ? {} : { settings: options.settings }),
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
       ...(this.config.jdkHome === undefined ? {} : { jdkHome: this.config.jdkHome }),
-      ...(this.config.toolPaths === undefined
-        ? {}
-        : { toolPaths: this.config.toolPaths }),
+              ...(this.config.toolPaths === undefined
+                ? {}
+                : { toolPaths: this.config.toolPaths }),
+              ...(this.runner === undefined ? {} : { runner: this.runner }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
   }
 
@@ -141,9 +151,11 @@ export class JvmProfiler {
     return printJfrFile(file, undefined, {
       ...(this.config.timeout === undefined ? {} : { timeout: this.config.timeout }),
       ...(this.config.jdkHome === undefined ? {} : { jdkHome: this.config.jdkHome }),
-      ...(this.config.toolPaths === undefined
-        ? {}
-        : { toolPaths: this.config.toolPaths }),
+              ...(this.config.toolPaths === undefined
+                ? {}
+                : { toolPaths: this.config.toolPaths }),
+              ...(this.runner === undefined ? {} : { runner: this.runner }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
   }
 
@@ -156,9 +168,11 @@ export class JvmProfiler {
     return startJfrRecording(target, {
       ...options,
       ...(this.config.jdkHome === undefined ? {} : { jdkHome: this.config.jdkHome }),
-      ...(this.config.toolPaths === undefined
-        ? {}
-        : { toolPaths: this.config.toolPaths }),
+              ...(this.config.toolPaths === undefined
+                ? {}
+                : { toolPaths: this.config.toolPaths }),
+              ...(this.runner === undefined ? {} : { runner: this.runner }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
   }
 
@@ -172,9 +186,11 @@ export class JvmProfiler {
     return dumpJfrRecording(target, recordingName, {
       ...options,
       ...(this.config.jdkHome === undefined ? {} : { jdkHome: this.config.jdkHome }),
-      ...(this.config.toolPaths === undefined
-        ? {}
-        : { toolPaths: this.config.toolPaths }),
+              ...(this.config.toolPaths === undefined
+                ? {}
+                : { toolPaths: this.config.toolPaths }),
+              ...(this.runner === undefined ? {} : { runner: this.runner }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
   }
 
@@ -204,6 +220,7 @@ export class JvmProfiler {
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
       ...(this.config.jdkHome === undefined ? {} : { jdkHome: this.config.jdkHome }),
       ...(this.config.toolPaths === undefined ? {} : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     };
     const name = await startJfrRecording(target, base);
     let cancelled = false;
@@ -282,9 +299,11 @@ export class JvmProfiler {
         ? {}
         : { maxOutputBytes: this.config.maxOutputBytes }),
       ...(this.config.jdkHome === undefined ? {} : { jdkHome: this.config.jdkHome }),
-      ...(this.config.toolPaths === undefined
-        ? {}
-        : { toolPaths: this.config.toolPaths }),
+              ...(this.config.toolPaths === undefined
+                ? {}
+                : { toolPaths: this.config.toolPaths }),
+              ...(this.runner === undefined ? {} : { runner: this.runner }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     };
     const { dumpRemoteRecording, startRemoteRecording, stopRemoteRecording } =
       await import("../jmx/flight-recorder.js");
@@ -350,9 +369,11 @@ export class JvmProfiler {
       durationMs,
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       ...(this.config.timeout === undefined ? {} : { timeout: this.config.timeout }),
-      ...(this.config.toolPaths === undefined
-        ? {}
-        : { toolPaths: this.config.toolPaths }),
+              ...(this.config.toolPaths === undefined
+                ? {}
+                : { toolPaths: this.config.toolPaths }),
+              ...(this.runner === undefined ? {} : { runner: this.runner }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     const lines = await readCollapsedFile(file);
     return parseFoldedStacks(lines.join("\n"), {
@@ -368,9 +389,11 @@ export class JvmProfiler {
       durationMs,
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       ...(this.config.timeout === undefined ? {} : { timeout: this.config.timeout }),
-      ...(this.config.toolPaths === undefined
-        ? {}
-        : { toolPaths: this.config.toolPaths }),
+              ...(this.config.toolPaths === undefined
+                ? {}
+                : { toolPaths: this.config.toolPaths }),
+              ...(this.runner === undefined ? {} : { runner: this.runner }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     const lines = await readCollapsedFile(file);
     const { parsePerfOffCpu } = await import("../parsers/native/perf-offcpu.js");
@@ -384,9 +407,11 @@ export class JvmProfiler {
       durationMs,
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       ...(this.config.timeout === undefined ? {} : { timeout: this.config.timeout }),
-      ...(this.config.toolPaths === undefined
-        ? {}
-        : { toolPaths: this.config.toolPaths }),
+              ...(this.config.toolPaths === undefined
+                ? {}
+                : { toolPaths: this.config.toolPaths }),
+              ...(this.runner === undefined ? {} : { runner: this.runner }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     const lines = await readCollapsedFile(file);
     const counts = new Map<string, number>();
@@ -428,9 +453,11 @@ export class JvmProfiler {
       durationMs,
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       ...(this.config.timeout === undefined ? {} : { timeout: this.config.timeout }),
-      ...(this.config.toolPaths === undefined
-        ? {}
-        : { toolPaths: this.config.toolPaths }),
+              ...(this.config.toolPaths === undefined
+                ? {}
+                : { toolPaths: this.config.toolPaths }),
+              ...(this.runner === undefined ? {} : { runner: this.runner }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     const lines = await readCollapsedFile(file);
     const counts = new Map<string, number>();
@@ -490,9 +517,11 @@ export class JvmProfiler {
     const { runJattach } = await import("../tools/jdk.js");
     const result = await runJattach(target.pid, options.command ?? "threaddump", options.args ?? [], {
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
-      ...(this.config.toolPaths === undefined
-        ? {}
-        : { toolPaths: this.config.toolPaths }),
+              ...(this.config.toolPaths === undefined
+                ? {}
+                : { toolPaths: this.config.toolPaths }),
+              ...(this.runner === undefined ? {} : { runner: this.runner }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     return `${result.stdout}\n${result.stderr}`.trim();
   }
@@ -504,6 +533,7 @@ export class JvmProfiler {
     const { findExecutable } = await import("../capability.js");
     const executable = findExecutable("jhsdb", {
       ...(this.config.toolPaths === undefined ? {} : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     if (executable === undefined) {
       throw new PerfError(

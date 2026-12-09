@@ -13,6 +13,10 @@ export interface PerfProfileEvent {
   type: "profile";
   capability: string;
   target: PerfTarget;
+  /** Collected result, when the workflow produced one */
+  result?: unknown;
+  /** Wall-clock duration of the workflow in milliseconds */
+  durationMs?: number;
 }
 
 /** Watch alert triggered */
@@ -66,8 +70,18 @@ export class PerfEventEmitter extends EventEmitter {
   }
 
   /** Notify profile completion listeners */
-  emitProfile(capability: string, target: PerfTarget): void {
-    this.emit("profile", { type: "profile", capability, target } satisfies PerfProfileEvent);
+  emitProfile(
+    capability: string,
+    target: PerfTarget,
+    extra: { result?: unknown; durationMs?: number } = {},
+  ): void {
+    this.emit("profile", {
+      type: "profile",
+      capability,
+      target,
+      ...(extra.result === undefined ? {} : { result: extra.result }),
+      ...(extra.durationMs === undefined ? {} : { durationMs: extra.durationMs }),
+    } satisfies PerfProfileEvent);
   }
 
   /** Notify alert listeners */

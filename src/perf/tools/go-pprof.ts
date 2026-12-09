@@ -15,6 +15,7 @@ import path from "node:path";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { PerfTarget } from "../types/index.js";
 
 /** Options for pprof endpoint resolution */
@@ -214,6 +215,7 @@ export async function renderPprofTop(
     top?: number;
     timeout?: number;
     toolPaths?: Record<string, string>;
+    runner?: ExternalCommandRunner;
   } = {},
 ): Promise<string> {
   const executable = findExecutable("go", {
@@ -231,7 +233,7 @@ export async function renderPprofTop(
       ],
     );
   }
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(
     executable,
     ["tool", "pprof", "-top", `-nodecount=${options.top ?? 20}`, profileFile],

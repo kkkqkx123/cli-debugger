@@ -2,7 +2,7 @@
  * SDK perf completion tests
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { createPerfClient } from "../index.js";
 import { PerfConfigBuilder } from "../config.js";
 import { isPerfTarget, resolvePerfTarget, runnerForTarget } from "../target.js";
@@ -136,5 +136,56 @@ describe("perf events and assert", () => {
       perf.assert.gate({ process: { cpuPercent: 1 } }, { process: { cpuPercent: 50 } }, { cpu: "1%" }),
     ).rejects.toBeInstanceOf(PerfAssertionError);
     expect(createPerfAssert(perf)).toBeDefined();
+  });
+});
+
+describe("perf event payloads", () => {
+  it("emits profile with result and duration", async () => {
+    const perf = createPerfClient({ resolver: stubResolver() });
+    vi.spyOn(perf.analyzer.compose, "cpuProfile").mockResolvedValue({ ok: true } as never);
+    const events: Array<{ result?: unknown; durationMs?: number }> = [];
+    perf.events.on("profile", (event) => events.push(event));
+    const out = await perf.cpuProfile({ pid: 4242, runtime: "jvm", source: "pid" });
+    expect(out).toEqual({ ok: true });
+    expect(events).toHaveLength(1);
+    expect(events[0]?.result).toEqual({ ok: true });
+    expect(typeof events[0]?.durationMs).toBe("number");
+  });
+
+  it("emits an error event when a workflow fails", async () => {
+    const perf = createPerfClient({ resolver: stubResolver() });
+    vi.spyOn(perf.analyzer.compose, "cpuProfile").mockRejectedValue(new Error("boom"));
+    const errors: Array<{ message: string }> = [];
+    perf.events.on("error", (event) => errors.push(event));
+    await expect(
+      perf.cpuProfile({ pid: 4242, runtime: "jvm", source: "pid" }),
+    ).rejects.toThrow("boom");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.message).toBe("boom");
+  });
+});
+
+describe("perf client run", () => {
+  it("dispatches a canonical capability", async () => {
+    const perf = createPerfClient({ resolver: stubResolver() });
+    const spy = vi.spyOn(perf.analyzer.heap, "histogram").mockResolvedValue({ rows: [] } as never);
+    const out = await perf.run("mem.histo", { pid: 4242, runtime: "jvm", source: "pid" }, { top: 3 });
+    expect(out).toEqual({ rows: [] });
+    expect(spy).toHaveBeenCalled();
+  });
+
+  it("rejects unknown capabilities", async () => {
+    const perf = createPerfClient({ resolver: stubResolver() });
+    await expect(
+      perf.run("nope.cap", { pid: 1, runtime: "jvm", source: "pid" }),
+    ).rejects.toThrow(/Unknown capability/);
+  });
+
+  it("refuses SSH execution for capabilities without remote support", async () => {
+    const perf = createPerfClient({ resolver: stubResolver() });
+    perf.useSsh("ssh://tester@10.0.0.9");
+    await expect(
+      perf.run("go.cpu", { pid: 4242, runtime: "go", source: "pid" }),
+    ).rejects.toMatchObject({ code: "perf.unsupported_platform" });
   });
 });

@@ -362,6 +362,37 @@ const summary = await analyzer.heap.summary(target);
 const report = await analyzer.compose.checkup(target);
 ```
 
+### 性能分析的编程入口（SDK）
+
+底层分析器 `createPerfAnalyzer`（`cli-debugger/perf`）适合直接调用原子能力；面向应用集成请优先使用高层门面 `PerfClient`（`cli-debugger/sdk/perf`），它聚合了目标解析、执行器选择、组合工作流、运行存档、门禁、持续观测与报告导出：
+
+```typescript
+import { createPerfClient } from "cli-debugger/sdk/perf";
+
+const perf = createPerfClient({ config: { allowDestructive: false } });
+
+// 任意目标形式：PID、进程名、端点串、{ pid } 或协议 hint
+const report = await perf.checkup(3421);
+console.log(perf.format.markdown("checkup", report));
+
+// 能力级入口，等价于 `dap perf run <capability>`
+const stat = await perf.run("cpu.stat", 3421, { durationMs: 5000 });
+
+// 订阅事件（profile 事件携带结果与耗时）
+perf.events.on("profile", (e) => {
+  console.log(e.capability, e.durationMs, e.result);
+});
+```
+
+在调试会话中可直接通过 `dbg.perf` 获取绑定了当前会话目标提示的客户端：
+
+```typescript
+const target = await dbg.perf.resolve();       // 从调试会话推断目标
+const profile = await dbg.perf.cpuProfile(target);
+```
+
+> 说明：`PerfClient.analyzer` 暴露底层 `PerfAnalyzer` 作为逃生舱；`PerfClient.run(name, target, options)` 覆盖 `dap perf run` 的规范能力，推荐作为统一执行入口。通过 SSH runner 执行时，仅支持确实会将命令下发到远端的能力（rust/dotnet/ruby/php/native 等），其余能力应改用端点式目标（pprof/CDP/JMX）或在目标主机执行，否则会显式报错而非静默本地执行。
+
 高风险命令（`dump`、`histo --live`）需同时滿足 `allowDestructive` 与显式 `--yes`，否则拒绝执行。退出码：0 成功、1 常规错误、2 目标不可达、3 工具不可用、4 权限不足。
 
 ### 远端 JVM 可达性矩阵

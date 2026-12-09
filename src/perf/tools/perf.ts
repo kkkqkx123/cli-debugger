@@ -12,6 +12,7 @@ import path from "node:path";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import { readPerfEventParanoid } from "./proc.js";
 import type { CommandResult } from "../types/index.js";
 
@@ -21,6 +22,7 @@ export interface RunPerfOptions {
   maxOutputBytes?: number;
   toolPaths?: Record<string, string>;
   outputDir?: string;
+  runner?: ExternalCommandRunner;
 }
 
 /** Locate the perf executable */
@@ -103,7 +105,7 @@ async function runRaw(
   args: string[],
   options: RunPerfOptions,
 ): Promise<CommandResult> {
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   try {
     return await runner.run(executable, args, {
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),

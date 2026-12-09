@@ -12,6 +12,7 @@ import path from "node:path";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { PerfTarget } from "../types/index.js";
 
 /** async-profiler sampling events */
@@ -24,6 +25,7 @@ export interface RunAsyncProfilerOptions {
   toolPaths?: Record<string, string>;
   outputDir?: string;
   outputFile?: string;
+  runner?: ExternalCommandRunner;
 }
 
 /** Locate the async-profiler launcher (asprof) */
@@ -71,7 +73,7 @@ export async function runAsyncProfiler(
   const file =
     options.outputFile ??
     path.join(outputDir, `asprof-${event}-${target.pid}-${Date.now()}.collapsed`);
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(
     executable,
     [

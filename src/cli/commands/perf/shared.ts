@@ -61,6 +61,7 @@ import { TargetResolver } from "../../../perf/target/index.js";
 import { PerfError, PerfErrorCode } from "../../../perf/errors.js";
 import { requireDestructiveConsent } from "../../../perf/security.js";
 import type { PerfTarget } from "../../../perf/types/index.js";
+import type { DispatchOptions } from "../../../perf/dispatch.js";
 import { writeError, writeMessage, writeResult, writeSuccess, writeTable } from "../../formatter.js";
 
 /** Shared target options for every perf subcommand */
@@ -277,6 +278,67 @@ export function parseDurationMs(value: string | undefined, fallback: number): nu
           ? 1_000
           : 1;
   return Math.round(amount * factor);
+}
+
+/** Convert CLI perf options into the shared dispatcher's typed options */
+export function toDispatchOptions(options: PerfTargetOptions, format: PerfFormat): DispatchOptions {
+  const duration = (value?: string): number | undefined =>
+    value === undefined || value.trim() === "" ? undefined : parseDurationMs(value, 0);
+  const optInt = (value?: string): number | undefined => {
+    if (value === undefined || value.trim() === "") {
+      return undefined;
+    }
+    const parsed = parseInt(value, 10);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  };
+  const capture =
+    options.capture === "cpu" ||
+    options.capture === "memory" ||
+    options.capture === "gc" ||
+    options.capture === "system" ||
+    options.capture === "full"
+      ? options.capture
+      : undefined;
+  const event =
+    options.event === "cpu" || options.event === "wall" || options.event === "alloc" || options.event === "lock"
+      ? options.event
+      : undefined;
+  const mode =
+    options.mode === "cpu" || options.mode === "wall" || options.mode === "object" ? options.mode : undefined;
+  return {
+    durationMs: duration(options.duration),
+    intervalMs: optInt(options.interval),
+    top: optInt(options.top),
+    live: options.live,
+    event,
+    tool: options.tool,
+    mode,
+    cmd: options.cmd,
+    onlyDeadlocks: options.onlyDeadlocks,
+    samples: optInt(options.samples),
+    log: options.log,
+    settings: options.settings,
+    jmxUser: options.jmxUser,
+    jmxPassword: options.jmxPassword,
+    capture,
+    file: options.file,
+    baselineFile: options.baselineFile,
+    outputFile: options.outputFile,
+    out: options.out,
+    dir: options.dir,
+    benchTime: options.benchTime,
+    profiles: options.profiles,
+    folded: options.folded,
+    pprof: options.pprof,
+    url: options.url,
+    server: options.server,
+    app: options.app,
+    command: options.command,
+    symbolize: options.symbolize,
+    binary: options.binary,
+    debuginfodUrl: options.debuginfodUrl,
+    checkupFormat: format === "md" ? "markdown" : "json",
+  };
 }
 
 const PERF_RUNTIMES = [

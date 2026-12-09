@@ -12,6 +12,7 @@ import path from "node:path";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { CommandResult } from "../types/index.js";
 
 /** Options for valgrind-family invocations */
@@ -20,6 +21,7 @@ export interface RunValgrindOptions {
   maxOutputBytes?: number;
   toolPaths?: Record<string, string>;
   outputFile?: string;
+  runner?: ExternalCommandRunner;
 }
 
 /** Locate a valgrind-family executable */
@@ -68,7 +70,7 @@ async function runWrapped(
     tool === "heaptrack" ? "heaptrack" : "valgrind",
     options,
   );
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   try {
     return await runner.run(executable, [...toolArgs, ...command], {
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
@@ -179,7 +181,7 @@ export async function runHeaptrack(
   const executable = ensureExecutable("heaptrack", options);
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "heaptrack-"));
   const file = options.outputFile ?? path.join(dir, "heaptrack.dat");
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const result = await runner.run(
     executable,
     ["-o", file, ...command],

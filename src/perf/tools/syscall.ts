@@ -9,6 +9,7 @@
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { CommandResult } from "../types/index.js";
 
 /**
@@ -48,6 +49,7 @@ export interface RunSyscallOptions {
   maxOutputBytes?: number;
   toolPaths?: Record<string, string>;
   followFork?: boolean;
+  runner?: ExternalCommandRunner;
 }
 
 /** Locate a syscall tracing executable */
@@ -81,7 +83,7 @@ export async function runStraceSummary(
   options: RunSyscallOptions & { durationMs?: number } = {},
 ): Promise<CommandResult> {
   const executable = ensure("strace", options);
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const startedAt = Date.now();
   const handle = await runner.runAsync(
     executable,
@@ -118,7 +120,7 @@ export async function runLtraceSummary(
   options: RunSyscallOptions & { durationMs?: number } = {},
 ): Promise<CommandResult> {
   const executable = ensure("ltrace", options);
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const startedAt = Date.now();
   const handle = await runner.runAsync(
     executable,
@@ -160,7 +162,7 @@ export async function runBcc(
     );
   }
   const executable = ensure(`bcc-${tool}`, options);
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const handle = await runner.runAsync(executable, args, {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     ...(options.maxOutputBytes === undefined
@@ -187,7 +189,7 @@ export async function runBpftrace(
     );
   }
   const executable = ensure("bpftrace", options);
-  const runner = new LocalCommandRunner();
+  const runner = options.runner ?? new LocalCommandRunner();
   const startedAt = Date.now();
   const handle = await runner.runAsync(executable, ["-e", script], {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),

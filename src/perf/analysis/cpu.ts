@@ -17,6 +17,7 @@ import {
 import { runPerfStat } from "../tools/perf.js";
 import type { AsyncCommandHandle } from "../runners/runner.js";
 import { LocalCommandRunner } from "../runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import type { CpuProfile, PerfEventCounters, PerfTarget } from "../types/index.js";
@@ -24,6 +25,7 @@ import type { CpuProfile, PerfEventCounters, PerfTarget } from "../types/index.j
 /** Options for CpuProfiler */
 export interface CpuProfilerOptions {
   config?: Partial<PerfConfig>;
+  runner?: ExternalCommandRunner;
 }
 
 /** Options for stat collection */
@@ -50,9 +52,11 @@ export interface CpuTopOptions {
 /** perf-backed CPU sampling */
 export class CpuProfiler {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: CpuProfilerOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
   private timeoutFor(explicit?: number): number {
@@ -76,6 +80,7 @@ export class CpuProfiler {
       durationMs: options.durationMs ?? 5000,
       timeout: this.timeoutFor(options.timeout),
       ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     return parsePerfStat(`${result.stdout}\n${result.stderr}`, {
       durationMs: options.durationMs ?? 5000,
@@ -92,11 +97,13 @@ export class CpuProfiler {
       outputDir: options.outputDir ?? this.config.outputDir ?? ".",
       timeout: this.timeoutFor(options.timeout) + durationMs,
       ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     try {
       const report = await runPerfReport(dataFile, {
         timeout: this.timeoutFor(options.timeout),
         ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
       });
       const profile = parsePerfReport(`${report.stdout}\n${report.stderr}`, {
         durationMs,
@@ -125,6 +132,7 @@ export class CpuProfiler {
     const executable =
       findExecutable("perf", {
         ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
       }) ?? "perf";
     if (process.platform !== "linux") {
       throw new PerfError(
@@ -133,7 +141,7 @@ export class CpuProfiler {
         ["Run the analysis on a Linux host."],
       );
     }
-    const runner = new LocalCommandRunner();
+    const runner = this.runner ?? new LocalCommandRunner();
     return runner.runAsync(executable, ["top", "-p", String(target.pid)], {
       timeout: this.config.timeout ?? 30000,
     });

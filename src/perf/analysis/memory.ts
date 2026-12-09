@@ -14,11 +14,13 @@ import { parseHeaptrack } from "../parsers/native/heaptrack.js";
 import { parseMassif } from "../parsers/native/massif.js";
 import { parsePprofTop } from "../parsers/go/pprof.js";
 import { runHeaptrack, runMassif, runMemcheck } from "../tools/valgrind.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { MemoryProfile, PerfTarget } from "../types/index.js";
 
 /** Options for MemoryAnalyzer */
 export interface MemoryAnalyzerOptions {
   config?: Partial<PerfConfig>;
+  runner?: ExternalCommandRunner;
 }
 
 /** Options for massif collection */
@@ -30,9 +32,11 @@ export interface MassifOptions {
 /** Native memory analysis backed by valgrind / heaptrack / gperftools */
 export class MemoryAnalyzer {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: MemoryAnalyzerOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
   private toolPaths(): Record<string, string> | undefined {
@@ -49,6 +53,7 @@ export class MemoryAnalyzer {
       timeout: this.timeoutFor(options.timeout),
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     const content = await fs.readFile(file, "utf8").catch((error: unknown) => {
       throw new PerfError(
@@ -70,6 +75,7 @@ export class MemoryAnalyzer {
       timeout: this.timeoutFor(options.timeout),
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     const { LocalCommandRunner } = await import("../runners/runner.js");
     const { findExecutable } = await import("../capability.js");
@@ -77,7 +83,7 @@ export class MemoryAnalyzer {
       findExecutable("heaptrack_print", {
         ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
       }) ?? "heaptrack_print";
-    const runner = new LocalCommandRunner();
+    const runner = this.runner ?? new LocalCommandRunner();
     const result = await runner.run(printer, [file], {
       timeout: this.timeoutFor(options.timeout),
       rawArgs: true,
@@ -111,7 +117,7 @@ export class MemoryAnalyzer {
         ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
       }) ?? "pprof";
     const { LocalCommandRunner } = await import("../runners/runner.js");
-    const runner = new LocalCommandRunner();
+    const runner = this.runner ?? new LocalCommandRunner();
     const result = await runner.run(
       pprof,
       ["--text", options.profileFile],
@@ -150,6 +156,7 @@ export class MemoryAnalyzer {
     const result = await runMemcheck(command, {
       timeout: this.timeoutFor(options.timeout),
       ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     const text = `${result.stdout}\n${result.stderr}`;
     const summary = /ERROR SUMMARY:\s*(\d+)\s*errors?/i.exec(text);

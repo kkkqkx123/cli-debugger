@@ -153,14 +153,26 @@ export class PerfAnalyzer {
   }
 
   private rebuildAtomics(): void {
-    this.cpu = new CpuProfiler({ config: this.config });
+    this.cpu = new CpuProfiler({
+      config: this.config,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
     this.heap = new HeapAnalyzer({ config: this.config });
     this.threads = new ThreadDumper({ config: this.config });
     this.gc = new GcMonitor({ config: this.config });
-    this.jvm = new JvmProfiler({ config: this.config });
-    this.go = new GoProfiler({ config: this.config });
+    this.jvm = new JvmProfiler({
+      config: this.config,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
+    this.go = new GoProfiler({
+      config: this.config,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
     this.goTrace = new GoTraceProfiler({ config: this.config });
-    this.python = new PythonProfiler({ config: this.config });
+    this.python = new PythonProfiler({
+      config: this.config,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
     this.rust = new RustProfiler({
       config: this.config,
       ...(this.runner === undefined ? {} : { runner: this.runner }),
@@ -179,12 +191,18 @@ export class PerfAnalyzer {
     });
     this.node = new NodeProfiler({ config: this.config });
     this.nodeDiagnostics = new NodeDiagnostics({ config: this.config });
-    this.memory = new MemoryAnalyzer({ config: this.config });
+    this.memory = new MemoryAnalyzer({
+      config: this.config,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
     this.native = new NativeProfiler({
       config: this.config,
       ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
-    this.syscall = new SyscallTracer({ config: this.config });
+    this.syscall = new SyscallTracer({
+      config: this.config,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
     this.system = new SystemProbe({ config: this.config });
     this.report = new PerfReporter({ config: this.config });
   }

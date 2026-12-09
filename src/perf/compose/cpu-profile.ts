@@ -77,10 +77,16 @@ export async function cpuProfile(
 
   if (target.runtime === "jvm") {
     const { JvmProfiler } = await import("../profilers/jvm.js");
-    profile = await new JvmProfiler({ config }).asyncCpu(target, { durationMs });
+    profile = await new JvmProfiler({
+      config,
+      ...(deps.runner === undefined ? {} : { runner: deps.runner }),
+    }).asyncCpu(target, { durationMs });
   } else if (target.runtime === "go") {
     const { GoProfiler } = await import("../profilers/go.js");
-    const go = new GoProfiler({ config });
+    const go = new GoProfiler({
+      config,
+      ...(deps.runner === undefined ? {} : { runner: deps.runner }),
+    });
     const fetched = await go.cpu(target, { durationMs });
     profile = {
       tool: "go-pprof",
@@ -94,7 +100,10 @@ export async function cpuProfile(
     };
   } else if (target.runtime === "python") {
     const { PythonProfiler } = await import("../profilers/python.js");
-    const fetched = await new PythonProfiler({ config }).record(target, { durationMs });
+    const fetched = await new PythonProfiler({
+      config,
+      ...(deps.runner === undefined ? {} : { runner: deps.runner }),
+    }).record(target, { durationMs });
     profile = {
       tool: "py-spy",
       durationMs: fetched.durationMs,
@@ -110,7 +119,10 @@ export async function cpuProfile(
     profile = await new NodeProfiler({ config }).cdpCpuProfile(target, { durationMs });
   } else {
     const { CpuProfiler } = await import("../analysis/cpu.js");
-    profile = await new CpuProfiler({ config }).profile(target, {
+    profile = await new CpuProfiler({
+      config,
+      ...(deps.runner === undefined ? {} : { runner: deps.runner }),
+    }).profile(target, {
       durationMs,
       frequency: options.frequency ?? 99,
       outputDir: options.outputDir ?? config.outputDir ?? ".",

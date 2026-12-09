@@ -19,6 +19,7 @@ import {
   runPySpy,
 } from "../tools/python.js";
 import type { AsyncCommandHandle } from "../runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type {
   HistogramResult,
   PerfTarget,
@@ -29,6 +30,7 @@ import type {
 /** Options for PythonProfiler */
 export interface PythonProfilerOptions {
   config?: Partial<PerfConfig>;
+  runner?: ExternalCommandRunner;
 }
 
 /** Options for py-spy dump */
@@ -58,9 +60,11 @@ export interface CProfileOptions {
 /** Python performance analysis backed by py-spy and cProfile */
 export class PythonProfiler {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: PythonProfilerOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
   /** Check py-spy attach availability including ptrace permissions */
@@ -109,7 +113,7 @@ export class PythonProfiler {
         ["Install py-spy (pip install py-spy) and make sure it is on PATH."],
       );
     }
-    const runner = new LocalCommandRunner();
+    const runner = this.runner ?? new LocalCommandRunner();
     return runner.runAsync(executable, ["top", "--pid", String(target.pid)], {
       timeout: this.config.timeout ?? 30000,
     });
@@ -147,6 +151,7 @@ export class PythonProfiler {
         ...(this.config.toolPaths === undefined
           ? {}
           : { toolPaths: this.config.toolPaths }),
+        ...(this.runner === undefined ? {} : { runner: this.runner }),
       },
     );
     const durationMs = durationSecs * 1000;
@@ -222,6 +227,7 @@ export class PythonProfiler {
     const { file } = await runCProfileCapture(command, {
       timeout: options.timeout ?? this.config.timeout ?? 60000,
       pythonPath: interpreter,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     const text = await this.renderPstats(file, interpreter);
     return parsePstats(text, {
