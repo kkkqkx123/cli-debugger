@@ -12,7 +12,7 @@ cli-debugger 是多协议调试 CLI 与可编程 SDK，wf-agent 需要把它作�
 
 wf-integration 的外部集成由四件套组成：component 负责二进制从哪里来（固定布局 store、安装、解析、状态可观测），transport 负责服务怎么到达（外部直连或本地监管进程、熔断、健康探针、错误四分类），集成形态二选一（常驻服务走 service 长连接，或短进程按次调用，或经引擎既有连接管理器的 MCP），wf-tools 只放薄 handler（参数校验加传输委托，不含 wire 细节）。
 
-cli-debugger 的现状：包名为 cli-debugger，二进制名为 dap，ESM 包，运行时要求 Node 22 以上。稳定复用点是包导出映射下的六个子路径与二进制入口，编译产物在 dist 目录。daemon 进程持有会话并缓冲事件，支持跨进程等待停止事件。传输是本地回环 IPC，不支持跨机，不做认证之外的强安全假设。配置链从默认值到全局配置、项目配置、环境变量、命令行旗标逐层覆盖。
+cli-debugger 的现状：包名为 cli-debugger，二进制名为 dap，ESM 包，运行时要求 Node 22 以上。稳定复用点是包导出映射（`package.json` 的 `exports`）下的子路径与二进制入口，编译产物在 dist 目录；其中 SDK 相关子路径共六个（`./sdk` 与 `./sdk/{config,query,assert,format,perf}`）。daemon 进程持有会话并缓冲事件，支持跨进程等待停止事件。传输是本地回环 IPC，不支持跨机，不做认证之外的强安全假设。配置链从默认值到全局配置、项目配置、环境变量、命令行旗标逐层覆盖。
 
 部署约束是离线环境，运行时不做网络安装。调用方 Node 版本可能多个并存。Windows 与 POSIX 的可执行形态不同。
 

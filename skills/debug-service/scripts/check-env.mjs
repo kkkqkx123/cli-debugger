@@ -33,8 +33,11 @@ async function main() {
   ok = verdict(Number.isFinite(major) && major >= MIN_NODE_MAJOR, "node", process.version) && ok;
 
   const bin = process.env["DAP_BIN"] || "dap";
+  // Default probe matches the `dap version --json` contract: one JSON object
+  // on a line with a top-level "version" key. DAP_PROBE_ARGS overrides it.
   const probe = process.env["DAP_PROBE_ARGS"] || "version --json";
-  const result = await run(bin, probe.split(" ").filter((part) => part.length > 0));
+  const probeArgs = probe.match(/\S+/g) ?? [];
+  const result = await run(bin, probeArgs);
 
   if (!result.ok) {
     ok = verdict(false, "dap", `cannot run ${bin}: ${result.stderr.slice(0, 200)}`) && ok;

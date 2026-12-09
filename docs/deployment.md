@@ -16,7 +16,7 @@ npm install -g cli-debugger
 # 局部安装（SDK 集成）
 npm install cli-debugger
 
-# 免安装执行 CLI
+# 免安装执行 CLI（仅开发联调，不用于受监管的常驻进程）
 npx -p cli-debugger dap --help
 ```
 
@@ -140,13 +140,16 @@ WantedBy=default.target
 
 ## 退出码
 
+退出码按 `ErrorType` 映射（见 `src/cli/formatter.ts`），脚本可据此分支：
+
 | 码 | 含义 |
 | --- | --- |
 | 0 | 成功 |
-| 1 | 常规错误 |
-| 2 | 目标不可达 / daemon 连接失败 |
-| 3 | 工具不可用 |
-| 4 | 权限不足 |
+| 1 | 输入错误（input）/ 常规失败 |
+| 2 | 连接或目标不可达（connection，含 daemon 连接失败） |
+| 3 | 协议错误（protocol）/ 等待停止事件超时 |
+| 4 | 命令错误（command，如未知会话、不支持操作） |
+| 5 | 内部错误（internal） |
 
 ## 常见问题
 

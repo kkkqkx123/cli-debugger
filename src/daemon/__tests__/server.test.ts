@@ -7,8 +7,9 @@ import os from "node:os";
 import path from "node:path";
 import { DaemonServer } from "../server.js";
 import { DaemonClient } from "../client.js";
-import { DaemonCommands } from "../protocol.js";
+import { DaemonCommands, PROTOCOL_VERSION } from "../protocol.js";
 import { registerProtocol, clearRegistry } from "../../protocol/client.js";
+import { PACKAGE_VERSION } from "../../version.js";
 import type { DebugProtocol } from "../../protocol/base.js";
 import type { DebugEvent } from "../../types/debug.js";
 
@@ -500,6 +501,25 @@ describe("DaemonServer concurrency hardening", () => {
     await expect(
       daemon.request(DaemonCommands.logpointContinue, {}, "no-such-session"),
     ).rejects.toMatchObject({ code: "session_not_found" });
+  });
+
+  it("exposes packageVersion and protocolVersion on status (machine contract)", async () => {
+    const { daemon } = await startFixture();
+    const status = (await daemon.request(DaemonCommands.status, {})) as {
+      packageVersion?: string;
+      protocolVersion?: number;
+    };
+    expect(status.packageVersion).toBe(PACKAGE_VERSION);
+    expect(status.protocolVersion).toBe(PROTOCOL_VERSION);
+  });
+
+  it("exposes packageVersion and protocolVersion on hello (machine contract)", async () => {
+    const { daemon } = await startFixture();
+    const hello = (await daemon.request(DaemonCommands.hello, {
+      protocolVersion: PROTOCOL_VERSION,
+    })) as { packageVersion?: string; protocolVersion?: number };
+    expect(hello.packageVersion).toBe(PACKAGE_VERSION);
+    expect(hello.protocolVersion).toBe(PROTOCOL_VERSION);
   });
 });
 

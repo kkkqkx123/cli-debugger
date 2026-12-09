@@ -2,6 +2,9 @@
 name: debug-service
 description: Use the dap debugger for live debugging sessions, read-only state snapshots and performance sampling. Load when the task needs breakpoints, stepping, variable inspection or perf data from a running target.
 version: 0.1.0
+requires:
+  tools:
+    - dap
 ---
 
 # Debug Service Skill
@@ -16,6 +19,7 @@ User-facing skill for orchestrating dap debugging sessions. Protocol internals l
 
 ## Prerequisites
 
+- The declared dependency `dap` (`requires.tools`) must be resolvable; if it is missing the host loader must refuse to load this skill.
 - Run `scripts/check-env.mjs` first; proceed only when all checks pass.
 - Resolve the debugger by command name `dap`. Never synthesize an interpreter-plus-script-path prefix at the call site.
 - Remote targets attach only, or forward ports to loopback first. Never expose a local daemon as a cross-machine gateway.

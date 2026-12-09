@@ -6,32 +6,38 @@
 // `dap` command on PATH) and forwards all remaining arguments unchanged.
 // Never synthesizes an interpreter prefix: the resolved executable is
 // spawned directly so the platform shim selects the runtime.
+//
+// Supported forms:
+//   dap-call.mjs <dap-bin> <dap args...>
+//   dap-call.mjs <dap-bin> -- <dap args...>
+//   dap-call.mjs -- <dap args...>        (uses DAP_BIN, else `dap` on PATH)
 
 import { spawn } from "node:child_process";
-
-const explicit = process.argv[2];
-const dashdash = process.argv.indexOf("--");
 
 function fail(message) {
   process.stderr.write(`dap-call: ${message}\n`);
   process.exit(1);
 }
 
-if (!explicit || explicit === "--" || dashdash === 2) {
+const argv = process.argv.slice(2);
+
+if (argv.length === 0) {
   fail("usage: dap-call.mjs [<dap-bin>|--] <dap args...>");
 }
 
 let bin;
 let args;
-if (explicit === "--") {
+if (argv[0] === "--") {
   bin = process.env["DAP_BIN"] || "dap";
-  args = process.argv.slice(3);
+  args = argv.slice(1);
 } else {
-  bin = explicit;
-  args = process.argv.slice(3);
-  if (args[0] === "--") {
-    args = args.slice(1);
-  }
+  bin = argv[0];
+  const rest = argv.slice(1);
+  args = rest[0] === "--" ? rest.slice(1) : rest;
+}
+
+if (!bin) {
+  fail("empty executable name");
 }
 
 if (args.length === 0) {
