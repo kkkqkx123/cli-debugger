@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { Readable } from "node:stream";
 import type { DebugConfig } from "../types/config.js";
+import { isLoopbackHost } from "../types/config.js";
 import type { TargetController, TargetOutputLine } from "./backend.js";
 import { resolveCdpPort } from "../protocol/js-debug/adapter.js";
 
@@ -307,6 +308,12 @@ export function suggestLaunchCommand(protocol: string): string {
  */
 export function buildLaunchSpec(config: DebugConfig): LaunchSpec | null {
   if (config["launch"] === false) return null;
+  if (!isLoopbackHost(String(config.host ?? "")) && stringOption(config, "launchCommand") === undefined && stringOption(config, "program") !== undefined) {
+    throw new LaunchError(
+      "remote_launch_not_supported",
+      `Launch with a remote host '${config.host}' is not supported; start the target on the remote host and use attach, or connect via port forwarding to a loopback address`,
+    );
+  }
   const program = stringOption(config, "program");
   const launchCommand = stringOption(config, "launchCommand");
 

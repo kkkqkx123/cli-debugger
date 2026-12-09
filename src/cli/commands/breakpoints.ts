@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { mapBreakpointLocationToRemote, sourceMapFromConfig } from "../../types/config.js";
 import { context } from "../context.js";
 import { writeError, writeMessage, writeSuccess, writeTable, writeCliError } from "../formatter.js";
 
@@ -86,9 +87,12 @@ breakCmd
         }
       }
 
-      const bpId = await client.setBreakpoint(fileLine, condition, bpType, hitCount);
+      const session = context.sessionManager.getCurrentSession();
+      const storedMap = session ? sourceMapFromConfig(session.config as Record<string, unknown>) : undefined;
+      const remoteFileLine = mapBreakpointLocationToRemote(fileLine, storedMap ?? context.currentSourceMap());
+      const bpId = await client.setBreakpoint(remoteFileLine, condition, bpType, hitCount);
       writeSuccess(
-        `Breakpoint ${bpId} set at ${fileLine} (type: ${bpType}${
+        `Breakpoint ${bpId} set at ${remoteFileLine} (type: ${bpType}${
           hitCount ? `, hit count ${hitCount}` : ""
         })`,
         context.outputMode,

@@ -15,6 +15,7 @@ import crypto from "node:crypto";
 import { SessionManager } from "../session/manager.js";
 import { getRegisteredProtocols } from "../protocol/client.js";
 import type { DebugConfig, DebugEvent } from "../types/index.js";
+import { mapBreakpointLocationToRemote, sourceMapFromConfig } from "../types/config.js";
 import type { DebugProtocol } from "../protocol/base.js";
 import { isEventPushCapable } from "../protocol/base.js";
 import type { ExtendedDebugProtocol } from "../protocol/extended.js";
@@ -842,6 +843,11 @@ export class DaemonServer {
         const override = this.invokeOverrides.get(method);
         if (override) {
           return serializeValue(await override(client, sid, args));
+        }
+        if (method === "setBreakpoint" && args.length > 0 && typeof args[0] === "string") {
+          const stored = this.manager.getSession(sid)?.config as Record<string, unknown> | undefined;
+          const mapped = mapBreakpointLocationToRemote(args[0], stored ? sourceMapFromConfig(stored) : undefined);
+          args[0] = mapped;
         }
         const fn = (client as unknown as Record<string, unknown>)[method];
         if (typeof fn !== "function") {

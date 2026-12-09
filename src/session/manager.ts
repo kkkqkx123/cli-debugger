@@ -10,6 +10,7 @@ import { commandError, ErrorCodes } from "../protocol/errors.js";
 import type { DebugProtocol } from "../protocol/base.js";
 import type { ExtendedDebugProtocol } from "../protocol/extended.js";
 import type { DebugConfig } from "../types/config.js";
+import { isLoopbackHost } from "../types/config.js";
 import type { ThreadInfo, StackFrame, BreakpointInfo, Variable } from "../types/debug.js";
 
 /** Information about a debug session (for listing) */
@@ -20,6 +21,7 @@ export interface SessionInfo {
   status: "running" | "stopped";
   activeThreadId?: string;
   createdAt: Date;
+  remote?: boolean;
 }
 
 /** Internal session state */
@@ -222,6 +224,7 @@ export class SessionManager {
       status: s.client.isConnected() ? "running" : "stopped",
       activeThreadId: s.activeThreadId,
       createdAt: s.createdAt,
+      remote: !isLoopbackHost(String(s.config.host ?? "")),
     }));
   }
 

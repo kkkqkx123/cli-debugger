@@ -147,6 +147,45 @@ export function mapRemotePathToLocal(remotePath: string, sourceMap?: SourceMap):
   return `${local}${remotePath.slice(best.length)}`;
 }
 
+/** Map a local file path to its remote counterpart for breakpoint setup */
+export function mapLocalPathToRemote(localPath: string, sourceMap?: SourceMap): string {
+  if (sourceMap === undefined || localPath.length === 0) {
+    return localPath;
+  }
+  let best: string | undefined;
+  for (const remote of Object.keys(sourceMap)) {
+    const local = sourceMap[remote];
+    if (local === undefined || local.length === 0) {
+      continue;
+    }
+    if (localPath === local || localPath.startsWith(local.endsWith("/") ? local : `${local}/`)) {
+      if (best === undefined || local.length > (sourceMap[best]?.length ?? 0)) {
+        best = remote;
+      }
+    }
+  }
+  if (best === undefined) {
+    return localPath;
+  }
+  const local = sourceMap[best] ?? best;
+  return `${best}${localPath.slice(local.length)}`;
+}
+
+/** Map a breakpoint location to its remote form, preserving the line suffix */
+export function mapBreakpointLocationToRemote(location: string, sourceMap?: SourceMap): string {
+  if (sourceMap === undefined || location.length === 0) {
+    return location;
+  }
+  const trailingLine = /:(\d+)$/.exec(location);
+  const filePart = trailingLine ? location.slice(0, trailingLine.index) : location;
+  const suffix = trailingLine ? trailingLine[0] : "";
+  const mapped = mapLocalPathToRemote(filePart, sourceMap);
+  if (mapped === filePart) {
+    return location;
+  }
+  return `${mapped}${suffix}`;
+}
+
 /** Read the source mapping table carried by a debug config */
 export function sourceMapFromConfig(config: Record<string, unknown>): SourceMap | undefined {
   const value = config["sourceMap"];

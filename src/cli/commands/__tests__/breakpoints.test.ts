@@ -20,6 +20,7 @@ const { mockClient, mockSessionManager, mockContext } = vi.hoisted(() => {
   };
   const mockSessionManager = {
     getCurrentSessionId: vi.fn(() => "session-1"),
+    getCurrentSession: vi.fn(() => undefined),
     enableBreakpoint: vi.fn(),
     disableBreakpoint: vi.fn(),
   };
@@ -29,6 +30,7 @@ const { mockClient, mockSessionManager, mockContext } = vi.hoisted(() => {
     emitAutoContext: vi.fn(async () => undefined),
     saveSessionState: vi.fn(async () => undefined),
     loadSessionState: vi.fn(async () => ({ activeThreadId: undefined, activeFrameIndex: 0 })),
+    currentSourceMap: vi.fn(() => undefined),
     sessionManager: mockSessionManager,
   };
   return { mockClient, mockSessionManager, mockContext };

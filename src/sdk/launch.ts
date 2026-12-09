@@ -10,6 +10,7 @@ import {
   DebugConfigSchema,
   DEFAULT_DEBUG_HOST,
   DEFAULT_DEBUG_TIMEOUT,
+  isLoopbackHost,
   resolveProtocolDefaultPort,
 } from "../types/config.js";
 import type { SourceMap } from "../types/config.js";
@@ -92,6 +93,11 @@ export function normalizeLaunchConfig(options: LaunchOptions): DebugConfig {
   }
 
   const protocol = resolveLaunchProtocol(options);
+  if (options.host !== undefined && !isLoopbackHost(options.host) && options.launchCommand === undefined) {
+    throw new Error(
+      `Launch with a remote host '${options.host}' is not supported; start the target on the remote host and use attach, or connect via port forwarding to a loopback address`,
+    );
+  }
   const launchArgs = options.args ?? options.launchArgs;
   const config: Record<string, unknown> = {
     ...options,

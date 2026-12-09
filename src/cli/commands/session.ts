@@ -28,11 +28,12 @@ program
   .option("-e, --break-on-exception", "Set breakpoint on exception")
   .option("--program <path>", "Program/binary path to debug (launched by the daemon)")
   .option("--launch-command <cmd>", "Custom target/adapter launch command")
+  .option("--launch-config <json>", "Adapter launch configuration as JSON object")
   .option("--no-launch", "Attach without launching a target")
   .option("--attach <host:port>", "Remote attach to existing debug adapter")
   .option("--pid <pid>", "Attach to running process by PID (requires lldb; the tracer must be an ancestor of the target or hold CAP_SYS_PTRACE, see kernel.yama.ptrace_scope)")
   .argument("[args...]", "Program arguments (passed after --)")
-  .action(async (protocol: string | undefined, args: string[], options: { host: string; port: string; timeout: string; breakOnException?: boolean; program?: string; launchCommand?: string; launch?: boolean; attach?: string; pid?: string }, command: Command) => {
+  .action(async (protocol: string | undefined, args: string[], options: { host: string; port: string; timeout: string; breakOnException?: boolean; program?: string; launchCommand?: string; launchConfig?: string; launch?: boolean; attach?: string; pid?: string }, command: Command) => {
     try {
       const programArgs = args ?? [];
 
@@ -108,7 +109,26 @@ program
       if (options.program) config["program"] = options.program;
       if (programArgs.length > 0) config["launchArgs"] = programArgs;
       if (options.launchCommand) config["launchCommand"] = options.launchCommand;
+      if (options.launchConfig !== undefined) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(options.launchConfig);
+        } catch {
+          writeError("Invalid --launch-config JSON", context.outputMode);
+          process.exit(1);
+        }
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+          writeError("Invalid --launch-config JSON: expected an object", context.outputMode);
+          process.exit(1);
+        }
+        config["launchConfig"] = parsed;
+      }
       config["launch"] = options.launch !== false && !options.attach && !options.pid;
+
+      if (config["launch"] && options.program && !isLoopbackHost(String(config["host"] ?? "")) && !options.launchCommand) {
+        writeError(`Launch with a remote host '${config["host"]}' is not supported; start the target on the remote host and use --no-launch --attach host:port, or connect via port forwarding to a loopback address`, context.outputMode);
+        process.exit(1);
+      }
 
       if ((resolvedProtocol === "dotnet" || resolvedProtocol === "ruby" || resolvedProtocol === "php") && config["launch"] && !options.launchCommand) {
         writeError(`Protocol '${resolvedProtocol}' does not manage local launch; start the adapter manually and connect with --no-launch --attach host:port, or provide --launch-command (example: ${suggestLaunchCommand(resolvedProtocol)})`, context.outputMode);
@@ -251,7 +271,7 @@ program
           sessions.map((s) => [
             s.id === currentId ? `${s.id} *` : s.id,
             s.protocol,
-            s.target,
+            s.remote ? `${s.target} (remote)` : s.target,
             s.status,
             s.activeThreadId ?? "-",
           ]),
@@ -272,7 +292,7 @@ program
         sessions.map((s) => [
           s.id === currentId ? `${s.id} *` : s.id,
           s.protocol,
-          s.target,
+          s.remote ? `${s.target} (remote)` : s.target,
           s.status,
           s.activeThreadId ?? "-",
         ]),

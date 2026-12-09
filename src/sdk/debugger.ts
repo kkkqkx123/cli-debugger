@@ -28,7 +28,7 @@ import type {
   DebugConfig,
   PartialDebugConfig,
 } from "../types/config.js";
-import { DebugConfigSchema, sourceMapFromConfig } from "../types/config.js";
+import { DebugConfigSchema, mapBreakpointLocationToRemote, sourceMapFromConfig } from "../types/config.js";
 import type { VersionInfo, Capabilities } from "../types/metadata.js";
 import type {
   ThreadInfo,
@@ -1154,7 +1154,8 @@ export class Debugger {
   ): Promise<string> {
     const client = this.requireClient();
     await this.captureStopWatermark();
-    return client.setBreakpoint(location, options?.condition, options?.type, options?.hitCount);
+    const remoteLocation = mapBreakpointLocationToRemote(location, sourceMapFromConfig(this._config as Record<string, unknown>));
+    return client.setBreakpoint(remoteLocation, options?.condition, options?.type, options?.hitCount);
   }
 
   /**
