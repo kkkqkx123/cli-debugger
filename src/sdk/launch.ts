@@ -6,25 +6,16 @@
  */
 
 import type { DebugConfig } from "../types/config.js";
-import { DebugConfigSchema } from "../types/config.js";
+import {
+  DebugConfigSchema,
+  DEFAULT_DEBUG_HOST,
+  DEFAULT_DEBUG_TIMEOUT,
+  resolveProtocolDefaultPort,
+} from "../types/config.js";
+import type { SourceMap } from "../types/config.js";
 import { launchTarget } from "../daemon/launch.js";
 import type { TargetController } from "../daemon/backend.js";
 import { detectProtocol } from "./config/presets.js";
-
-const DEFAULT_PORTS: Record<string, number> = {
-  jdwp: 5005,
-  dlv: 2345,
-  lldb: 12345,
-  "py-debug": 5678,
-  debugpy: 5678,
-  "js-debug": 9229,
-  dotnet: 4711,
-  ruby: 1234,
-  php: 9003,
-};
-
-const DEFAULT_HOST = "127.0.0.1";
-const DEFAULT_TIMEOUT = 30000;
 
 /** Options for starting a debug target from the SDK */
 export interface LaunchOptions {
@@ -47,6 +38,8 @@ export interface LaunchOptions {
   launchConfig?: Record<string, unknown>;
   /** LLDB target executable */
   target?: string;
+  /** Remote to local path prefix mapping for source display */
+  sourceMap?: SourceMap;
   /**
    * Host the session in a persistent daemon instead of the SDK process.
    * Pass an object to control the socket path / auto-start behavior.
@@ -62,6 +55,8 @@ export interface AttachOptions {
   host?: string;
   port?: number;
   timeout?: number;
+  /** Remote to local path prefix mapping for source display */
+  sourceMap?: SourceMap;
   /** PID for process attach; only supported by LLDB */
   pid?: number;
   /** LLDB target executable (required for LLDB attach) */
@@ -101,9 +96,9 @@ export function normalizeLaunchConfig(options: LaunchOptions): DebugConfig {
   const config: Record<string, unknown> = {
     ...options,
     protocol,
-    host: options.host ?? DEFAULT_HOST,
-    port: options.port ?? DEFAULT_PORTS[protocol] ?? 5005,
-    timeout: options.timeout ?? DEFAULT_TIMEOUT,
+    host: options.host ?? DEFAULT_DEBUG_HOST,
+    port: options.port ?? resolveProtocolDefaultPort(protocol),
+    timeout: options.timeout ?? DEFAULT_DEBUG_TIMEOUT,
     program,
     launch: true,
   };
@@ -132,9 +127,9 @@ export function normalizeAttachConfig(options: AttachOptions): DebugConfig {
   const config: Record<string, unknown> = {
     ...options,
     protocol,
-    host: options.host ?? DEFAULT_HOST,
-    port: options.port ?? DEFAULT_PORTS[protocol] ?? 5005,
-    timeout: options.timeout ?? DEFAULT_TIMEOUT,
+    host: options.host ?? DEFAULT_DEBUG_HOST,
+    port: options.port ?? resolveProtocolDefaultPort(protocol),
+    timeout: options.timeout ?? DEFAULT_DEBUG_TIMEOUT,
     launch: false,
   };
 

@@ -56,6 +56,7 @@ program
   .option("--filter <pattern>", "Substring filter applied to locals, stack and threads")
   .option("--limit <number>", "Maximum table rows shown by list commands")
   .option("--session <id>", "Session ID to use")
+  .option("--source-map <mapping>", "Remote to local path mapping (remote=local, repeatable)", collectSourceMaps, [])
   .option("--daemon", "Route all commands through the persistent debug daemon")
   .option("--socket <path>", "Daemon socket path (implies --daemon for session commands)")
   .option("--project <name>", "Use a project-scoped daemon socket")
@@ -79,6 +80,8 @@ program
     context.filterPattern = (opts["filter"] as string | undefined) || undefined;
     context.tableLimit = parseLimit(opts["limit"] as string | undefined);
     context.tablePattern = context.filterPattern;
+    const rawMaps = opts["sourceMap"] as string[] | string | undefined;
+    context.sourceMaps = Array.isArray(rawMaps) ? rawMaps : rawMaps === undefined ? [] : [rawMaps];
     const sessionId = opts["session"] as string | undefined;
 
     const socket = opts["socket"] as string | undefined;
@@ -167,6 +170,11 @@ program
     }
   });
 
+
+/** Collect repeatable remote=local mappings */
+function collectSourceMaps(value: string, previous: string[]): string[] {
+  return [...previous, value];
+}
 
 /** Parse a non-negative integer limit flag; invalid input yields undefined */
 function parseLimit(raw: string | undefined): number | undefined {

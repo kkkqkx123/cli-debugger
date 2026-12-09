@@ -3,6 +3,13 @@ import type { Command } from "commander";
 import { DaemonCommands } from "../../daemon/index.js";
 import { detectProtocol } from "../../sdk/config/index.js";
 import type { DebugConfig } from "../../types/config.js";
+import {
+  isLoopbackHost,
+  normalizeSourceMap,
+  parseAttachEndpoint,
+  resolveProtocolDefaultPort,
+} from "../../types/config.js";
+import { suggestLaunchCommand } from "../../daemon/launch.js";
 import type { BreakpointInfo } from "../../types/debug.js";
 import type { SessionInfo } from "../../session/manager.js";
 import { context } from "../context.js";
@@ -40,33 +47,19 @@ program
         process.exit(1);
       }
 
-      // Handle --attach option (format: host:port)
       if (options.attach) {
-        const match = options.attach.match(/^(.+):(\d+)$/);
-        const host = match?.[1];
-        const port = match?.[2];
-        if (host !== undefined && port !== undefined) {
-          options.host = host;
-          options.port = port;
+        try {
+          const parsed = parseAttachEndpoint(options.attach);
+          options.host = parsed.host;
+          options.port = String(parsed.port);
           writeMessage(`Remote attach mode: connecting to ${options.attach}`, context.outputMode);
-        } else {
-          writeError("Invalid --attach format. Use host:port (e.g., 192.168.1.100:5005)", context.outputMode);
+        } catch (err) {
+          writeError(err instanceof Error ? err.message : String(err), context.outputMode);
           process.exit(1);
         }
       }
 
-      const protocolDefaultPorts: Record<string, number> = {
-        jdwp: 5005,
-        dlv: 2345,
-        lldb: 12345,
-        "py-debug": 5678,
-        debugpy: 5678,
-        "js-debug": 9229,
-        dotnet: 4711,
-        ruby: 1234,
-        php: 9003,
-      };
-      const protocolDefaultPort = protocolDefaultPorts[resolvedProtocol] ?? 5005;
+      const protocolDefaultPort = resolveProtocolDefaultPort(resolvedProtocol);
       const portSource = command.getOptionValueSource("port");
       const resolvedPort =
         options.attach || portSource === "cli"
@@ -79,6 +72,13 @@ program
         port: resolvedPort,
         timeout: parseInt(options.timeout, 10) || 30000,
       };
+      const cliSourceMap = normalizeSourceMap(context.sourceMaps);
+      if (cliSourceMap) {
+        config["sourceMap"] = cliSourceMap;
+      }
+      if (!isLoopbackHost(String(config["host"] ?? ""))) {
+        writeMessage("Remote target uses a plaintext connection. Use only on trusted networks or via port forwarding.", context.outputMode);
+      }
 
       // Handle --pid option
       if (options.pid) {
@@ -111,7 +111,7 @@ program
       config["launch"] = options.launch !== false && !options.attach && !options.pid;
 
       if ((resolvedProtocol === "dotnet" || resolvedProtocol === "ruby" || resolvedProtocol === "php") && config["launch"] && !options.launchCommand) {
-        writeError(`Protocol '${resolvedProtocol}' does not manage local launch; start the adapter manually and connect with --no-launch --attach host:port, or provide --launch-command`, context.outputMode);
+        writeError(`Protocol '${resolvedProtocol}' does not manage local launch; start the adapter manually and connect with --no-launch --attach host:port, or provide --launch-command (example: ${suggestLaunchCommand(resolvedProtocol)})`, context.outputMode);
         process.exit(1);
       }
 

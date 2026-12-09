@@ -28,6 +28,13 @@ npx -p cli-debugger dap --help
 # 无状态直连模式：每条命令独立运行，退出时关闭自建会话
 dap --host 192.168.1.100 --port 5005 threads
 
+# 远端附加支持 IPv6 中括号写法，缺省端口按协议回填
+dap debug jdwp --attach 192.168.1.100:5005
+dap debug jdwp --attach '[::1]:5005'
+
+# 远端路径映射（远端=本地，可重复），远端源码在本地展示时换算后再读文件
+dap --source-map /remote/app=/local/app debug dlv --attach 192.168.1.100:2345
+
 # daemon 持久会话模式：会话与事件缓冲托管在常驻进程
 dap daemon start                      # 启动 daemon
 dap --daemon debug --program ./app &
@@ -36,6 +43,14 @@ dap --daemon await -t 30000
 dap daemon status
 dap daemon stop
 ```
+
+## 远程调试
+
+远端连接均为明文传输，仅可在可信网络使用。非回环地址会输出明文提示。
+
+* 在目标机运行：在目标机执行 `dap daemon start` 后在该机执行调试命令，会话直连本机目标端口。
+* 端口转发后连回环：在本地执行 `ssh -L 5005:localhost:5005 user@remote`，再用 `dap debug jdwp --attach 127.0.0.1:5005` 连接。
+* 本机 daemon 不做跨机网关，不可将本地 socket 暴露给远端复用。
 
 ## SDK 集成
 

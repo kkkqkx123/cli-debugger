@@ -28,7 +28,7 @@ import type {
   DebugConfig,
   PartialDebugConfig,
 } from "../types/config.js";
-import { DebugConfigSchema } from "../types/config.js";
+import { DebugConfigSchema, sourceMapFromConfig } from "../types/config.js";
 import type { VersionInfo, Capabilities } from "../types/metadata.js";
 import type {
   ThreadInfo,
@@ -976,6 +976,7 @@ export class Debugger {
                 topFrame.location,
                 topFrame.line,
                 this._sourceContextLines,
+                sourceMapFromConfig(this._config as Record<string, unknown>),
               );
             }
           }

@@ -16,6 +16,8 @@ import type {
 import type { TargetMetadata } from "../../protocol/extended.js";
 import type { ExpandedVariable } from "../../protocol/extended.js";
 import { readFile } from "node:fs/promises";
+import { mapRemotePathToLocal } from "../../types/config.js";
+import type { SourceMap } from "../../types/config.js";
 
 // ─── Query Types ─────────────────────────────────────────────────────────────
 
@@ -37,6 +39,8 @@ export interface QueryOptions {
 export interface SourceContextOptions extends QueryOptions {
   /** Number of lines before and after the current line (default: 5) */
   contextLines?: number;
+  /** Remote to local path prefix mapping for source display */
+  sourceMap?: SourceMap;
 }
 
 /** Extended variable detail */
@@ -91,9 +95,11 @@ export async function readSourceContext(
   filePath: string,
   line: number,
   contextLines = 5,
+  sourceMap?: SourceMap,
 ): Promise<string[]> {
   try {
-    const content = await readFile(filePath, "utf-8");
+    const localPath = mapRemotePathToLocal(filePath, sourceMap);
+    const content = await readFile(localPath, "utf-8");
     const lines = content.split("\n");
     const start = Math.max(0, line - 1 - contextLines);
     const end = Math.min(lines.length, line - 1 + contextLines);
@@ -322,7 +328,7 @@ export function createQuery(
       const top = frames[0];
       if (!top || top.location === "<unknown>") return undefined;
 
-      const lines = await readSourceContext(top.location, top.line, contextLines);
+      const lines = await readSourceContext(top.location, top.line, contextLines, options?.sourceMap);
 
       return {
         file: top.location,

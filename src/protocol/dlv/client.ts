@@ -84,6 +84,19 @@ export class DlvClient implements ExtendedDebugProtocol {
 
     await this.rpc.connect(this.config.host, this.config.port, this.config.timeout);
     this.connected = true;
+    const rawMap = (this.config as Record<string, unknown>)["sourceMap"];
+    if (typeof rawMap === "object" && rawMap !== null && !Array.isArray(rawMap)) {
+      for (const [remote, local] of Object.entries(rawMap as Record<string, unknown>)) {
+        if (typeof local !== "string" || remote.length === 0 || local.length === 0) {
+          continue;
+        }
+        try {
+          await configApi.addSubstitutePath(this.rpc, remote, local);
+        } catch {
+          // Optional path mapping must not block the connection
+        }
+      }
+    }
   }
 
   async close(): Promise<void> {

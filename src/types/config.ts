@@ -18,6 +18,153 @@ export type DebugConfig = z.infer<typeof DebugConfigSchema>;
 /** Partial debug configuration (for external API calls) */
 export type PartialDebugConfig = Partial<DebugConfig>;
 
+/** Default debug adapter port per protocol */
+export const PROTOCOL_DEFAULT_PORTS: Record<string, number> = {
+  jdwp: 5005,
+  dlv: 2345,
+  lldb: 12345,
+  "py-debug": 5678,
+  debugpy: 5678,
+  "js-debug": 9229,
+  dotnet: 4711,
+  ruby: 1234,
+  php: 9003,
+};
+
+/** Default host used when no explicit host is given */
+export const DEFAULT_DEBUG_HOST = "127.0.0.1";
+
+/** Default connection timeout in milliseconds */
+export const DEFAULT_DEBUG_TIMEOUT = 30000;
+
+/** Resolve the default port for a protocol, falling back to JDWP default */
+export function resolveProtocolDefaultPort(protocol: string): number {
+  return PROTOCOL_DEFAULT_PORTS[protocol] ?? 5005;
+}
+
+/** Check whether a host refers to the local machine */
+export function isLoopbackHost(host: string): boolean {
+  const normalized = host.trim().toLowerCase();
+  if (normalized === "localhost" || normalized === "::1" || normalized === "[::1]") {
+    return true;
+  }
+  if (normalized === "127.0.0.1" || normalized === "0.0.0.0" || normalized === "::" || normalized === "[::]") {
+    return true;
+  }
+  if (normalized.startsWith("127.")) {
+    return true;
+  }
+  return false;
+}
+
+/** Split a host:port endpoint, accepting bracketed IPv6 */
+export function parseAttachEndpoint(endpoint: string): { host: string; port: number } {
+  const raw = endpoint.trim();
+  if (raw.length === 0) {
+    throw new Error("Invalid --attach format. Use host:port (e.g., 192.168.1.100:5005 or [::1]:5005)");
+  }
+  let hostPart: string | undefined;
+  let portPart: string | undefined;
+  if (raw.startsWith("[")) {
+    const close = raw.indexOf("]");
+    if (close < 0) {
+      throw new Error("Invalid --attach format. Use host:port (e.g., 192.168.1.100:5005 or [::1]:5005)");
+    }
+    hostPart = raw.slice(1, close);
+    const rest = raw.slice(close + 1);
+    if (!rest.startsWith(":")) {
+      throw new Error("Invalid --attach format. Use host:port (e.g., 192.168.1.100:5005 or [::1]:5005)");
+    }
+    portPart = rest.slice(1);
+  } else {
+    const lastColon = raw.lastIndexOf(":");
+    if (lastColon < 0) {
+      throw new Error("Invalid --attach format. Use host:port (e.g., 192.168.1.100:5005 or [::1]:5005)");
+    }
+    hostPart = raw.slice(0, lastColon);
+    portPart = raw.slice(lastColon + 1);
+  }
+  if (hostPart === undefined || hostPart.length === 0 || portPart === undefined || portPart.length === 0) {
+    throw new Error("Invalid --attach format. Use host:port (e.g., 192.168.1.100:5005 or [::1]:5005)");
+  }
+  const port = Number.parseInt(portPart, 10);
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+    throw new Error(`Invalid port in --attach endpoint: '${portPart}'`);
+  }
+  return { host: hostPart, port };
+}
+
+/** Remote to local path prefix mapping */
+export type SourceMap = Record<string, string>;
+
+/** Parse one remote=local mapping pair */
+export function parseSourceMapPair(raw: string): { remote: string; local: string } {
+  const eq = raw.indexOf("=");
+  if (eq <= 0 || eq === raw.length - 1) {
+    throw new Error(`Invalid --source-map format '${raw}'. Use remote=local (e.g., /remote/app=/local/app)`);
+  }
+  const remote = raw.slice(0, eq).trim();
+  const local = raw.slice(eq + 1).trim();
+  if (remote.length === 0 || local.length === 0) {
+    throw new Error(`Invalid --source-map format '${raw}'. Use remote=local (e.g., /remote/app=/local/app)`);
+  }
+  return { remote, local };
+}
+
+/** Merge repeated remote=local pairs into a mapping table */
+export function normalizeSourceMap(pairs: string[] | undefined): SourceMap | undefined {
+  if (pairs === undefined || pairs.length === 0) {
+    return undefined;
+  }
+  const mapped: SourceMap = {};
+  for (const raw of pairs) {
+    const { remote, local } = parseSourceMapPair(raw);
+    mapped[remote] = local;
+  }
+  return mapped;
+}
+
+/** Map a remote file path to its local counterpart for display */
+export function mapRemotePathToLocal(remotePath: string, sourceMap?: SourceMap): string {
+  if (sourceMap === undefined || remotePath.length === 0) {
+    return remotePath;
+  }
+  let best: string | undefined;
+  for (const remote of Object.keys(sourceMap)) {
+    if (remote.length === 0) {
+      continue;
+    }
+    if (remotePath === remote || remotePath.startsWith(remote.endsWith("/") ? remote : `${remote}/`)) {
+      if (best === undefined || remote.length > best.length) {
+        best = remote;
+      }
+    }
+  }
+  if (best === undefined) {
+    return remotePath;
+  }
+  const local = sourceMap[best] ?? best;
+  return `${local}${remotePath.slice(best.length)}`;
+}
+
+/** Read the source mapping table carried by a debug config */
+export function sourceMapFromConfig(config: Record<string, unknown>): SourceMap | undefined {
+  const value = config["sourceMap"];
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const mapped: SourceMap = {};
+  for (const [remote, local] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof local === "string" && remote.length > 0 && local.length > 0) {
+      mapped[remote] = local;
+    }
+  }
+  return Object.keys(mapped).length > 0 ? mapped : undefined;
+}
+
 /** Output configuration schema */
 export const OutputConfigSchema = z.object({
   format: z.enum(["text", "json", "table"]).default("text"),

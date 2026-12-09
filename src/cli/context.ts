@@ -12,6 +12,8 @@ import type { AutoContext, OutputMode } from "../session/manager.js";
 import { DaemonClient, DaemonCommands } from "../daemon/index.js";
 import { resolveProjectSocketPath, resolveSocketPath } from "../ipc/index.js";
 import { readSourceContext } from "../sdk/query/index.js";
+import type { SourceMap } from "../types/config.js";
+import { sourceMapFromConfig } from "../types/config.js";
 import { writeContext, writeError, writeSummary } from "./formatter.js";
 import type { ContextField } from "./formatter.js";
 
@@ -34,6 +36,7 @@ export class CliContext {
   daemonMode = false;
   daemonClient: DaemonClient | null = null;
   daemonSocketPath = resolveSocketPath();
+  sourceMaps: string[] = [];
 
   resolveDaemonSocket(options: { socket?: string; project?: string }): string {
     if (options.socket) return resolveSocketPath(options.socket);
@@ -179,10 +182,14 @@ export class CliContext {
             };
 
             if (opts.includeSource && topFrame.location !== "<unknown>") {
+              const session = this.sessionManager.getCurrentSession();
+              const mapped = session ? sourceMapFromConfig(session.config as Record<string, unknown>) : undefined;
+              const fallback: SourceMap | undefined = mapped ?? this.currentSourceMap();
               ctx.sourceContext = await readSourceContext(
                 topFrame.location,
                 topFrame.line,
                 this.contextLines,
+                fallback,
               );
             }
 
@@ -197,6 +204,26 @@ export class CliContext {
     }
 
     return ctx;
+  }
+
+  /** Merge repeated remote=local flags into a mapping table */
+  currentSourceMap(): SourceMap | undefined {
+    if (this.sourceMaps.length === 0) {
+      return undefined;
+    }
+    const mapped: SourceMap = {};
+    for (const raw of this.sourceMaps) {
+      const eq = raw.indexOf("=");
+      if (eq <= 0 || eq === raw.length - 1) {
+        continue;
+      }
+      const remote = raw.slice(0, eq).trim();
+      const local = raw.slice(eq + 1).trim();
+      if (remote.length > 0 && local.length > 0) {
+        mapped[remote] = local;
+      }
+    }
+    return Object.keys(mapped).length > 0 ? mapped : undefined;
   }
 
   /**

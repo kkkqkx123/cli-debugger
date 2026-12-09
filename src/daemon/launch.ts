@@ -288,8 +288,20 @@ function buildCustomSpec(
   };
 }
 
+/** Example custom launch command per attach-only protocol */
+export function suggestLaunchCommand(protocol: string): string {
+  if (protocol === "dotnet") {
+    return "dotnet-debug-adapter --host {host} --port {port}";
+  }
+  if (protocol === "ruby") {
+    return "rdbg --host {host} --port {port} -- {program} {args}";
+  }
+  return "php-debug-adapter --host {host} --port {port}";
+}
+
 /**
  * Build a launch spec for the configured protocol.
+ * Custom commands support placeholders for host, port, program and args.
  * @param config - Session configuration
  * @returns Launch spec, or null when the session is attach-only
  */
@@ -305,7 +317,7 @@ export function buildLaunchSpec(config: DebugConfig): LaunchSpec | null {
   if ((config.protocol === "dotnet" || config.protocol === "ruby" || config.protocol === "php") && config["launch"] !== false && !launchCommand) {
     throw new LaunchError(
       "launch_unsupported",
-      `Protocol '${config.protocol}' does not manage local launch; start the adapter manually and connect with --no-launch --attach host:port, or provide --launch-command`,
+      `Protocol '${config.protocol}' does not manage local launch; start the adapter manually and connect with --no-launch --attach host:port, or provide --launch-command (example: ${suggestLaunchCommand(config.protocol)})`,
     );
   }
 
