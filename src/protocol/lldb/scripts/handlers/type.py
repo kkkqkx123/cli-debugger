@@ -10,6 +10,12 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from utils.errors import LLDBError
+from utils.converters import (
+    is_struct_type,
+    is_class_type,
+    is_union_type,
+    is_enum_type,
+)
 
 
 class TypeHandler:
@@ -76,11 +82,11 @@ class TypeHandler:
             "isPointer": type_obj.IsPointerType(),
             "isReference": type_obj.IsReferenceType(),
             "isArray": type_obj.IsArrayType(),
-            "isStruct": type_obj.IsStructType(),
-            "isClass": type_obj.IsClassType(),
+            "isStruct": is_struct_type(type_obj),
+            "isClass": is_class_type(type_obj),
             "isTypedef": type_obj.IsTypedefType(),
-            "isUnion": type_obj.IsUnionType(),
-            "isEnumeration": type_obj.IsEnumerationType(),
+            "isUnion": is_union_type(type_obj),
+            "isEnumeration": is_enum_type(type_obj),
             "numChildren": type_obj.GetNumberOfFields(),
             "numTemplateArgs": type_obj.GetNumberOfTemplateArguments(),
             "displayTypeName": type_obj.GetDisplayTypeName(),
@@ -101,7 +107,7 @@ class TypeHandler:
             result["templateArgs"] = template_args
 
         # Add fields if requested and applicable
-        if include_fields and (type_obj.IsStructType() or type_obj.IsClassType()):
+        if include_fields and (is_struct_type(type_obj) or is_class_type(type_obj)):
             fields = []
             for i in range(type_obj.GetNumberOfFields()):
                 member = type_obj.GetFieldAtIndex(i)
@@ -118,7 +124,7 @@ class TypeHandler:
             result["fields"] = fields
 
         # Add base classes for class types
-        if type_obj.IsClassType():
+        if is_class_type(type_obj):
             base_classes = []
             for i in range(type_obj.GetNumberOfDirectBaseClasses()):
                 base_class = type_obj.GetDirectBaseClassAtIndex(i)
@@ -131,7 +137,7 @@ class TypeHandler:
             result["baseClasses"] = base_classes
 
         # Add enum values for enumeration types
-        if type_obj.IsEnumerationType():
+        if is_enum_type(type_obj):
             enum_values = []
             for i in range(type_obj.GetNumberOfEnumerators()):
                 enum_value = type_obj.GetEnumeratorAtIndex(i)

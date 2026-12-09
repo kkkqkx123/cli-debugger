@@ -58,7 +58,11 @@ class LLDBState:
         """Ensure debugger is initialized"""
         if not self._initialized:
             self.debugger = lldb.SBDebugger.Create()
-            self.debugger.SetAsync(False)  # Synchronous mode by default
+            # Asynchronous mode: Continue/launch return immediately and state
+            # transitions are delivered to the bridge listener, which is what
+            # waitForEvent observes. Synchronous mode would swallow those
+            # events into the debugger's internal listener instead.
+            self.debugger.SetAsync(True)
             self.listener = lldb.SBListener("bridge_listener")
             self._initialized = True
 

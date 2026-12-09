@@ -4,6 +4,7 @@ Handles debug event operations
 """
 
 import lldb
+import time
 from typing import Any, Dict, Optional
 
 import sys
@@ -26,19 +27,35 @@ class EventHandler:
 
         process = self.state.ensure_process()
 
-        # Use listener to wait for event
-        event = lldb.SBEvent()
-        if self.state.listener.WaitForEventForBroadcasterClassName(
-            timeout, "SBProcess", event
-        ):
+        # Skip transient "still running" transitions: resuming always emits
+        # a running state-change first, but callers wait for the stop that
+        # needs attention (breakpoint, step, signal, exit). The deadline
+        # caps the total wait across skipped transitions.
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            event = lldb.SBEvent()
+            # SWIG exposes the timeout as uint32, so truncate the float.
+            if not self.state.listener.WaitForEventForBroadcasterWithType(
+                int(remaining),
+                process.GetBroadcaster(),
+                lldb.SBProcess.eBroadcastBitStateChanged,
+                event,
+            ):
+                return None
+            if process.GetState() == lldb.eStateRunning:
+                continue
             return self._event_to_dict(event)
-
-        return None
 
     def _event_to_dict(self, event: lldb.SBEvent) -> Dict[str, Any]:
         """Convert event to dict"""
+        stream = lldb.SBStream()
+        # Newer lldb requires an explicit stream for the description.
+        event.GetDescription(stream)
         return {
             "type": get_event_type(event),
             "state": get_process_state(self.state.process),
-            "description": event.GetDescription(),
+            "description": stream.GetData() or "",
         }

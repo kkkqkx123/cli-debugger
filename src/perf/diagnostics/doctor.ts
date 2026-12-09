@@ -251,6 +251,15 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
         detail: `kernel.yama.ptrace_scope=${ptraceScope} restricts attach-based tools`,
         fix: "Grant CAP_SYS_PTRACE or lower ptrace_scope for attach-based profilers.",
       });
+    } else if (ptraceScope !== undefined && ptraceScope === 1) {
+      // Scope 1 still denies attach to non-descendant targets; a spawned
+      // tracer is only ever a sibling of an arbitrary PID.
+      checks.push({
+        name: "ptrace_scope",
+        status: "warn",
+        detail: `kernel.yama.ptrace_scope=1 allows attach only to descendant targets`,
+        fix: "Attach to profiler-launched processes, run with CAP_SYS_PTRACE, or prefer launch-wrapped profilers.",
+      });
     } else if (ptraceScope !== undefined) {
       checks.push({
         name: "ptrace_scope",

@@ -9,6 +9,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { afterAll, describe, expect, it } from "vitest";
 import { createPerfAnalyzer } from "../../../../src/perf/index.js";
+import { PerfError, PerfErrorCode } from "../../../../src/perf/errors.js";
 import { checkGoAvailable } from "../../fixtures/go-launch.js";
 
 const FIXTURE_PORT = 16162;
@@ -90,7 +91,10 @@ describe("Perf Phase 2.5/3 trace and system toolchain", () => {
       const summary = await analyzer.syscall.summary(target, { durationMs: 500 });
       expect(summary.totalCalls).toBeGreaterThanOrEqual(0);
     } catch (error) {
-      expect((error as Error).message.length).toBeGreaterThan(0);
+      expect(error).toBeInstanceOf(PerfError);
+      expect([PerfErrorCode.PermissionDenied, PerfErrorCode.AttachFailed]).toContain(
+        (error as PerfError).code,
+      );
     }
   });
 
@@ -101,7 +105,12 @@ describe("Perf Phase 2.5/3 trace and system toolchain", () => {
       const stat = await analyzer.cpu.stat(target, { durationMs: 1000 });
       expect(stat.events.length).toBeGreaterThan(0);
     } catch (error) {
-      expect((error as Error).message).toMatch(/perf|permission|paranoid/i);
+      expect(error).toBeInstanceOf(PerfError);
+      expect(
+        [PerfErrorCode.PermissionDenied, PerfErrorCode.ToolNotFound, PerfErrorCode.CommandFailed].includes(
+          (error as PerfError).code,
+        ),
+      ).toBe(true);
     }
   });
 });

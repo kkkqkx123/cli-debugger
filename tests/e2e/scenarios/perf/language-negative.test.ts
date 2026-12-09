@@ -128,4 +128,36 @@ describe("perf language matrix negative paths", () => {
       PerfErrorCode.ToolNotFound,
     );
   });
+
+  it("rejects native wrap commands without a program", async () => {
+    const analyzer = createPerfAnalyzer();
+    await expectPerfCode(analyzer.native.cachegrind([]), PerfErrorCode.InvalidInput);
+    await expectPerfCode(analyzer.native.helgrind([]), PerfErrorCode.InvalidInput);
+  });
+
+  it("rejects native symbolization for malformed addresses", async () => {
+    const analyzer = createPerfAnalyzer();
+    await expectPerfCode(
+      analyzer.native.symbolize(["not-an-address"], { binary: "/tmp/app" }),
+      PerfErrorCode.InvalidInput,
+    );
+  });
+
+  it("rejects gdb stack capture for an invalid PID", async () => {
+    const analyzer = createPerfAnalyzer();
+    await expectPerfCode(
+      analyzer.native.gdbStack({ pid: -1, runtime: "native", source: "pid" }),
+      PerfErrorCode.InvalidInput,
+    );
+  });
+
+  it("reports missing gdb through tool paths", async () => {
+    const analyzer = createPerfAnalyzer({
+      config: { toolPaths: { gdb: "/nonexistent-gdb" } },
+    });
+    await expectPerfCode(
+      analyzer.native.gdbStack({ pid: 1, runtime: "native", source: "pid" }),
+      PerfErrorCode.ToolNotFound,
+    );
+  });
 });

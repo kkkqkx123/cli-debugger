@@ -192,11 +192,17 @@ describe("checkPySpyAttach", () => {
     );
   });
 
-  it("treats scope 1 as attachable", async () => {
+  it("treats scope 1 as restricted except for descendant targets", async () => {
     findExecutableMock.mockReturnValue("/usr/bin/py-spy");
     readPtraceScopeMock.mockResolvedValue(1);
     const probe = await checkPySpyAttach();
-    expect(probe).toEqual({ available: true, suggestions: [] });
+    expect(probe.available).toBe(false);
+    expect(probe.reason).toBe(
+      "ptrace_scope is 1, py-spy attach works only for descendant targets",
+    );
+    expect(probe.suggestions).toContain(
+      "Attach only to processes it launched (the profiler must be an ancestor of the target).",
+    );
   });
 
   it("treats an unreadable scope as attachable", async () => {

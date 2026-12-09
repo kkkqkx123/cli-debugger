@@ -43,6 +43,34 @@ main;foo;baz 50
 other 10
 `;
 
+const CACHEGRIND_NEW = `--------------------------------------------------------------------------------
+-- Summary
+--------------------------------------------------------------------------------
+Ir_________________
+
+21,133,449 (100.0%)  PROGRAM TOTALS
+
+--------------------------------------------------------------------------------
+-- File:function summary
+--------------------------------------------------------------------------------
+  Ir_________________  file:function
+
+< 21,000,067 (99.4%,  99.4%)  /tmp/native-e2e/app.c:
+  21,000,030 (99.4%)            helper
+
+<    129,009  (0.6%, 100.0%)  ???:
+     128,152  (0.6%)            ???
+
+--------------------------------------------------------------------------------
+-- Function:file summary
+--------------------------------------------------------------------------------
+  Ir_________________  function:file
+
+> 21,000,030 (99.4%,  99.4%)  helper:/tmp/native-e2e/app.c
+
+>    128,152  (0.6%, 100.0%)  ???:???
+`;
+
 const CALLGRIND = `--------------------------------------------------------------------------------
 Ir                     Dr                     Dw  I1mr   D1mr   D1mw  File:Function
 --------------------------------------------------------------------------------
@@ -165,6 +193,17 @@ describe("enhanced parsers", () => {
     const cache = parseCachegrind(CACHEGRIND);
     expect(cache.cacheMissRate).toBeGreaterThan(0);
     expect(cache.functions.length).toBeGreaterThan(0);
+  });
+
+  it("parses newer cg_annotate section output without double counting", () => {
+    const cache = parseCachegrind(CACHEGRIND_NEW);
+    const names = cache.functions.map((entry) => entry.function);
+    expect(names).toContain("helper");
+    // The File:function and Function:file views list the same costs;
+    // only the first section is parsed.
+    expect(names.filter((name) => name.startsWith("helper"))).toHaveLength(1);
+    expect(names.some((name) => name.startsWith("<") || name.startsWith(">"))).toBe(false);
+    expect(cache.functions[0]?.selfMs).toBe(21000030);
   });
 
   it("parses helgrind races and clean runs", () => {

@@ -2,9 +2,11 @@
  * Perf Phase 2 E2E: Python toolchain (cProfile always, py-spy gated)
  *
  * cProfile needs no attach privileges and runs everywhere. py-spy attach
- * requires ptrace permissions (ptrace_scope <= 1 or CAP_SYS_PTRACE); when
- * unavailable the test asserts the structured PermissionDenied/ToolNotFound
- * error instead of crashing.
+ * requires ptrace attach rights for the tracer process: CAP_SYS_PTRACE,
+ * ptrace_scope 0, or a descendant target (the tracer must be an ancestor
+ * of the target, which a spawned py-spy never is for an arbitrary PID).
+ * When unavailable the test asserts the structured
+ * PermissionDenied/ToolNotFound error instead of crashing.
  */
 
 import { spawn, type ChildProcess } from "node:child_process";

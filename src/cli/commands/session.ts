@@ -23,7 +23,7 @@ program
   .option("--launch-command <cmd>", "Custom target/adapter launch command")
   .option("--no-launch", "Attach without launching a target")
   .option("--attach <host:port>", "Remote attach to existing debug adapter")
-  .option("--pid <pid>", "Attach to running process by PID (requires lldb)")
+  .option("--pid <pid>", "Attach to running process by PID (requires lldb; the tracer must be an ancestor of the target or hold CAP_SYS_PTRACE, see kernel.yama.ptrace_scope)")
   .argument("[args...]", "Program arguments (passed after --)")
   .action(async (protocol: string | undefined, args: string[], options: { host: string; port: string; timeout: string; breakOnException?: boolean; program?: string; launchCommand?: string; launch?: boolean; attach?: string; pid?: string }, command: Command) => {
     try {

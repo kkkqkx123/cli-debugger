@@ -9,7 +9,7 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from utils.errors import LLDBError
-from utils.converters import variable_to_dict
+from utils.converters import variable_to_dict, is_struct_type, is_class_type
 
 
 class VariableHandler:
@@ -31,15 +31,17 @@ class VariableHandler:
         frame = thread.GetFrameAtIndex(frame_index)
         variables = []
 
-        # Get arguments
-        for i in range(frame.GetNumArguments()):
-            var = frame.GetArgumentAtIndex(i)
-            variables.append(variable_to_dict(var, "arg"))
+        # Newer lldb exposes arguments and locals only through
+        # GetVariables; the indexed GetNumArguments/GetArgumentAtIndex
+        # and GetNumVariables/GetVariableAtIndex accessors are gone.
+        args = frame.GetVariables(True, False, False, True)
+        for i in range(args.GetSize()):
+            variables.append(variable_to_dict(args.GetValueAtIndex(i), "arg"))
 
         # Get local variables
-        for i in range(frame.GetNumVariables()):
-            var = frame.GetVariableAtIndex(i)
-            variables.append(variable_to_dict(var, "local"))
+        locals_list = frame.GetVariables(False, True, False, True)
+        for i in range(locals_list.GetSize()):
+            variables.append(variable_to_dict(locals_list.GetValueAtIndex(i), "local"))
 
         return variables
 
@@ -130,13 +132,13 @@ class VariableHandler:
             is_primitive = (
                 type_obj.IsPointerType() or
                 type_obj.IsArrayType() or
-                type_obj.IsStructType() or
-                type_obj.IsClassType()
+                is_struct_type(type_obj) or
+                is_class_type(type_obj)
             )
 
             child_dict["isPrimitive"] = not has_children or (
-                not type_obj.IsStructType() and
-                not type_obj.IsClassType() and
+                not is_struct_type(type_obj) and
+                not is_class_type(type_obj) and
                 not type_obj.IsPointerType() and
                 not type_obj.IsArrayType()
             )

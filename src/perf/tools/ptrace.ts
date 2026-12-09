@@ -31,14 +31,21 @@ export async function checkPtraceAttach(
   const readScope = options.readScope ?? readPtraceScope;
   const scope = await readScope();
   const tool = options.tool ?? "attach sampler";
-  if (scope !== undefined && scope > 1) {
+  // Yama scope 1 already denies attach to non-descendant targets: the
+  // tracer process must be an ancestor of the target. A spawned tracer is
+  // only ever a sibling of an arbitrary PID, so scope 1 is restricted for
+  // the same reason as scope 2+, with descendants as the sole exception.
+  if (scope !== undefined && scope >= 1) {
+    const descendantOnly = scope === 1;
     return {
       available: false,
       scope,
-      reason: `ptrace_scope is ${scope}, ${tool} attach is restricted`,
+      reason: descendantOnly
+        ? `ptrace_scope is 1, ${tool} attach works only for descendant targets`
+        : `ptrace_scope is ${scope}, ${tool} attach is restricted`,
       suggestions: [
-        "Run with sudo or grant CAP_SYS_PTRACE to the profiler process.",
-        "In containers, ensure SYS_PTRACE and a shared PID namespace.",
+        `Run with sudo or grant CAP_SYS_PTRACE to the ${tool} process.`,
+        "Attach only to processes it launched (the profiler must be an ancestor of the target).",
         "Use a launch-wrapped profiler instead of attach sampling.",
       ],
     };

@@ -41,7 +41,10 @@ class ExpressionHandler:
 
         options.SetUnwindOnError(unwind_on_error)
         options.SetIgnoreBreakpoints(ignore_breakpoints)
-        options.SetDynamicTypeInfo(use_dynamic_types)
+        # SetDynamicTypeInfo was replaced by SetFetchDynamicValue.
+        options.SetFetchDynamicValue(
+            lldb.eDynamicCanRunTarget if use_dynamic_types else lldb.eNoDynamicValues
+        )
 
         def evaluate_in_context(thread=None, frame_idx=None):
             """Evaluate expression in specific context"""

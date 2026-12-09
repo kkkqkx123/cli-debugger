@@ -372,6 +372,32 @@ describe.skipIf(!IS_UNIX)("syscall tracers", () => {
     expect(outcome.exitCode).toBe(-1);
   });
 
+  it("reports permission denied when strace cannot attach", async () => {
+    const handle = asyncHandle();
+    handle.wait.mockResolvedValue(
+      result({
+        exitCode: 1,
+        stdout: "",
+        stderr: "strace: attach: ptrace(PTRACE_SEIZE, 100): Operation not permitted",
+      }),
+    );
+    runnerRunAsyncMock.mockResolvedValue(handle);
+    await expect(syscall.runStraceSummary(100, { durationMs: 10 })).rejects.toMatchObject({
+      code: PerfErrorCode.PermissionDenied,
+    });
+  });
+
+  it("reports an invalid target when ltrace finds no process", async () => {
+    const handle = asyncHandle();
+    handle.wait.mockResolvedValue(
+      result({ exitCode: 1, stdout: "", stderr: "ltrace: No such process" }),
+    );
+    runnerRunAsyncMock.mockResolvedValue(handle);
+    await expect(syscall.runLtraceSummary(200, { durationMs: 10 })).rejects.toMatchObject({
+      code: PerfErrorCode.InvalidTarget,
+    });
+  });
+
   it("runs ltrace summaries", async () => {
     const handle = asyncHandle();
     runnerRunAsyncMock.mockResolvedValue(handle);

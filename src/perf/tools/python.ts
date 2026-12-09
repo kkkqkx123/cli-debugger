@@ -11,7 +11,7 @@ import fs from "node:fs/promises";
 import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
-import { readPtraceScope } from "./proc.js";
+import { checkPtraceAttach } from "./ptrace.js";
 import type { PerfTarget } from "../types/index.js";
 
 /** Options for Python tool resolution */
@@ -146,15 +146,14 @@ export async function checkPySpyAttach(): Promise<{
       ],
     };
   }
-  const scope = await readPtraceScope();
-  if (scope !== undefined && scope > 1) {
+  // Scope 1 already denies attach to non-descendant targets; the shared
+  // probe owns that rule so py-spy never promises attach it cannot do.
+  const ptrace = await checkPtraceAttach({ tool: "py-spy" });
+  if (!ptrace.available) {
     return {
       available: false,
-      reason: `ptrace_scope is ${scope}, py-spy attach is restricted`,
-      suggestions: [
-        "Run with sudo or grant CAP_SYS_PTRACE to the py-spy process.",
-        "Use cProfile by wrapping the program launch instead.",
-      ],
+      ...(ptrace.reason === undefined ? {} : { reason: ptrace.reason }),
+      suggestions: ptrace.suggestions,
     };
   }
   return { available: true, suggestions: [] };

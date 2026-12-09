@@ -139,12 +139,25 @@ describe("ptrace capability probe", () => {
     expect(capability.suggestions.length).toBeGreaterThan(0);
   });
 
-  it("allows attach when ptrace_scope is permissive", async () => {
+  it("treats scope 1 as restricted except for descendant targets", async () => {
     const capability = await checkPtraceAttach({
       tool: "rbspy",
       readScope: async () => 1,
     });
-    expect(capability.available).toBe(true);
+    expect(capability.available).toBe(false);
     expect(capability.scope).toBe(1);
+    expect(capability.reason).toBe(
+      "ptrace_scope is 1, rbspy attach works only for descendant targets",
+    );
+    expect(capability.suggestions.length).toBeGreaterThan(0);
+  });
+
+  it("allows attach when ptrace_scope disables Yama restrictions", async () => {
+    const capability = await checkPtraceAttach({
+      tool: "rbspy",
+      readScope: async () => 0,
+    });
+    expect(capability.available).toBe(true);
+    expect(capability.scope).toBe(0);
   });
 });

@@ -239,6 +239,12 @@ export class LLDBBridge {
       case "NO_TARGET":
       case "NO_PROCESS":
       case "TARGET_NOT_FOUND":
+      case "CREATE_TARGET_FAILED":
+      case "LOAD_CORE_FAILED":
+      case "ATTACH_FAILED":
+      case "LAUNCH_FAILED":
+        // Target connection establishment failed (missing binary, ptrace
+        // denial, launch error) — never an internal bridge bug.
         return ErrorType.ConnectionError;
       case "INVALID_INPUT":
         return ErrorType.InputError;

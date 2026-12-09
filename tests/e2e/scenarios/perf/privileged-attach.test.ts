@@ -73,7 +73,9 @@ describe("perf attach and privileged sampling", () => {
       expect(Array.isArray(summary.bySyscall)).toBe(true);
     } catch (error) {
       expect(error).toBeInstanceOf(PerfError);
-      expect((error as PerfError).message.length).toBeGreaterThan(0);
+      expect([PerfErrorCode.PermissionDenied, PerfErrorCode.AttachFailed]).toContain(
+        (error as PerfError).code,
+      );
     }
   }, 30000);
 
@@ -88,7 +90,10 @@ describe("perf attach and privileged sampling", () => {
       const stat = await analyzer.cpu.stat(target, { durationMs: 800 });
       expect(stat.events.length).toBeGreaterThan(0);
     } catch (error) {
-      expect((error as Error).message).toMatch(/perf|permission|paranoid/i);
+      expect(error).toBeInstanceOf(PerfError);
+      expect([PerfErrorCode.PermissionDenied, PerfErrorCode.CommandFailed]).toContain(
+        (error as PerfError).code,
+      );
     }
   }, 30000);
 

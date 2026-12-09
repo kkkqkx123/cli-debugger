@@ -73,7 +73,7 @@ class ConnectionHandler:
 
         return {
             "success": True,
-            "targetId": str(self.state.target.GetFileSpec()),
+            "targetId": str(self.state.target.GetExecutable()),
             "triple": self.state.target.GetTriple(),
         }
 
@@ -117,6 +117,10 @@ class ConnectionHandler:
         # Build launch info
         launch_info = lldb.SBLaunchInfo(args)
         launch_info.SetLaunchFlags(lldb.eLaunchFlagStopAtEntry if stop_at_entry else 0)
+        # Route process events to the bridge listener so waitForEvent observes
+        # stop/breakpoint/exit transitions in launch mode (attach passes the
+        # listener explicitly, launch must set it here).
+        launch_info.SetListener(self.state.listener)
 
         if working_dir:
             launch_info.SetWorkingDirectory(working_dir)

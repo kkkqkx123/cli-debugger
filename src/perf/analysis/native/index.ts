@@ -191,6 +191,14 @@ export class NativeProfiler {
     target: PerfTarget,
     options: { timeout?: number } = {},
   ): Promise<string[]> {
+    const { PerfError, PerfErrorCode } = await import("../../errors.js");
+    if (!Number.isInteger(target.pid) || target.pid <= 0) {
+      throw new PerfError(
+        PerfErrorCode.InvalidInput,
+        `Invalid PID for gdb stack capture: '${target.pid}'`,
+        ["Pass the numeric PID of a running process."],
+      );
+    }
     const { findExecutable } = await import("../../capability.js");
     const gdb = findExecutable("gdb", {
       ...(this.toolPaths() === undefined
@@ -198,7 +206,6 @@ export class NativeProfiler {
         : { toolPaths: this.toolPaths() }),
     });
     if (gdb === undefined) {
-      const { PerfError, PerfErrorCode } = await import("../../errors.js");
       throw new PerfError(
         PerfErrorCode.ToolNotFound,
         "Executable 'gdb' was not found",
@@ -214,7 +221,38 @@ export class NativeProfiler {
       ["-p", String(target.pid), "-batch", "-ex", "thread apply all bt"],
       { timeout: this.timeoutFor(options.timeout), rawArgs: true },
     );
-    return `${result.stdout}\n${result.stderr}`
+    const combined = `${result.stdout}\n${result.stderr}`;
+    if (
+      /operation not permitted|ptrace|yama|cap_sys_ptrace|cannot attach|can't attach|not allowed to (trace|attach)/i.test(
+        combined,
+      )
+    ) {
+      throw new PerfError(
+        PerfErrorCode.PermissionDenied,
+        `gdb cannot attach to PID ${target.pid}: ptrace is restricted`,
+        [
+          "Attach as an ancestor of the target or with CAP_SYS_PTRACE.",
+          "Ask an administrator to lower kernel.yama.ptrace_scope.",
+          "Use lldb launch mode so the target starts as a traced child.",
+        ],
+      );
+    }
+    if (/no such process|not exist|invalid pid|couldn't find|no thread|no stack/i.test(combined)) {
+      throw new PerfError(
+        PerfErrorCode.InvalidTarget,
+        `gdb found no live process for PID ${target.pid}`,
+        ["Verify the PID is still running and visible to the current user."],
+      );
+    }
+    if (result.exitCode !== 0) {
+      const detail = combined.trim().split("\n").slice(-3).join(" ");
+      throw new PerfError(
+        PerfErrorCode.CommandFailed,
+        `gdb stack capture failed for PID ${target.pid}${detail === "" ? "" : `: ${detail}`}`,
+        ["Verify gdb can attach to the target process."],
+      );
+    }
+    return combined
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line.startsWith("#") || line.startsWith("Thread"));

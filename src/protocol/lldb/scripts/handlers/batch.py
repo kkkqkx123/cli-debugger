@@ -32,7 +32,7 @@ class BatchHandler:
 
             # Module
             module = frame.GetModule()
-            modules.append(module.GetFileSpec().filename if module else "")
+            modules.append(module.GetFileSpec().GetFilename() if module else "")
 
             # Symbol
             symbol = frame.GetSymbol()

@@ -77,7 +77,7 @@ class BreakpointHandler:
             line_entry = addr.GetLineEntry()
             if line_entry:
                 file_spec = line_entry.GetFileSpec()
-                locations.append(f"{file_spec.filename}:{line_entry.line}")
+                locations.append(f"{file_spec.GetFilename()}:{line_entry.line}")
 
         return {
             "id": bp_id,
@@ -126,7 +126,7 @@ class BreakpointHandler:
                     line_entry = addr.GetLineEntry()
                     if line_entry:
                         file_spec = line_entry.GetFileSpec()
-                        locations.append(f"{file_spec.filename}:{line_entry.line}")
+                        locations.append(f"{file_spec.GetFilename()}:{line_entry.line}")
 
                 breakpoints.append(
                     {
@@ -229,7 +229,7 @@ class BreakpointHandler:
             line_entry = addr.GetLineEntry()
             if line_entry:
                 file_spec = line_entry.GetFileSpec()
-                locations.append(f"{file_spec.filename}:{line_entry.line}")
+                locations.append(f"{file_spec.GetFilename()}:{line_entry.line}")
 
         return {
             "id": bp_id,

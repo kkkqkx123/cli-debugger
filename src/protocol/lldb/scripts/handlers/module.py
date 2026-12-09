@@ -50,7 +50,7 @@ class ModuleHandler:
             file_spec = module.GetFileSpec()
 
             modules.append({
-                "name": file_spec.filename if file_spec else "",
+                "name": file_spec.GetFilename() if file_spec else "",
                 "file": file_spec.fullpath if file_spec else "",
                 "uuid": str(module.GetUUID()),
                 "numSections": module.GetNumSections(),
@@ -127,7 +127,7 @@ class ModuleHandler:
                 "address": symbol.GetStartAddress().GetLoadAddress(self.state.target),
                 "size": symbol.GetEndAddress().GetLoadAddress(self.state.target) -
                         symbol.GetStartAddress().GetLoadAddress(self.state.target),
-                "module": symbol.GetModule().GetFileSpec().filename if symbol.GetModule() else None,
+                "module": symbol.GetModule().GetFileSpec().GetFilename() if symbol.GetModule() else None,
                 "numMatches": len(matches),
             }
 
@@ -176,5 +176,5 @@ class ModuleHandler:
                 "address": symbol.GetStartAddress().GetLoadAddress(self.state.target),
                 "size": symbol.GetEndAddress().GetLoadAddress(self.state.target) -
                         symbol.GetStartAddress().GetLoadAddress(self.state.target),
-                "module": symbol.GetModule().GetFileSpec().filename if symbol.GetModule() else None,
+                "module": symbol.GetModule().GetFileSpec().GetFilename() if symbol.GetModule() else None,
             }

@@ -11,6 +11,37 @@ import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { CommandResult } from "../types/index.js";
 
+/**
+ * Fail fast when a tracer cannot attach instead of letting the caller
+ * misreport the empty output as a parse error. ptrace denials (Yama
+ * scope, missing capabilities) and dead PIDs get their own codes so
+ * callers can distinguish environment restrictions from tool bugs.
+ */
+function throwOnAttachDenial(tool: string, pid: number, combined: string): void {
+  if (
+    /operation not permitted|ptrace\(|ptrace_scope|cannot attach|can't attach|not allowed to (trace|attach)|cap_sys_ptrace|no permission|permission denied/i.test(
+      combined,
+    )
+  ) {
+    throw new PerfError(
+      PerfErrorCode.PermissionDenied,
+      `${tool} cannot attach to PID ${pid}: ptrace is restricted`,
+      [
+        "Attach as an ancestor of the target or with CAP_SYS_PTRACE.",
+        "Ask an administrator to lower kernel.yama.ptrace_scope.",
+        "Use wrap-mode profilers (cachegrind, helgrind, py-spy record) that need no attach.",
+      ],
+    );
+  }
+  if (/no such process|no such pid|invalid process|does not exist/i.test(combined)) {
+    throw new PerfError(
+      PerfErrorCode.InvalidTarget,
+      `${tool} found no live process for PID ${pid}`,
+      ["Verify the PID is still running and visible to the current user."],
+    );
+  }
+}
+
 /** Options for syscall tracer invocations */
 export interface RunSyscallOptions {
   timeout?: number;
@@ -71,6 +102,7 @@ export async function runStraceSummary(
   await new Promise((resolve) => setTimeout(resolve, durationMs));
   await handle.cancel();
   const result = await handle.wait();
+  throwOnAttachDenial("strace", pid, `${result.stdout}\n${result.stderr}`);
   return {
     exitCode: result.exitCode,
     stdout: result.stdout,
@@ -101,6 +133,7 @@ export async function runLtraceSummary(
   await new Promise((resolve) => setTimeout(resolve, options.durationMs ?? 5000));
   await handle.cancel();
   const result = await handle.wait();
+  throwOnAttachDenial("ltrace", pid, `${result.stdout}\n${result.stderr}`);
   return {
     exitCode: result.exitCode,
     stdout: result.stdout,

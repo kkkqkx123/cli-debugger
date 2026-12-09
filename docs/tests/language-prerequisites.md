@@ -1,6 +1,6 @@
 # 各语言端到端前置条件说明
 
-> 当前进度：路线八项任务已全部合入并验证全绿。本次补充收紧负向码值断言、缺件跳过可观测性、守护进程轮询等待，新增缺件路径、破坏性确认拒绝与历史命令契约共计约七用例。
+> 当前进度：路线八项任务已全部合入并验证全绿；原生补充批次完成。新增 native-toolchain 场景（cachegrind/helgrind 正向、gdbstack/offCpu 双分支、包裹命令负向）、native/lldb 调试场景（启动、断点、变量、负向）、语言负向矩阵 native 条目；收紧 strace 与 perf stat 拒绝分支码值断言；修复 cg_annotate 新格式解析、gdb 空栈静默、strace 拒绝码错位三处真实缺陷。
 
 | 路线任务 | 状态 | 位置 |
 |---|---|---|
@@ -18,6 +18,7 @@
 ## 通用原则
 
 - 所有端到端用例先探测再执行，缺件或权限不足时跳过，不视为回归。
+- 依附类采样（`strace`/`gdb`/`py-spy`/`rbspy`/`phpspy`、lldb `--pid`）受 Yama `ptrace_scope` 约束：`scope >= 1` 时跟踪进程必须为目标祖先或持有 `CAP_SYS_PTRACE`，派生跟踪器对任意 PID 必然被拒；`scope=1` 仅放行后代目标，不是“同用户即可”。
 - 每个用例控制在单分钟内完成，超时按环境问题处理，先跳过再排查。
 - 负向用例无额外依赖，通过非法目标或缺失工具路径触发结构化拒绝，不需要提权。
 - 固定 JSON 夹具只服务渲染集成层，不作为端到端输入。
@@ -35,7 +36,8 @@
 | .NET | `dotnet`、`dotnet-trace`、`dotnet-counters` 存在且诊断通道可达 | 无，非法运行时目标即可触发拒绝 | 快乐路径见 .NET 工具链场景，诊断不可达时跳过 |
 | Ruby | `ruby` 与 `stackprof`、`ruby-prof`、`memory_profiler` 存在时走包裹执行；`rbspy` 附加需 ptrace 权限 | 无，非法运行时目标即可触发拒绝 | 快乐路径见 Ruby 工具链场景 |
 | PHP | `php` 存在且 Xdebug 可用时走包裹执行；`phpspy` 附加失败时回退到 Xdebug | 无，非法运行时目标即可触发拒绝 | 快乐路径见 PHP 工具链场景 |
-| Native 与系统 | `strace`、`perf` 存在；`perf stat` 需 `paranoid` 允许，无权限时走拒绝分支 | 无，非法目标直接触发拒绝 | 覆盖见特权附加场景，短采样优先 |
+| Native 与系统 | `strace`、`perf` 存在；`perf stat` 需 `paranoid` 允许，无权限时走拒绝分支 | 无，非法目标直接触发拒绝；拒绝分支断言 `permission_denied` / `attach_failed` | 覆盖见特权附加场景与原生工具链场景，短采样优先 |
+| Native 调试 | `gcc`、`lldb` 与 Python `lldb` 模块存在；启动模式目标作为被跟踪子进程，无需附加权限 | 无，缺失目标构造器抛错，不存在二进制连接失败 | 覆盖见原生调试场景（启动、线程、栈、行断点、变量、求值） |
 
 ## 守护进程与产物链
 
@@ -62,12 +64,14 @@
 | JDK 全套（`jps`、`jmap`、`jstack`、`jstat`、`jcmd`、`jinfo`、`jstatd`） | 正向通过 | 发现、堆、线程、采样、标志查询与远端查询均完成 |
 | `jattach` 2.2 | 正向通过 | 经 gitee 镜像源码编译安装后，`threaddump` / `jcmd` 真实输出通过；缺件时仍断言工具未找到 |
 | 本地内存跟踪 | 双分支通过 | 启用 `-XX:NativeMemoryTracking=summary` 时解析真实分类（含 reserved/committed）；未启用时明确拒绝（`perf.command_failed`），不再静默空 |
-| `rustc`、`valgrind` | 正向通过 | 编译与分配跟踪完成 |
+| `rustc`、`valgrind`（DHAT/helgrind） | 正向通过 | 编译与分配跟踪完成；含数据竞争程序真实检出 `data-race`，干净程序零竞争 |
 | `perf` | 双分支均验证 | 受限内核下断言权限拒绝，提权放行后回退采样正向通过 |
-| `strace` | 正向与拒绝双分支通过 | 具备时采样，受限时走结构化拒绝 |
-| `gcc`、`addr2line`、`nm` | 正向通过 | 符号化管线完成 |
+| `strace` | 双分支通过 | 具备时采样；`ptrace_scope=1` 受限时工具层直接抛 `permission_denied`（此前误报 `output_parse_error`），拒绝分支码值已收紧 |
+| `gcc`、`addr2line`、`nm` | 正向通过 | 符号化管线完成；`native.cachegrind` 经解析器修复后正向通过（valgrind 3.25.1 新版 `cg_annotate` 分节格式此前无法解析，旧单测夹具未覆盖） |
 | `ruby`（`stackprof`、`ruby-prof`、`memory_profiler`） | 正向通过 | 经包管理器补充后包裹执行完成；`rbspy` 缺失时对应用例跳过，负向常绿 |
 | `php`（含 `xdebug`） | 正向通过 | 启用扩展后包裹执行与回退采样完成 |
-| `dotnet` 相关 | 缺件对照通过 | 快乐路径按约定跳过，负向路径常绿，需重型 SDK 故未安装 |
+| `gdb` | 拒绝分支通过 | `ptrace` 受限时抛 `permission_denied`（此前静默返回空数组）；缺件时报工具未找到 |
 | `inferno` | 双分支通过 | 注入渲染器覆盖形状，包管理器拆分二进制经兼容包装后真实渲染通过 |
+| `lldb` 23.1.5（含 Python 模块） | 正向通过 | 经包管理器安装后，启动模式断点命中、线程/栈/变量/求值真实输出通过；修复桥脚本多处新版 API 漂移（目标/监听/事件/帧/类型/求值） |
+| `dotnet` 相关 | 缺件对照通过 | 快乐路径按约定跳过，负向路径常绿，需重型 SDK 故未安装 |
 | 守护进程构建产物 | 正向通过 | 探查、快照、检查、历史与产物命令经已构建产物完成 |

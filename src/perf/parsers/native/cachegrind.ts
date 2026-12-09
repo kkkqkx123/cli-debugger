@@ -10,6 +10,16 @@ import type { CallProfile } from "../../types/index.js";
 const SUMMARY_LINE = /^([ID]|LL[a-z]*)\s+(refs|misses|miss rate):\s+([\d,]+)/i;
 const FN_ROW =
   /^\s*([\d,]+)\s+([\d,]+)\s+([\d,]+)\s+([\d,]+)\s+([\d,]+)\s+([\d,]+)\s+([\d,]+)\s+([\d,]+)\s+(.+?)\s*$/;
+/** Newer cg_annotate (valgrind 3.21+) section header, e.g. `-- File:function summary` */
+const SECTION_HEADER = /^--\s+(.+?)\s*(?:--\s*)?$/;
+/** Newer cg_annotate program totals, e.g. `21,133,449 (100.0%)  PROGRAM TOTALS` */
+const PROGRAM_TOTALS = /^\s*([\d,]+)\s+(?:\([\d.]+%(?:\s*,\s*[\d.]+%)?\)\s+)?PROGRAM TOTALS/;
+/**
+ * Newer cg_annotate summary row, e.g. `  21,000,030 (99.4%)  helper`.
+ * Group headers (`< ...`) and location-qualified rows (`> ...`) are
+ * excluded by the caller so each function is counted exactly once.
+ */
+const NEW_FN_ROW = /^\s*([\d,]+)\s+(?:\([\d.]+%(?:\s*,\s*[\d.]+%)?\)\s+)?(\S.*?)\s*$/;
 
 function num(raw: string): number {
   const value = Number.parseInt(raw.replace(/,/g, ""), 10);
@@ -24,7 +34,50 @@ export function parseCachegrind(output: string): CallProfile & {
   let refs = 0;
   let misses = 0;
 
+  let inFunctionSummary = false;
+  let functionSummaryTaken = false;
   for (const line of output.split("\n")) {
+    const header = SECTION_HEADER.exec(line.trim());
+    if (header !== null) {
+      const title = (header[1] ?? "").toLowerCase();
+      // Only the first function summary section is parsed so the
+      // File:function and Function:file views are never double counted.
+      inFunctionSummary =
+        !functionSummaryTaken && title.includes("function summary");
+      if (inFunctionSummary) {
+        functionSummaryTaken = true;
+      }
+      continue;
+    }
+    const totals = PROGRAM_TOTALS.exec(line);
+    if (totals !== null) {
+      refs += num(totals[1] ?? "0");
+      continue;
+    }
+    if (inFunctionSummary) {
+      const trimmed = line.trim();
+      // Group headers (`< count file:`) and location-qualified rows
+      // (`> count fn:file`) belong to the aggregate views, not leaf costs.
+      if (trimmed === "" || trimmed.startsWith("<") || trimmed.startsWith(">")) {
+        continue;
+      }
+      const row = NEW_FN_ROW.exec(line);
+      if (row === null) {
+        continue;
+      }
+      const fn = (row[2] ?? "").trim();
+      if (fn === "" || /^[-=]+$/.test(fn) || /^Ir_/.test(fn) || /^\S+:$/.test(fn)) {
+        continue;
+      }
+      const cost = num(row[1] ?? "0");
+      functions.push({
+        function: fn,
+        inclusiveMs: cost,
+        selfMs: cost,
+        calls: 0,
+      });
+      continue;
+    }
     const summary = SUMMARY_LINE.exec(line.trim());
     if (summary !== null) {
       const kind = (summary[2] ?? "").toLowerCase();
