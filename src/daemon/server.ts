@@ -13,6 +13,7 @@
 import process from "node:process";
 import crypto from "node:crypto";
 import { SessionManager } from "../session/manager.js";
+import { PACKAGE_VERSION } from "../version.js";
 import { getRegisteredProtocols } from "../protocol/client.js";
 import type { DebugConfig, DebugEvent } from "../types/index.js";
 import { mapBreakpointLocationToRemote, sourceMapFromConfig } from "../types/config.js";
@@ -661,6 +662,7 @@ export class DaemonServer {
         }
         return {
           protocolVersion: PROTOCOL_VERSION,
+          packageVersion: PACKAGE_VERSION,
           protocols: getRegisteredProtocols(),
         };
       }
@@ -679,6 +681,7 @@ export class DaemonServer {
           pid: process.pid,
           uptimeMs: Date.now() - this.startedAt,
           protocolVersion: PROTOCOL_VERSION,
+          packageVersion: PACKAGE_VERSION,
           protocols: getRegisteredProtocols(),
           currentSessionId: this.manager.getCurrentSessionId(),
           idleTimeoutMs: this.idleTimeoutMs,

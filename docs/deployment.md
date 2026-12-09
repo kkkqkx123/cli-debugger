@@ -20,7 +20,11 @@ npm install cli-debugger
 npx -p cli-debugger dap --help
 ```
 
-包内容：`dist/` 编译产物（不含测试代码）、`examples/` 可运行示例（通过包自引用导入）、README。
+包内容：`dist/` 编译产物（不含测试代码）、`examples/` 可运行示例（通过包自引用导入）、`skills/debug-service/` 用户向调试 skill、README。
+
+## 集成商调用约定
+
+外部集成通过命令名 `dap` 解析可执行体，不在调用点拼接解释器加脚本路径。全局安装与项目安装均落在 PATH 解析；免安装的 npx 形态只用于开发联调，不用于受监管的常驻进程（临时缓存路径不稳定、首次使用需要网络、版本浮动）。版本探针执行 `dap version --json`，返回包版本、daemon 协议版本与运行时信息；不要用运行时版本代替包版本做版本判断。
 
 ## CLI 使用
 

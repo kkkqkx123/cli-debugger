@@ -21,12 +21,14 @@ import {
 import type { RemoteSessionMeta } from "../daemon/index.js";
 import { resolveProjectSocketPath, resolveSocketPath } from "../ipc/index.js";
 import { context } from "./context.js";
+import { PACKAGE_VERSION } from "../version.js";
 import { setFormatControl, writeCliError, writeError } from "./formatter.js";
 import type { ContextField } from "./formatter.js";
 import { registerBreakpointCommands } from "./commands/breakpoints.js";
 import { registerDaemonCommands } from "./commands/daemon.js";
 import { registerExecutionCommands } from "./commands/execution.js";
 import { registerInspectionCommands } from "./commands/inspection.js";
+import { registerMetaCommands } from "./commands/meta.js";
 import { registerPerfCommands } from "./commands/perf/index.js";
 import { registerSessionCommands } from "./commands/session.js";
 
@@ -39,7 +41,7 @@ registerBuiltinProtocolsLazily();
 program
   .name("dap")
   .description("Multi-language debugging CLI")
-  .version("0.1.0")
+  .version(PACKAGE_VERSION)
   .option("--json", "Output in JSON format")
   .option("--context-lines <number>", "Number of source context lines", "5")
   .option("--no-color", "Disable ANSI colors (also honors NO_COLOR)")
@@ -213,6 +215,7 @@ registerSessionCommands(program);
 registerExecutionCommands(program);
 registerBreakpointCommands(program);
 registerInspectionCommands(program);
+registerMetaCommands(program);
 registerDaemonCommands(program);
 
 // ─── perf - Performance analysis ────────────────────────────────────────────

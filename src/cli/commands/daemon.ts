@@ -98,6 +98,7 @@ daemonCmd
         socketPath: string;
         sessions: Array<{ id: string; protocol: string; target: string }>;
         protocols?: string[];
+        packageVersion?: string;
         currentSessionId?: string;
         bufferedEvents?: Record<string, number>;
         droppedEvents?: number;
@@ -117,6 +118,9 @@ daemonCmd
 
       writeResult("Status", "running", context.outputMode);
       writeResult("PID", String(status.pid), context.outputMode);
+      if (status.packageVersion) {
+        writeResult("Version", status.packageVersion, context.outputMode);
+      }
       writeResult("Uptime", `${Math.round(status.uptimeMs / 1000)}s`, context.outputMode);
       writeResult("Socket", status.socketPath, context.outputMode);
       writeResult("Sessions", String(status.sessions.length), context.outputMode);

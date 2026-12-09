@@ -116,6 +116,7 @@
   "files": [
     "dist",
     "examples",
+    "skills/debug-service",
     "README.md"
   ]
 }

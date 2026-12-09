@@ -1,0 +1,51 @@
+---
+name: debug-service
+description: Use the dap debugger for live debugging sessions, read-only state snapshots and performance sampling. Load when the task needs breakpoints, stepping, variable inspection or perf data from a running target.
+version: 0.1.0
+---
+
+# Debug Service Skill
+
+User-facing skill for orchestrating dap debugging sessions. Protocol internals live in the repo developer guides; this skill covers when to use it, in what order, and how to classify failures.
+
+## When to use
+
+- Breakpoints, stepping, continue, variable inspection on a running target.
+- Read-only snapshots (threads, stack, variables, version, capabilities).
+- One-shot performance sampling.
+
+## Prerequisites
+
+- Run `scripts/check-env.mjs` first; proceed only when all checks pass.
+- Resolve the debugger by command name `dap`. Never synthesize an interpreter-plus-script-path prefix at the call site.
+- Remote targets attach only, or forward ports to loopback first. Never expose a local daemon as a cross-machine gateway.
+
+## Session lifecycle
+
+Order: launch, breakpoint, continue, await stop, inspect, stop. Every await carries a timeout; the caller budget caps the backend budget. Each wait consumes only events newer than its watermark.
+
+Read-only snapshots need no session persistence; one call returns. Breakpoint plus continue plus await must share one daemon session. The daemon process owns the session, not the calling process.
+
+## Verb selection
+
+- Prefer read-only verbs for state and snapshots: version, threads, stack, variables, perf sampling.
+- Stateful work converges on a few verbs: breakpoint, continue, step, pause, await stop, stop session.
+- Expression evaluation may execute target code; treat it as a write, never use it on read-only paths.
+
+## Failure classification
+
+- Unavailable: no response, timeout, nonzero backend exit, failed probe. Wait and back off; no tight retry loops. Fail fast while the breaker is open.
+- Rejected: bad parameters, unknown session, unknown breakpoint, unsupported operation. Fix the request; do not retry it unchanged.
+- Protocol: undecodable output, version mismatch, missing envelope fields. Stop and reconcile both ends; do not retry.
+- Credential: refused authentication, out-of-scope project. Check credentials and scope; retrying is pointless.
+
+## Scripts
+
+- `scripts/dap-call.mjs`: version-locked thin caller. Resolves the executable, forwards stable subcommands, passes the envelope through untouched.
+- `scripts/check-env.mjs`: precondition checker. Reports availability with a fix direction on failure.
+
+## References
+
+- `references/protocol-selection.md`: target type to protocol and launch mapping.
+- `references/error-mapping.md`: debugger errors to the four classes.
+- `examples/debugging-session.md`: one complete breakpoint session.
