@@ -9,7 +9,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { findExecutable } from "../capability.js";
+import { resolveExecutable } from "../runners/executable.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
@@ -29,8 +29,9 @@ export function resolveValgrindExecutable(
   name: string,
   options: RunValgrindOptions = {},
 ): string | undefined {
-  return findExecutable(name, {
+  return resolveExecutable(name, {
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
 }
 

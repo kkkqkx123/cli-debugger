@@ -2,7 +2,7 @@
  * traceAnalysis composition — Go runtime/trace scheduling analysis
  */
 
-import type { PerfConfig } from "../../types/config.js";
+import type { PerfComposeDeps } from "./deps.js";
 import type { Finding, PerfTarget, TraceAnalysisResult } from "../types/index.js";
 
 /** Options for traceAnalysis */
@@ -15,7 +15,7 @@ export interface TraceAnalysisComposeOptions {
 export async function traceAnalysis(
   target: PerfTarget,
   options: TraceAnalysisComposeOptions = {},
-  deps: { config?: Partial<PerfConfig> } = {},
+  deps: PerfComposeDeps = {},
 ): Promise<TraceAnalysisResult> {
   const config = deps.config ?? {};
   const { GoTraceProfiler } = await import("../profilers/go-trace.js");

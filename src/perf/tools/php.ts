@@ -9,7 +9,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
-import { findExecutable } from "../capability.js";
+import { resolveExecutable as resolveToolExecutable } from "../runners/executable.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
@@ -24,14 +24,15 @@ export interface PhpToolOptions {
   runner?: ExternalCommandRunner;
 }
 
-function resolveExecutable(name: string, options: PhpToolOptions): string | undefined {
-  return findExecutable(name, {
+function resolvePhpExecutable(name: string, options: PhpToolOptions): string | undefined {
+  return resolveToolExecutable(name, {
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
 }
 
 function requireExecutable(name: string, options: PhpToolOptions): string {
-  const executable = resolveExecutable(name, options);
+  const executable = resolvePhpExecutable(name, options);
   if (executable === undefined) {
     throw new PerfError(
       PerfErrorCode.ToolNotFound,
@@ -78,7 +79,7 @@ export function ensurePhpTarget(target: PerfTarget): void {
 export async function checkPhpSpyAttach(
   options: PhpToolOptions = {},
 ): Promise<{ available: boolean; reason?: string; suggestions: string[] }> {
-  if (resolveExecutable("phpspy", options) === undefined) {
+  if (resolvePhpExecutable("phpspy", options) === undefined) {
     return {
       available: false,
       reason: "Executable 'phpspy' was not found",
@@ -127,7 +128,9 @@ export async function expandFpmWorkers(
   }
 
   if (workers.size === 0) {
-    const pgrep = findExecutable("pgrep");
+    const pgrep = resolveToolExecutable("pgrep", {
+      ...(options.runner === undefined ? {} : { runner: options.runner }),
+    });
     if (pgrep !== undefined) {
       try {
         const result = await (options.runner ?? new LocalCommandRunner()).run(

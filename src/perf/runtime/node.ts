@@ -9,7 +9,7 @@ import type { RuntimeProfilerProvider } from "./provider.js";
 export const nodeRuntimeProvider: RuntimeProfilerProvider = {
   runtime: "js",
   async cpu(target, options, context) {
-    return new NodeProfiler({ config: context.config }).cdpCpuProfile(target, {
+    return new NodeProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).cdpCpuProfile(target, {
       ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
     });
   },
@@ -17,7 +17,7 @@ export const nodeRuntimeProvider: RuntimeProfilerProvider = {
     if (options.traceGcLog === undefined) {
       return null;
     }
-    const events = await new NodeProfiler({ config: context.config }).parseGcLog(
+    const events = await new NodeProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).parseGcLog(
       options.traceGcLog,
     );
     const totalPauseMs = events.reduce((sum, event) => sum + event.pauseMs, 0);

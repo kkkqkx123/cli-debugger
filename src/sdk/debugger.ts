@@ -46,7 +46,7 @@ import { createAssert } from "./assert/index.js";
 import type { AssertModule } from "./assert/index.js";
 import { createFormat } from "./format/index.js";
 import type { FormatModule } from "./format/index.js";
-import { supportsPerf } from "../perf/index.js";
+import { supportsPerf } from "../perf/capability.js";
 import { createPerfClient } from "./perf/index.js";
 import type { PerfClient } from "./perf/index.js";
 import { ConfigBuilder } from "./config/builder.js";
@@ -1708,6 +1708,27 @@ export class Debugger {
    * ```
    */
   get perf(): PerfClient {
+    return this.ensurePerfClient();
+  }
+
+  /**
+   * Lazily obtain the performance client.
+   *
+   * Preferred over the eager `perf` getter for callers that can await: it
+   * keeps the intent explicit and gives the SDK room to defer loading the
+   * perf domain in a future release.
+   *
+   * @example
+   * ```ts
+   * const perf = await dbg.perfAsync();
+   * const report = await perf.checkup(await perf.resolve());
+   * ```
+   */
+  async perfAsync(): Promise<PerfClient> {
+    return this.ensurePerfClient();
+  }
+
+  private ensurePerfClient(): PerfClient {
     if (!this._perf) {
       const sessionId = this.manager.getCurrentSessionId() ?? undefined;
       this._perf = createPerfClient({

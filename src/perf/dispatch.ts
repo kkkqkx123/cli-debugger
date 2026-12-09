@@ -34,49 +34,104 @@ const TARGET_FREE_CAPABILITIES: readonly string[] = [
   "rust.bench",
 ];
 
+/** Remote execution kind for capability gating */
+export type RemoteRunnerKind = "ssh" | "daemon";
+
+/** How a capability behaves when executed through a remote runner */
+export interface RemoteSupport {
+  /** Allowed through an SSH endpoint (commands run on the target host) */
+  ssh: boolean;
+  /** Allowed through a daemon that owns the target */
+  daemon: boolean;
+  /** Routes commands through the injected ExternalCommandRunner */
+  runner: boolean;
+  /** Reads artifacts produced on the target host (needs runner.readFile) */
+  artifacts?: boolean;
+  /** Endpoint-based sampling (CDP / pprof / JMX): no runner or local files */
+  endpoint?: boolean;
+}
+
 /**
- * Capabilities that actually route external commands through the injected
- * ExternalCommandRunner (SSH / daemon). Kept in sync with the runner injection
- * points in PerfAnalyzer (rust/dotnet/ruby/php/native + cpu symbolization).
- * Anything outside this set executes locally even when a remote runner is set,
- * so PerfClient.run refuses to pretend otherwise.
+ * Remote execution support table.
+ *
+ * `ssh` / `daemon` describe whether the capability can run remotely at all.
+ * Command-based capabilities require `runner`; endpoint-based ones reach the
+ * target directly and need no runner. File-producing capabilities are only
+ * enabled once artifact reads go through `runner.readFile` (R1).
  */
-const REMOTE_RUNNER_CAPABILITIES: readonly string[] = [
-  "cpu.stat",
-  "cpu.c2c",
-  "cpu.async",
-  "syscall.summary",
-  "vm.jinfo",
-  "vm.nmt",
-  "vm.jattach",
-  "python.dump",
-  "python.record",
-  "python.instrument",
-  "python.scalene",
-  "python.line",
-  "rust.cpu",
-  "rust.heap",
-  "rust.flame",
-  "rust.bench",
-  "dotnet.cpu",
-  "dotnet.heap",
-  "dotnet.gc",
-  "dotnet.threads",
-  "dotnet.counters",
-  "dotnet.dump",
-  "ruby.cpu",
-  "ruby.dump",
-  "ruby.memory",
-  "ruby.instrument",
-  "php.cpu",
-  "php.dump",
-  "php.memory",
-  "php.xdebug",
-  "native.cachegrind",
-  "native.helgrind",
-  "native.symbols",
-  "native.gdbstack",
-];
+export const REMOTE_SUPPORT: Readonly<Record<string, RemoteSupport>> = {
+  // Command-based sampling over stdout
+  "cpu.stat": { ssh: true, daemon: true, runner: true },
+  "cpu.offcpu": { ssh: true, daemon: true, runner: true },
+  "cpu.c2c": { ssh: true, daemon: true, runner: true },
+  "syscall.summary": { ssh: true, daemon: true, runner: true },
+  "vm.jinfo": { ssh: true, daemon: true, runner: true },
+  "vm.nmt": { ssh: true, daemon: true, runner: true },
+  "vm.jattach": { ssh: true, daemon: true, runner: true },
+  "python.dump": { ssh: true, daemon: true, runner: true },
+  "python.instrument": { ssh: true, daemon: true, runner: true },
+  "python.scalene": { ssh: true, daemon: true, runner: true },
+  "python.line": { ssh: true, daemon: true, runner: true },
+  "rust.cpu": { ssh: true, daemon: true, runner: true },
+  "rust.heap": { ssh: true, daemon: true, runner: true },
+  "rust.flame": { ssh: true, daemon: true, runner: true },
+  "dotnet.cpu": { ssh: true, daemon: true, runner: true },
+  "dotnet.heap": { ssh: true, daemon: true, runner: true },
+  "dotnet.gc": { ssh: true, daemon: true, runner: true },
+  "dotnet.threads": { ssh: true, daemon: true, runner: true },
+  "dotnet.counters": { ssh: true, daemon: true, runner: true },
+  "dotnet.dump": { ssh: true, daemon: true, runner: true },
+  "ruby.cpu": { ssh: true, daemon: true, runner: true },
+  "ruby.dump": { ssh: true, daemon: true, runner: true },
+  "php.cpu": { ssh: true, daemon: true, runner: true },
+  "php.dump": { ssh: true, daemon: true, runner: true },
+  "native.symbols": { ssh: true, daemon: true, runner: true },
+  "native.gdbstack": { ssh: true, daemon: true, runner: true },
+
+  // Command-based sampling that reads an artifact produced on the target
+  "cpu.profile": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "cpu.async": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "mem.heap": { ssh: true, daemon: true, runner: true },
+  "mem.histo": { ssh: true, daemon: true, runner: true },
+  "mem.dump": { ssh: false, daemon: true, runner: true },
+  "mem.diff": { ssh: true, daemon: true, runner: true },
+  "mem.profile": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "thread.dump": { ssh: true, daemon: true, runner: true },
+  "thread.hang": { ssh: true, daemon: true, runner: true },
+  "thread.lock": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "gc.sample": { ssh: true, daemon: true, runner: true },
+  "gc.jfr": { ssh: true, daemon: true, runner: true },
+  "trace.run": { ssh: true, daemon: true, runner: true },
+  "io.profile": { ssh: true, daemon: true, runner: true },
+  "system.snapshot": { ssh: true, daemon: true, runner: true },
+  "checkup": { ssh: true, daemon: true, runner: true },
+  "baseline": { ssh: true, daemon: true, runner: true },
+  "python.record": { ssh: true, daemon: true, runner: true, artifacts: true },
+
+  // Benchmarks keep their artifacts on the host; local scanning is not remote-safe
+  "go.bench": { ssh: false, daemon: false, runner: true },
+  "rust.bench": { ssh: false, daemon: false, runner: true },
+
+  // Endpoint-based sampling: no runner, no local artifact reads
+  "go.cpu": { ssh: true, daemon: true, runner: false, endpoint: true },
+  "go.heap": { ssh: true, daemon: true, runner: false, endpoint: true },
+  "go.goroutine": { ssh: true, daemon: true, runner: false, endpoint: true },
+  "go.block": { ssh: true, daemon: true, runner: false, endpoint: true },
+  "go.mutex": { ssh: true, daemon: true, runner: false, endpoint: true },
+  "go.trace": { ssh: true, daemon: true, runner: false, endpoint: true },
+  "node.cpu": { ssh: true, daemon: true, runner: false, endpoint: true },
+  "node.heap": { ssh: true, daemon: true, runner: false, endpoint: true },
+  "node.report": { ssh: true, daemon: true, runner: false, endpoint: true },
+  "node.loop": { ssh: true, daemon: true, runner: false, endpoint: true },
+  "node.snapshot": { ssh: true, daemon: true, runner: false, endpoint: true },
+  "node.gc": { ssh: false, daemon: false, runner: false },
+  "ruby.memory": { ssh: false, daemon: false, runner: false },
+  "ruby.instrument": { ssh: false, daemon: false, runner: false },
+  "php.memory": { ssh: false, daemon: false, runner: false },
+  "php.xdebug": { ssh: false, daemon: false, runner: false },
+  "native.cachegrind": { ssh: false, daemon: false, runner: false },
+  "native.helgrind": { ssh: false, daemon: false, runner: false },
+};
 
 /** Whether a capability needs a resolved performance target */
 export function capabilityNeedsTarget(name: string): boolean {
@@ -85,7 +140,33 @@ export function capabilityNeedsTarget(name: string): boolean {
 
 /** Whether a capability honors an injected remote (SSH / daemon) runner */
 export function capabilitySupportsRemoteRunner(name: string): boolean {
-  return REMOTE_RUNNER_CAPABILITIES.includes(name);
+  return REMOTE_SUPPORT[name]?.runner === true;
+}
+
+/** Whether a capability can execute through the given remote runner kind */
+export function capabilitySupportsRemote(name: string, kind: RemoteRunnerKind): boolean {
+  const support = REMOTE_SUPPORT[name];
+  if (support === undefined) {
+    return false;
+  }
+  return kind === "ssh" ? support.ssh : support.daemon;
+}
+
+/** Build the explicit error raised when a remote runner cannot run a capability */
+export function unsupportedRemoteError(name: string, kind: RemoteRunnerKind): PerfError {
+  return new PerfError(
+    PerfErrorCode.UnsupportedPlatform,
+    `Capability '${name}' cannot run through an ${kind === "ssh" ? "SSH" : "daemon"} runner`,
+    kind === "ssh"
+      ? [
+          "Use an endpoint-based target (pprof, CDP or JMX) for remote sampling,",
+          "run the capability on the target host, or remove the SSH runner to sample locally.",
+        ]
+      : [
+          "Run the capability on the target host, or use a supported capability.",
+          "Endpoint-based targets (pprof / CDP / JMX) work without a runner.",
+        ],
+  );
 }
 
 /** Options accepted by dispatchPerfCapability. Numeric values are resolved. */
@@ -206,7 +287,10 @@ export async function dispatchPerfCapability(
       const { resolveRuntimeProvider } = await import("./runtime/index.js");
       const provider = resolveRuntimeProvider(t.runtime);
       if (provider?.offCpu !== undefined) {
-        const provided = await provider.offCpu(t, { durationMs }, { config: analyzer.config });
+        const provided = await provider.offCpu(t, { durationMs }, {
+          config: analyzer.config,
+          ...(analyzer.commandRunner === undefined ? {} : { runner: analyzer.commandRunner }),
+        });
         if (provided !== null) {
           return provided;
         }

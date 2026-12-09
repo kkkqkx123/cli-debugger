@@ -17,9 +17,10 @@ import {
 import { runPerfStat } from "../tools/perf.js";
 import type { AsyncCommandHandle } from "../runners/runner.js";
 import { LocalCommandRunner } from "../runners/runner.js";
+import { resolveExecutable } from "../runners/executable.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
-import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
+import { removeArtifact } from "../artifacts.js";
 import type { CpuProfile, PerfEventCounters, PerfTarget } from "../types/index.js";
 
 /** Options for CpuProfiler */
@@ -109,14 +110,12 @@ export class CpuProfiler {
         durationMs,
       });
       if (this.config.keepArtifacts !== true) {
-        const { default: fs } = await import("node:fs/promises");
-        await fs.unlink(dataFile).catch(() => undefined);
+        await removeArtifact(this.runner, dataFile);
       }
       return profile;
     } catch (error) {
       if (this.config.keepArtifacts !== true) {
-        const { default: fs } = await import("node:fs/promises");
-        await fs.unlink(dataFile).catch(() => undefined);
+        await removeArtifact(this.runner, dataFile);
       }
       throw error;
     }
@@ -130,9 +129,9 @@ export class CpuProfiler {
   /** Live `perf top` sampling; returns a cancellable handle */
   async top(target: PerfTarget, _options: CpuTopOptions = {}): Promise<AsyncCommandHandle> {
     const executable =
-      findExecutable("perf", {
+      resolveExecutable("perf", {
         ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
-      ...(this.runner === undefined ? {} : { runner: this.runner }),
+        ...(this.runner === undefined ? {} : { runner: this.runner }),
       }) ?? "perf";
     if (process.platform !== "linux") {
       throw new PerfError(

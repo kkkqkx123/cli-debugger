@@ -7,6 +7,7 @@
 import type { PerfConfig } from "../../../types/config.js";
 import type { CheckupReport, Degradation, PerfTarget } from "../../types/index.js";
 import type { RuntimeProfilerProvider } from "../../runtime/provider.js";
+import type { ExternalCommandRunner } from "../../runners/runner.js";
 import type { CheckupOptions } from "./context.js";
 import { degradation } from "./context.js";
 
@@ -17,8 +18,9 @@ export async function collectFromProvider(
   options: CheckupOptions,
   config: Partial<PerfConfig>,
   provider: RuntimeProfilerProvider,
+  runner?: ExternalCommandRunner,
 ): Promise<void> {
-  const context = { config };
+  const context = { config, ...(runner === undefined ? {} : { runner }) };
   if (provider.cpu === undefined) {
     if (options.includeCpuProfile !== false) {
       degradations.push(
@@ -135,13 +137,14 @@ export async function collectJvm(
   target: PerfTarget,
   options: CheckupOptions,
   config: Partial<PerfConfig>,
+  runner?: ExternalCommandRunner,
 ): Promise<void> {
   const { HeapAnalyzer } = await import("../../analysis/heap.js");
   const { ThreadDumper } = await import("../../analysis/threads.js");
   const { GcMonitor } = await import("../../analysis/gc.js");
-  const heap = new HeapAnalyzer({ config });
-  const threads = new ThreadDumper({ config });
-  const gc = new GcMonitor({ config });
+  const heap = new HeapAnalyzer({ config, ...(runner === undefined ? {} : { runner }) });
+  const threads = new ThreadDumper({ config, ...(runner === undefined ? {} : { runner }) });
+  const gc = new GcMonitor({ config, ...(runner === undefined ? {} : { runner }) });
   try {
     report.sections.memory = (await heap.inspect(target)).histogram as unknown as CheckupReport["sections"]["memory"];
   } catch (error) {
@@ -196,7 +199,7 @@ export async function collectJvm(
     );
   }
   if (options.includeCpuProfile !== false) {
-    await collectCpu(report, degradations, target, options, config);
+    await collectCpu(report, degradations, target, options, config, runner);
   }
 }
 
@@ -206,9 +209,10 @@ export async function collectGo(
   target: PerfTarget,
   options: CheckupOptions,
   config: Partial<PerfConfig>,
+  runner?: ExternalCommandRunner,
 ): Promise<void> {
   const { GoProfiler } = await import("../../profilers/go.js");
-  const go = new GoProfiler({ config });
+  const go = new GoProfiler({ config, ...(runner === undefined ? {} : { runner }) });
   try {
     const detected = await go.detect(target);
     if (!detected.enabled) {
@@ -278,9 +282,10 @@ export async function collectPython(
   target: PerfTarget,
   options: CheckupOptions,
   config: Partial<PerfConfig>,
+  runner?: ExternalCommandRunner,
 ): Promise<void> {
   const { PythonProfiler } = await import("../../profilers/python.js");
-  const python = new PythonProfiler({ config });
+  const python = new PythonProfiler({ config, ...(runner === undefined ? {} : { runner }) });
   try {
     report.sections.threads = (await python.dump(target)) as unknown as CheckupReport["sections"]["threads"];
   } catch (error) {
@@ -356,6 +361,7 @@ export async function collectNative(
   target: PerfTarget,
   options: CheckupOptions,
   config: Partial<PerfConfig>,
+  runner?: ExternalCommandRunner,
 ): Promise<void> {
   degradations.push(
     degradation(
@@ -376,9 +382,9 @@ export async function collectNative(
       "GC metrics do not apply to native targets",
     ),
   );
-  await collectCpu(report, degradations, target, options, config);
+  await collectCpu(report, degradations, target, options, config, runner);
   const { SystemProbe } = await import("../../analysis/system.js");
-  const probe = new SystemProbe({ config });
+  const probe = new SystemProbe({ config, ...(runner === undefined ? {} : { runner }) });
   try {
     report.sections.io = await probe.io(target, { durationMs: 2000, includeSyscalls: false });
   } catch (error) {
@@ -394,12 +400,13 @@ export async function collectCpu(
   target: PerfTarget,
   options: CheckupOptions,
   config: Partial<PerfConfig>,
+  runner?: ExternalCommandRunner,
 ): Promise<void> {
   if (options.includeCpuProfile === false) {
     return;
   }
   const { CpuProfiler } = await import("../../analysis/cpu.js");
-  const cpu = new CpuProfiler({ config });
+  const cpu = new CpuProfiler({ config, ...(runner === undefined ? {} : { runner }) });
   try {
     report.sections.cpu = await cpu.profile(target, {
       durationMs: options.cpuDurationMs ?? 5000,

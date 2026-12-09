@@ -9,7 +9,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { findExecutable } from "../capability.js";
+import { resolveExecutable as resolveToolExecutable } from "../runners/executable.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
@@ -52,14 +52,15 @@ export function ensureRubyTarget(target: PerfTarget): void {
   }
 }
 
-function resolveExecutable(name: string, options: RubyToolOptions): string | undefined {
-  return findExecutable(name, {
+function resolveRubyExecutable(name: string, options: RubyToolOptions): string | undefined {
+  return resolveToolExecutable(name, {
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
 }
 
 function requireExecutable(name: string, options: RubyToolOptions): string {
-  const executable = resolveExecutable(name, options);
+  const executable = resolveRubyExecutable(name, options);
   if (executable === undefined) {
     throw new PerfError(
       PerfErrorCode.ToolNotFound,
@@ -95,7 +96,7 @@ function attachError(tool: string, detail: string, permission: boolean): PerfErr
 export async function checkRbSpyAttach(
   options: RubyToolOptions = {},
 ): Promise<{ available: boolean; reason?: string; suggestions: string[] }> {
-  if (resolveExecutable("rbspy", options) === undefined) {
+  if (resolveRubyExecutable("rbspy", options) === undefined) {
     return {
       available: false,
       reason: "Executable 'rbspy' was not found",
@@ -346,8 +347,8 @@ export async function runMemoryProfiler(
     );
   }
   const executable =
-    resolveExecutable("memory_profiler", options) ??
-    resolveExecutable("ruby-memory-profiler", options);
+    resolveRubyExecutable("memory_profiler", options) ??
+    resolveRubyExecutable("ruby-memory-profiler", options);
   if (executable === undefined) {
     throw new PerfError(
       PerfErrorCode.ToolNotFound,

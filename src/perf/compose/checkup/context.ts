@@ -5,6 +5,7 @@
  */
 
 import type { PerfConfig } from "../../../types/config.js";
+import type { ExternalCommandRunner } from "../../runners/runner.js";
 import type { CheckupReport, Degradation, Finding } from "../../types/index.js";
 import type { RuleContext } from "../rules.js";
 
@@ -22,6 +23,7 @@ export interface CheckupOptions {
 
 export interface CheckupDeps {
   config?: Partial<PerfConfig>;
+  runner?: ExternalCommandRunner;
 }
 
 export function degradation(

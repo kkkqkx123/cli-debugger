@@ -7,6 +7,7 @@
  */
 
 import type { PerfConfig } from "../types/config.js";
+import type { ExternalCommandRunner } from "./runners/runner.js";
 import type { PerfTarget } from "./types/index.js";
 import { SystemProbe } from "./analysis/system.js";
 import { GcMonitor } from "./analysis/gc.js";
@@ -45,6 +46,8 @@ export interface PerfWatchOptions {
   maxPoints?: number;
   alerts?: string[];
   config?: Partial<PerfConfig>;
+  /** Command runner for daemon execution */
+  runner?: ExternalCommandRunner;
   signal?: AbortSignal;
   onPoint?: (point: TimelinePoint) => void;
   /** When set, sampling runs through this executor instead of locally */
@@ -324,8 +327,16 @@ export async function runWatch(
   const useGc = signals.some((entry) => entry === "gc" || entry === "gcpause");
   const rules = alertExpressions.map(parseAlert);
 
-  const system = new SystemProbe(options.config === undefined ? {} : { config: options.config });
-  const gc = useGc && target.runtime === "jvm" ? new GcMonitor(options.config === undefined ? {} : { config: options.config }) : undefined;
+  const system = new SystemProbe({
+    ...(options.config === undefined ? {} : { config: options.config }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
+  });
+  const gc = useGc && target.runtime === "jvm"
+    ? new GcMonitor({
+        ...(options.config === undefined ? {} : { config: options.config }),
+        ...(options.runner === undefined ? {} : { runner: options.runner }),
+      })
+    : undefined;
   const degradations: Degradation[] = [];
   if (useGc && gc === undefined) {
     degradations.push({

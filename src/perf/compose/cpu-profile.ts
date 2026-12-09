@@ -55,7 +55,7 @@ export async function cpuProfile(
         ...(options.outputDir === undefined ? {} : { outputDir: options.outputDir }),
         ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       },
-      { config },
+      { config, ...(deps.runner === undefined ? {} : { runner: deps.runner }) },
     );
     if (provided !== null) {
       profile = provided;

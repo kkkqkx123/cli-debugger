@@ -7,6 +7,8 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
+import type { PerfComposeDeps } from "./deps.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { Finding, HangAnalysisResult, PerfTarget, ThreadDump } from "../types/index.js";
 
 /** Options for hangAnalysis */
@@ -20,14 +22,15 @@ export interface HangAnalysisComposeOptions {
 export async function hangAnalysis(
   target: PerfTarget,
   options: HangAnalysisComposeOptions = {},
-  deps: { config?: Partial<PerfConfig> } = {},
+  deps: PerfComposeDeps = {},
 ): Promise<HangAnalysisResult> {
   const config = deps.config ?? {};
+  const runner = deps.runner;
   const samples = options.samples ?? 3;
   const intervalMs = options.intervalMs ?? 3000;
   const findings: Finding[] = [];
 
-  const dumps = await collectDumps(target, samples, intervalMs, config);
+  const dumps = await collectDumps(target, samples, intervalMs, config, runner);
   const verdict = classifyDumps(dumps);
 
   const blockedThreads = verdict.blocked;
@@ -44,7 +47,7 @@ export async function hangAnalysis(
   if (target.runtime === "jvm" && (verdict.kind === "spinning" || verdict.kind === "unknown")) {
     try {
       const { JvmProfiler } = await import("../profilers/jvm.js");
-      const wall = await new JvmProfiler({ config }).wall(target, {
+      const wall = await new JvmProfiler({ config, ...(runner === undefined ? {} : { runner }) }).wall(target, {
         durationMs: options.cpuProbeMs ?? 2000,
       });
       if (wall.totalOffCpuMs > 0 && verdict.kind === "spinning") {
@@ -71,14 +74,15 @@ async function collectDumps(
   samples: number,
   intervalMs: number,
   config: Partial<PerfConfig>,
+  runner: ExternalCommandRunner | undefined,
 ): Promise<ThreadDump[]> {
   if (target.runtime === "jvm") {
     const { ThreadDumper } = await import("../analysis/threads.js");
-    return new ThreadDumper({ config }).series(target, { count: samples, intervalMs });
+    return new ThreadDumper({ config, ...(runner === undefined ? {} : { runner }) }).series(target, { count: samples, intervalMs });
   }
   if (target.runtime === "go") {
     const { GoProfiler } = await import("../profilers/go.js");
-    const go = new GoProfiler({ config });
+    const go = new GoProfiler({ config, ...(runner === undefined ? {} : { runner }) });
     const dumps: ThreadDump[] = [];
     for (let index = 0; index < samples; index += 1) {
       const goroutines = await go.goroutine(target);
@@ -106,7 +110,7 @@ async function collectDumps(
   }
   if (target.runtime === "python") {
     const { PythonProfiler } = await import("../profilers/python.js");
-    const python = new PythonProfiler({ config });
+    const python = new PythonProfiler({ config, ...(runner === undefined ? {} : { runner }) });
     const dumps: ThreadDump[] = [];
     for (let index = 0; index < samples; index += 1) {
       const stacks = await python.dump(target);

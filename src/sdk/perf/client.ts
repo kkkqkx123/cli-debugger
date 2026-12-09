@@ -41,9 +41,10 @@ import { PerfError, PerfErrorCode } from "../../perf/errors.js";
 import {
   dispatchPerfCapability,
   capabilityNeedsTarget,
-  capabilitySupportsRemoteRunner,
+  capabilitySupportsRemote,
+  unsupportedRemoteError,
 } from "../../perf/dispatch.js";
-import type { DispatchOptions } from "../../perf/dispatch.js";
+import type { DispatchOptions, RemoteRunnerKind } from "../../perf/dispatch.js";
 import type { PerfConfig } from "../../types/config.js";
 import type {
   BaselineResult,
@@ -287,15 +288,14 @@ export class PerfClient {
     } else if (target !== undefined) {
       resolved = await this.resolve(target);
     }
-    if (this.runnerInstance instanceof SshCommandRunner && !capabilitySupportsRemoteRunner(capabilityName)) {
-      throw new PerfError(
-        PerfErrorCode.UnsupportedPlatform,
-        `Capability '${capabilityName}' cannot run through an SSH runner`,
-        [
-          "Use an endpoint-based target (pprof, CDP or JMX) for remote sampling,",
-          "run the capability on the target host, or remove the SSH runner to sample locally.",
-        ],
-      );
+    const remoteKind: RemoteRunnerKind | undefined =
+      this.runnerInstance instanceof SshCommandRunner
+        ? "ssh"
+        : this.runnerInstance instanceof DaemonCommandRunner
+          ? "daemon"
+          : undefined;
+    if (remoteKind !== undefined && needsTarget && !capabilitySupportsRemote(capabilityName, remoteKind)) {
+      throw unsupportedRemoteError(capabilityName, remoteKind);
     }
     const exec = (): Promise<unknown> =>
       dispatchPerfCapability(this.analyzerInstance, capabilityName, resolved, options);
@@ -453,6 +453,7 @@ export class PerfClient {
     const result = await runWatch(resolved, {
       ...options,
       config: options.config ?? this.config,
+      ...(this.runnerInstance === undefined ? {} : { runner: this.runnerInstance }),
       ...(useExecutor === undefined ? {} : { executor: useExecutor }),
       onPoint: (point) => {
         this.events.emitPoint(point);

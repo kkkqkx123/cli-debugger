@@ -5,7 +5,7 @@
  * and flags IO-bound workloads.
  */
 
-import type { PerfConfig } from "../../types/config.js";
+import type { PerfComposeDeps } from "./deps.js";
 import type { Finding, IoProfileResult, PerfTarget } from "../types/index.js";
 
 /** Options for ioProfile */
@@ -19,11 +19,12 @@ export interface IoProfileComposeOptions {
 export async function ioProfile(
   target: PerfTarget,
   options: IoProfileComposeOptions = {},
-  deps: { config?: Partial<PerfConfig> } = {},
+  deps: PerfComposeDeps = {},
 ): Promise<IoProfileResult> {
   const config = deps.config ?? {};
+  const runner = deps.runner;
   const { SystemProbe } = await import("../analysis/system.js");
-  const probe = new SystemProbe({ config });
+  const probe = new SystemProbe({ config, ...(runner === undefined ? {} : { runner }) });
   const profile = await probe.io(target, {
     durationMs: options.durationMs ?? 5000,
     includeSyscalls: options.includeSyscalls ?? true,

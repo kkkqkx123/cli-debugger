@@ -7,6 +7,8 @@ import {
   dispatchPerfCapability,
   capabilityNeedsTarget,
   capabilitySupportsRemoteRunner,
+  capabilitySupportsRemote,
+  REMOTE_SUPPORT,
 } from "../dispatch.js";
 import type { PerfAnalyzer } from "../analysis/analyzer.js";
 import type { PerfTarget } from "../types/index.js";
@@ -22,14 +24,25 @@ describe("capability metadata", () => {
     expect(capabilityNeedsTarget("go.cpu")).toBe(true);
   });
 
+  it("gates capabilities per remote runner kind", () => {
+    expect(capabilitySupportsRemote("cpu.profile", "ssh")).toBe(true);
+    expect(capabilitySupportsRemote("python.record", "ssh")).toBe(true);
+    expect(capabilitySupportsRemote("go.cpu", "ssh")).toBe(true);
+    expect(capabilitySupportsRemote("node.cpu", "ssh")).toBe(true);
+    expect(capabilitySupportsRemote("mem.dump", "ssh")).toBe(false);
+    expect(capabilitySupportsRemote("mem.dump", "daemon")).toBe(true);
+    expect(capabilitySupportsRemote("unknown.capability", "ssh")).toBe(false);
+    expect(Object.keys(REMOTE_SUPPORT).length).toBeGreaterThan(20);
+  });
+
   it("marks capabilities that honor a remote runner", () => {
     expect(capabilitySupportsRemoteRunner("rust.cpu")).toBe(true);
     expect(capabilitySupportsRemoteRunner("dotnet.heap")).toBe(true);
     expect(capabilitySupportsRemoteRunner("php.cpu")).toBe(true);
     expect(capabilitySupportsRemoteRunner("native.symbols")).toBe(true);
-    expect(capabilitySupportsRemoteRunner("cpu.profile")).toBe(false);
+    expect(capabilitySupportsRemoteRunner("cpu.profile")).toBe(true);
     expect(capabilitySupportsRemoteRunner("go.cpu")).toBe(false);
-    expect(capabilitySupportsRemoteRunner("mem.profile")).toBe(false);
+    expect(capabilitySupportsRemoteRunner("mem.profile")).toBe(true);
   });
 });
 

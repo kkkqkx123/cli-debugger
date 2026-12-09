@@ -5,7 +5,7 @@
  * runtime/metrics over HTTP. All paths converge on GcAnalysisResult.
  */
 
-import type { PerfConfig } from "../../types/config.js";
+import type { PerfComposeDeps } from "./deps.js";
 import type { Finding, GcAnalysisResult, PerfTarget } from "../types/index.js";
 import { resolveRuntimeProvider } from "../runtime/index.js";
 
@@ -20,9 +20,10 @@ export interface GcAnalysisComposeOptions {
 export async function gcAnalysis(
   target: PerfTarget,
   options: GcAnalysisComposeOptions = {},
-  deps: { config?: Partial<PerfConfig> } = {},
+  deps: PerfComposeDeps = {},
 ): Promise<GcAnalysisResult> {
   const config = deps.config ?? {};
+  const runner = deps.runner;
   const findings: Finding[] = [];
 
   if (target.remote === true && target.jmxEndpoint !== undefined) {
@@ -30,7 +31,7 @@ export async function gcAnalysis(
     const { GcMonitor } = await import("../analysis/gc.js");
     if (isJstatdEndpoint(target.jmxEndpoint)) {
       const endpoint = parseJstatdEndpoint(target.jmxEndpoint);
-      const stats = await new GcMonitor({ config }).sampleRemote(
+      const stats = await new GcMonitor({ config, ...(runner === undefined ? {} : { runner }) }).sampleRemote(
         { host: endpoint.host, port: endpoint.port, vmid: endpoint.vmid },
         { intervalMs: options.intervalMs ?? 1000, durationMs: options.durationMs ?? 10000 },
       );
@@ -57,7 +58,7 @@ export async function gcAnalysis(
         ...(options.intervalMs === undefined ? {} : { intervalMs: options.intervalMs }),
         ...(options.traceGcLog === undefined ? {} : { traceGcLog: options.traceGcLog }),
       },
-      { config },
+      { config, ...(runner === undefined ? {} : { runner }) },
     );
     if (provided !== null) {
       return provided;
@@ -66,7 +67,7 @@ export async function gcAnalysis(
 
   if (target.runtime === "jvm") {
     const { GcMonitor } = await import("../analysis/gc.js");
-    const stats = await new GcMonitor({ config }).sample(target, {
+    const stats = await new GcMonitor({ config, ...(runner === undefined ? {} : { runner }) }).sample(target, {
       intervalMs: options.intervalMs ?? 1000,
       durationMs: options.durationMs ?? 10000,
     });
@@ -103,7 +104,7 @@ export async function gcAnalysis(
 
   if (target.runtime === "go") {
     const { GoProfiler } = await import("../profilers/go.js");
-    const detected = await new GoProfiler({ config }).detect(target);
+    const detected = await new GoProfiler({ config, ...(runner === undefined ? {} : { runner }) }).detect(target);
     if (!detected.enabled) {
       throw new (await import("../errors.js")).PerfError(
         (await import("../errors.js")).PerfErrorCode.InvalidTarget,

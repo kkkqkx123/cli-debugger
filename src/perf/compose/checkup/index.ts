@@ -22,6 +22,7 @@ export async function performanceCheckup(
   deps: CheckupDeps = {},
 ): Promise<CheckupReport> {
   const config = deps.config ?? {};
+  const runner = deps.runner;
   const degradations: Degradation[] = [];
   const report: CheckupReport = {
     target,
@@ -71,17 +72,17 @@ export async function performanceCheckup(
     target.runtime === "js";
 
   if (provider !== undefined && !legacyRuntime) {
-    await collectFromProvider(report, degradations, target, options, config, provider);
+    await collectFromProvider(report, degradations, target, options, config, provider, runner);
   } else if (target.runtime === "jvm") {
-    await collectJvm(report, degradations, target, options, config);
+    await collectJvm(report, degradations, target, options, config, runner);
   } else if (target.runtime === "go") {
-    await collectGo(report, degradations, target, options, config);
+    await collectGo(report, degradations, target, options, config, runner);
   } else if (target.runtime === "python") {
-    await collectPython(report, degradations, target, options, config);
+    await collectPython(report, degradations, target, options, config, runner);
   } else if (target.runtime === "js") {
     await collectNode(report, degradations, target, options, config);
   } else {
-    await collectNative(report, degradations, target, options, config);
+    await collectNative(report, degradations, target, options, config, runner);
   }
 
   if (
@@ -89,7 +90,7 @@ export async function performanceCheckup(
     target.runtime !== "jvm" &&
     options.includeCpuProfile === true
   ) {
-    await collectCpu(report, degradations, target, options, config);
+    await collectCpu(report, degradations, target, options, config, runner);
   }
 
   const context = buildRuleContext(report);

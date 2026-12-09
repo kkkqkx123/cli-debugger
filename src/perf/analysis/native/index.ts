@@ -10,6 +10,8 @@
 
 import fs from "node:fs/promises";
 import type { PerfConfig } from "../../../types/config.js";
+import { readArtifactText, removeArtifact } from "../../artifacts.js";
+import { resolveExecutable } from "../../runners/executable.js";
 import { parseCachegrind } from "../../parsers/native/cachegrind.js";
 import { parseHelgrind } from "../../parsers/native/helgrind.js";
 import { parsePerfOffCpu } from "../../parsers/native/perf-offcpu.js";
@@ -106,14 +108,14 @@ export class NativeProfiler {
         : { toolPaths: this.toolPaths() }),
     });
     const { LocalCommandRunner } = await import("../../runners/runner.js");
-    const { findExecutable } = await import("../../capability.js");
     const annotate =
-      findExecutable("cg_annotate", {
+      resolveExecutable("cg_annotate", {
         ...(this.toolPaths() === undefined
           ? {}
           : { toolPaths: this.toolPaths() }),
+        ...(this.runner === undefined ? {} : { runner: this.runner }),
       }) ?? "cg_annotate";
-    const runner = new LocalCommandRunner();
+    const runner = this.runner ?? new LocalCommandRunner();
     const result = await runner.run(annotate, [file], {
       timeout: this.timeoutFor(options.timeout),
       rawArgs: true,
@@ -176,12 +178,10 @@ export class NativeProfiler {
           ? {}
           : { toolPaths: this.toolPaths() }),
       });
-      const { default: fs } = await import("node:fs/promises");
-      await fs.unlink(dataFile).catch(() => undefined);
+      await removeArtifact(this.runner, dataFile);
       return `${report.stdout}\n${report.stderr}`.trim();
     } catch (error) {
-      const { default: fs } = await import("node:fs/promises");
-      await fs.unlink(dataFile).catch(() => undefined);
+      await removeArtifact(this.runner, dataFile);
       throw error;
     }
   }
@@ -199,11 +199,11 @@ export class NativeProfiler {
         ["Pass the numeric PID of a running process."],
       );
     }
-    const { findExecutable } = await import("../../capability.js");
-    const gdb = findExecutable("gdb", {
+    const gdb = resolveExecutable("gdb", {
       ...(this.toolPaths() === undefined
         ? {}
         : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     if (gdb === undefined) {
       throw new PerfError(
@@ -294,11 +294,11 @@ export class NativeProfiler {
         );
       }
     }
-    const { findExecutable } = await import("../../capability.js");
-    const addr2line = findExecutable("addr2line", {
+    const addr2line = resolveExecutable("addr2line", {
       ...(this.toolPaths() === undefined
         ? {}
         : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     if (addr2line === undefined || options.binary === undefined) {
       throw new PerfError(
@@ -360,7 +360,7 @@ export class NativeProfiler {
       // Best effort: missing /proc entries mean no local candidates.
     }
     try {
-      const maps = await fs.readFile(`/proc/${target.pid}/maps`, "utf8");
+      const maps = await readArtifactText(this.runner, `/proc/${target.pid}/maps`);
       const seen = new Set<string>(candidates);
       for (const line of maps.split("\n")) {
         const match = /^\S+ \S+ \S+ \S+ \S+\s+(.+)$/.exec(line.trim());
@@ -390,18 +390,22 @@ export class NativeProfiler {
   async resolveSymbolizerTool(): Promise<
     { name: string; path: string } | undefined
   > {
-    const { findExecutable } = await import("../../capability.js");
     const toolPaths =
       this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() };
+    const resolveSymbolizer = (name: string): string | undefined =>
+      resolveExecutable(name, {
+        ...toolPaths,
+        ...(this.runner === undefined ? {} : { runner: this.runner }),
+      });
     if (this.cachedSymbolizerName !== undefined) {
-      const cached = findExecutable(this.cachedSymbolizerName, toolPaths);
+      const cached = resolveSymbolizer(this.cachedSymbolizerName);
       if (cached !== undefined) {
         return { name: this.cachedSymbolizerName, path: cached };
       }
       this.cachedSymbolizerName = undefined;
     }
     for (const name of ["addr2line", "llvm-symbolizer", "eu-addr2line"]) {
-      const resolved = findExecutable(name, toolPaths);
+      const resolved = resolveSymbolizer(name);
       if (resolved !== undefined) {
         this.cachedSymbolizerName = name;
         return { name, path: resolved };
@@ -887,10 +891,10 @@ export class NativeProfiler {
       const profile = parsePerfOffCpu(`${report.stdout}\n${report.stderr}`, {
         durationMs,
       });
-      await fs.unlink(dataFile).catch(() => undefined);
+      await removeArtifact(this.runner, dataFile);
       return profile;
     } catch (error) {
-      await fs.unlink(dataFile).catch(() => undefined);
+      await removeArtifact(this.runner, dataFile);
       throw error;
     }
   }
@@ -930,7 +934,7 @@ export class NativeProfiler {
             sum + Math.round((entry.percentage / 100) * totalSamples),
           0,
         );
-      await fs.unlink(dataFile).catch(() => undefined);
+      await removeArtifact(this.runner, dataFile);
       return {
         totalSamples,
         unknownSamples,
@@ -938,7 +942,7 @@ export class NativeProfiler {
         hasDebugInfo: unknownSamples < totalSamples * 0.3,
       };
     } catch (error) {
-      await fs.unlink(dataFile).catch(() => undefined);
+      await removeArtifact(this.runner, dataFile);
       throw error;
     }
   }

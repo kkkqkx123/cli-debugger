@@ -8,9 +8,9 @@
 
 import type { PerfConfig } from "../../types/config.js";
 import { readArtifactText } from "../artifacts.js";
-import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
+import { resolveExecutable } from "../runners/executable.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
 import { parseCachegrindFile } from "../parsers/native/cachegrind.js";
 import { parsePhpSpyFolded } from "../parsers/php/phpspy.js";
@@ -119,15 +119,17 @@ export class PhpProfiler {
 
   /** Detect phpspy and PHP extensions (Xdebug / SPX) */
   async detect(): Promise<{ phpspy: boolean; xdebug: boolean; spx: boolean }> {
-    const phpspy = findExecutable("phpspy", {
+    const phpspy = resolveExecutable("phpspy", {
       ...(this.config.toolPaths === undefined
         ? {}
         : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
-    const php = findExecutable("php", {
+    const php = resolveExecutable("php", {
       ...(this.config.toolPaths === undefined
         ? {}
         : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     let xdebug = false;
     let spx = false;

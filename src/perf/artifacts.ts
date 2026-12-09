@@ -20,6 +20,17 @@ export async function readArtifactText(
   return fs.readFile(file, "utf8");
 }
 
+/** Read a profiling artifact as a binary buffer */
+export async function readArtifactBuffer(
+  runner: ExternalCommandRunner | undefined,
+  file: string,
+): Promise<Buffer> {
+  if (runner?.readFile !== undefined) {
+    return runner.readFile(file);
+  }
+  return fs.readFile(file);
+}
+
 /** Remove a profiling artifact, locally or on the target host */
 export async function removeArtifact(
   runner: ExternalCommandRunner | undefined,

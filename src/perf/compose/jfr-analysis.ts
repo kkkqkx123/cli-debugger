@@ -2,7 +2,7 @@
  * jfrAnalysis composition — JFR event aggregation for JVM targets
  */
 
-import type { PerfConfig } from "../../types/config.js";
+import type { PerfComposeDeps } from "./deps.js";
 import type { Finding, JfrAnalysisResult, PerfTarget } from "../types/index.js";
 
 /** Options for jfrAnalysis */
@@ -20,11 +20,12 @@ export interface JfrAnalysisComposeOptions {
 export async function jfrAnalysis(
   target: PerfTarget,
   options: JfrAnalysisComposeOptions = {},
-  deps: { config?: Partial<PerfConfig> } = {},
+  deps: PerfComposeDeps = {},
 ): Promise<JfrAnalysisResult> {
   const config = deps.config ?? {};
+  const runner = deps.runner;
   const { JvmProfiler } = await import("../profilers/jvm.js");
-  const profiler = new JvmProfiler({ config });
+  const profiler = new JvmProfiler({ config, ...(runner === undefined ? {} : { runner }) });
   const summary =
     options.file !== undefined
       ? await profiler.jfrFromFile(options.file)

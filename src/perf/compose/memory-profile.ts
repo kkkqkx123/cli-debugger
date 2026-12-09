@@ -5,7 +5,7 @@
  * any runtime, delegating to the matching heap profiler.
  */
 
-import type { PerfConfig } from "../../types/config.js";
+import type { PerfComposeDeps } from "./deps.js";
 import type { Finding, MemoryProfileResult, PerfTarget } from "../types/index.js";
 import { resolveRuntimeProvider } from "../runtime/index.js";
 
@@ -21,9 +21,10 @@ export interface MemoryProfileComposeOptions {
 export async function memoryProfile(
   target: PerfTarget,
   options: MemoryProfileComposeOptions = {},
-  deps: { config?: Partial<PerfConfig> } = {},
+  deps: PerfComposeDeps = {},
 ): Promise<MemoryProfileResult> {
   const config = deps.config ?? {};
+  const runner = deps.runner;
   const top = options.top ?? 20;
   const findings: Finding[] = [];
 
@@ -37,7 +38,7 @@ export async function memoryProfile(
         ...(options.command === undefined ? {} : { command: options.command }),
         ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       },
-      { config },
+      { config, ...(runner === undefined ? {} : { runner }) },
     );
     if (provided !== null) {
       return {
@@ -58,7 +59,7 @@ export async function memoryProfile(
 
   if (target.runtime === "jvm") {
     const { HeapAnalyzer } = await import("../analysis/heap.js");
-    const heap = new HeapAnalyzer({ config });
+    const heap = new HeapAnalyzer({ config, ...(runner === undefined ? {} : { runner }) });
     const [summary, histogram] = await Promise.all([
       heap.summary(target),
       heap.histogram(target, { top }),
@@ -87,7 +88,7 @@ export async function memoryProfile(
 
   if (target.runtime === "go") {
     const { GoProfiler } = await import("../profilers/go.js");
-    const profile = await new GoProfiler({ config }).heap(target, { top });
+    const profile = await new GoProfiler({ config, ...(runner === undefined ? {} : { runner }) }).heap(target, { top });
     return {
       runtime: target.runtime,
       tool: "pprof",
@@ -135,7 +136,7 @@ export async function memoryProfile(
 
   if (options.command !== undefined && options.command.length > 0) {
     const { MemoryAnalyzer } = await import("../analysis/memory.js");
-    const profile = await new MemoryAnalyzer({ config }).massif(options.command, {
+    const profile = await new MemoryAnalyzer({ config, ...(runner === undefined ? {} : { runner }) }).massif(options.command, {
       timeout: options.durationMs ?? 120000,
     });
     if (profile.peakBytes > 0) {

@@ -185,7 +185,7 @@ describe("perf client run", () => {
     const perf = createPerfClient({ resolver: stubResolver() });
     perf.useSsh("ssh://tester@10.0.0.9");
     await expect(
-      perf.run("go.cpu", { pid: 4242, runtime: "go", source: "pid" }),
+      perf.run("mem.dump", { pid: 4242, runtime: "jvm", source: "pid" }),
     ).rejects.toMatchObject({ code: "perf.unsupported_platform" });
   });
 });

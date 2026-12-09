@@ -6,7 +6,7 @@
  * helgrind/drd for wrapped native commands.
  */
 
-import type { PerfConfig } from "../../types/config.js";
+import type { PerfComposeDeps } from "./deps.js";
 import type { Finding, LockAnalysisResult, PerfTarget } from "../types/index.js";
 
 /** Options for lockAnalysis */
@@ -21,16 +21,17 @@ export interface LockAnalysisComposeOptions {
 export async function lockAnalysis(
   target: PerfTarget,
   options: LockAnalysisComposeOptions = {},
-  deps: { config?: Partial<PerfConfig> } = {},
+  deps: PerfComposeDeps = {},
 ): Promise<LockAnalysisResult> {
   const config = deps.config ?? {};
+  const runner = deps.runner;
   const durationMs = options.durationMs ?? 5000;
   const tool = options.tool ?? "auto";
   const findings: Finding[] = [];
 
   if ((tool === "auto" && target.runtime === "jvm") || tool === "jstack") {
     const { ThreadDumper } = await import("../analysis/threads.js");
-    const dumps = await new ThreadDumper({ config }).series(target, {
+    const dumps = await new ThreadDumper({ config, ...(runner === undefined ? {} : { runner }) }).series(target, {
       count: options.samples ?? 3,
       intervalMs: 1000,
     });
@@ -60,7 +61,7 @@ export async function lockAnalysis(
 
   if (tool === "async-profiler") {
     const { JvmProfiler } = await import("../profilers/jvm.js");
-    const profile = await new JvmProfiler({ config }).lock(target, { durationMs });
+    const profile = await new JvmProfiler({ config, ...(runner === undefined ? {} : { runner }) }).lock(target, { durationMs });
     if (profile.contentions.length > 10) {
       findings.push({ severity: "warning", code: "LOCK_CONTENTION", message: `Lock contentions: ${profile.contentions.length}` });
     }
@@ -76,7 +77,7 @@ export async function lockAnalysis(
       );
     }
     const { NativeProfiler } = await import("../analysis/native/index.js");
-    const profiler = new NativeProfiler({ config });
+    const profiler = new NativeProfiler({ config, ...(runner === undefined ? {} : { runner }) });
     const profile = tool === "helgrind"
       ? await profiler.helgrind(options.command)
       : await profiler.drd(options.command);
@@ -91,7 +92,7 @@ export async function lockAnalysis(
 
   const { NativeProfiler } = await import("../analysis/native/index.js");
   try {
-    const profile = await new NativeProfiler({ config }).offCpu(target, { durationMs });
+    const profile = await new NativeProfiler({ config, ...(runner === undefined ? {} : { runner }) }).offCpu(target, { durationMs });
     return {
       runtime: target.runtime,
       profile: {

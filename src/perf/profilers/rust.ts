@@ -9,9 +9,9 @@
 import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
 import { readArtifactText } from "../artifacts.js";
-import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
+import { resolveExecutable } from "../runners/executable.js";
 import { parseCriterionBenchmarks } from "../parsers/common/criterion.js";
 import { parseDhat } from "../parsers/native/dhat.js";
 import { CpuProfiler } from "../analysis/cpu.js";
@@ -82,7 +82,7 @@ export class RustProfiler {
     ensureRustTarget(target);
     const durationMs = options.durationMs ?? 5000;
     try {
-      const go = new GoProfiler({ config: this.config });
+      const go = new GoProfiler({ config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) });
       const profile = await go.cpu(target, {
         durationMs,
         ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
@@ -100,15 +100,16 @@ export class RustProfiler {
         })),
       };
     } catch (error) {
-      const perf = findExecutable("perf", {
+      const perf = resolveExecutable("perf", {
         ...(this.config.toolPaths === undefined
           ? {}
           : { toolPaths: this.config.toolPaths }),
+        ...(this.runner === undefined ? {} : { runner: this.runner }),
       });
       if (perf === undefined) {
         throw error;
       }
-      return new CpuProfiler({ config: this.config }).profile(target, {
+      return new CpuProfiler({ config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) }).profile(target, {
         durationMs,
         ...(this.config.outputDir === undefined
           ? {}
@@ -123,7 +124,7 @@ export class RustProfiler {
     options: { top?: number; endpoint?: string; timeout?: number } = {},
   ): Promise<MemoryProfile> {
     ensureRustTarget(target);
-    const go = new GoProfiler({ config: this.config });
+    const go = new GoProfiler({ config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) });
     const profile = await go.heap(target, {
       top: options.top ?? 20,
       ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),

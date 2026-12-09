@@ -11,7 +11,7 @@ import type { RuntimeProfilerProvider } from "./provider.js";
 export const nativeRuntimeProvider: RuntimeProfilerProvider = {
   runtime: "native",
   async cpu(target, options, context) {
-    return new CpuProfiler({ config: context.config }).profile(target, {
+    return new CpuProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).profile(target, {
       ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
       ...(options.frequency === undefined ? {} : { frequency: options.frequency }),
     });
@@ -20,13 +20,13 @@ export const nativeRuntimeProvider: RuntimeProfilerProvider = {
     if (options.command === undefined || options.command.length === 0) {
       return null;
     }
-    return new MemoryAnalyzer({ config: context.config }).massif(options.command, {
+    return new MemoryAnalyzer({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).massif(options.command, {
       ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     });
   },
   async offCpu(target, options, context) {
-    return new NativeProfiler({ config: context.config }).offCpu(target, {
+    return new NativeProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).offCpu(target, {
       ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
     });
   },

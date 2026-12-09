@@ -9,9 +9,9 @@
 
 import type { PerfConfig } from "../../types/config.js";
 import { readArtifactText, removeArtifact } from "../artifacts.js";
-import { findExecutable } from "../capability.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
+import { resolveExecutable } from "../runners/executable.js";
 import {
   parseDotnetCounters,
   dotnetCountersToGc,
@@ -114,10 +114,11 @@ export class DotnetProfiler {
         ? false
         : (await probeDotnetMonitor(endpoint)).enabled;
     const trace =
-      findExecutable("dotnet-trace", {
+      resolveExecutable("dotnet-trace", {
         ...(this.config.toolPaths === undefined
           ? {}
           : { toolPaths: this.config.toolPaths }),
+        ...(this.runner === undefined ? {} : { runner: this.runner }),
       }) !== undefined;
     return { monitor, trace };
   }
@@ -319,10 +320,11 @@ export class DotnetProfiler {
   ensureTool(
     name: "dotnet-trace" | "dotnet-dump" | "dotnet-gcdump" | "dotnet-counters",
   ): void {
-    const resolved = findExecutable(name, {
+    const resolved = resolveExecutable(name, {
       ...(this.config.toolPaths === undefined
         ? {}
         : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     if (resolved === undefined) {
       throw new PerfError(

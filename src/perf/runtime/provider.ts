@@ -8,6 +8,7 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import type {
   CpuProfile,
@@ -65,6 +66,8 @@ export interface RuntimeOffCpuOptions {
 /** Shared provider context */
 export interface RuntimeProviderContext {
   config?: Partial<PerfConfig>;
+  /** Command runner for daemon / SSH execution (absent => local) */
+  runner?: ExternalCommandRunner;
 }
 
 /** Language-specific profiler provider */

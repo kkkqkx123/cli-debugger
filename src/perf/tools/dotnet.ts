@@ -11,7 +11,7 @@ import http from "node:http";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
-import { findExecutable } from "../capability.js";
+import { resolveExecutable } from "../runners/executable.js";
 import { readArtifactText } from "../artifacts.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
@@ -70,10 +70,11 @@ export function ensureDotnetTarget(target: PerfTarget): void {
 }
 
 function ensureExecutable(name: string, options: DotnetToolOptions): string {
-  const executable = findExecutable(name, {
+  const executable = resolveExecutable(name, {
     ...(options.toolPaths === undefined
       ? {}
       : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
   if (executable === undefined) {
     throw new PerfError(
@@ -232,10 +233,11 @@ export async function collectDotnetTrace(
   ensureDotnetTarget(target);
   const format = options.format ?? "speedscope";
   const file = options.outputFile ?? `${tempFile("dotnet-trace")}.nettrace`;
-  const executable = findExecutable("dotnet-trace", {
+  const executable = resolveExecutable("dotnet-trace", {
     ...(options.toolPaths === undefined
       ? {}
       : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
   if (executable !== undefined) {
     const runner = options.runner ?? new LocalCommandRunner();
@@ -345,10 +347,11 @@ export async function collectDotnetCounters(
   } = {},
 ): Promise<{ text: string; file?: string; prometheus?: boolean }> {
   ensureDotnetTarget(target);
-  const executable = findExecutable("dotnet-counters", {
+  const executable = resolveExecutable("dotnet-counters", {
     ...(options.toolPaths === undefined
       ? {}
       : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
   if (executable !== undefined) {
     const file = `${tempFile("dotnet-counters")}.json`;

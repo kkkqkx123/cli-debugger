@@ -8,6 +8,7 @@
 
 import { TargetResolver } from "../../perf/target/index.js";
 import type { ResolveTargetInput } from "../../perf/target/resolver.js";
+import { normalizePerfTargetInput } from "./target-schema.js";
 import { DaemonCommandRunner } from "../../perf/runners/daemon-runner.js";
 import type { PerfIpcClient } from "../../perf/runners/daemon-runner.js";
 import { SshCommandRunner, parseSshEndpoint } from "../../perf/runners/ssh-runner.js";
@@ -149,6 +150,19 @@ export async function resolvePerfTarget(
   }
   if (isPerfTarget(input)) {
     return input;
+  }
+  const normalized = normalizePerfTargetInput(input);
+  if (normalized !== undefined) {
+    if (normalized.kind === "resolved") {
+      return normalized.value;
+    }
+    if (normalized.kind === "hint") {
+      return resolver.resolveFromHint(normalized.value, {
+        ...(options.runtime === undefined ? {} : { runtime: options.runtime }),
+        ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
+      });
+    }
+    return resolver.resolve(withExtras(normalized.value as ResolveTargetInput, options));
   }
   const record = input as Record<string, unknown>;
   if (typeof record["pid"] === "number") {

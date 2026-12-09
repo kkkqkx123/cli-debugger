@@ -126,6 +126,11 @@ export class PerfAnalyzer {
   private readonly resolverOverride: TargetResolver | undefined;
   private readonly runner: ExternalCommandRunner | undefined;
 
+  /** Runner used for daemon/SSH execution (undefined => local) */
+  get commandRunner(): ExternalCommandRunner | undefined {
+    return this.runner;
+  }
+
   constructor(options: PerfAnalyzerOptions = {}) {
     this.config = resolvePerfConfig(options.config);
     this.resolveTargetHint = options.resolveTargetHint;
@@ -157,9 +162,9 @@ export class PerfAnalyzer {
       config: this.config,
       ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
-    this.heap = new HeapAnalyzer({ config: this.config });
-    this.threads = new ThreadDumper({ config: this.config });
-    this.gc = new GcMonitor({ config: this.config });
+    this.heap = new HeapAnalyzer({ config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) });
+    this.threads = new ThreadDumper({ config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) });
+    this.gc = new GcMonitor({ config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) });
     this.jvm = new JvmProfiler({
       config: this.config,
       ...(this.runner === undefined ? {} : { runner: this.runner }),
@@ -203,14 +208,14 @@ export class PerfAnalyzer {
       config: this.config,
       ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
-    this.system = new SystemProbe({ config: this.config });
+    this.system = new SystemProbe({ config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) });
     this.report = new PerfReporter({ config: this.config });
   }
 
   private buildCompose(): PerfAnalyzer["compose"] {
     return {
       checkup: (target, options) =>
-        performanceCheckup(target, options ?? {}, { config: this.config }),
+        performanceCheckup(target, options ?? {}, { config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) }),
       cpuProfile: (target, options) =>
         cpuProfile(target, options ?? {}, {
           config: this.config,
@@ -219,23 +224,23 @@ export class PerfAnalyzer {
       cpuDiff: (baseline, current, options) =>
         Promise.resolve(cpuDiff(baseline, current, options ?? {})),
       heapDiff: (target, options) =>
-        heapDiffAnalysis(target, options ?? {}, { config: this.config }),
+        heapDiffAnalysis(target, options ?? {}, { config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) }),
       memoryProfile: (target, options) =>
-        memoryProfile(target, options ?? {}, { config: this.config }),
+        memoryProfile(target, options ?? {}, { config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) }),
       gcAnalysis: (target, options) =>
-        gcAnalysis(target, options ?? {}, { config: this.config }),
+        gcAnalysis(target, options ?? {}, { config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) }),
       jfrAnalysis: (target, options) =>
-        jfrAnalysis(target, options ?? {}, { config: this.config }),
+        jfrAnalysis(target, options ?? {}, { config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) }),
       traceAnalysis: (target, options) =>
-        traceAnalysis(target, options ?? {}, { config: this.config }),
+        traceAnalysis(target, options ?? {}, { config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) }),
       lock: (target, options) =>
-        lockAnalysis(target, options ?? {}, { config: this.config }),
+        lockAnalysis(target, options ?? {}, { config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) }),
       ioProfile: (target, options) =>
-        ioProfile(target, options ?? {}, { config: this.config }),
+        ioProfile(target, options ?? {}, { config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) }),
       hang: (target, options) =>
-        hangAnalysis(target, options ?? {}, { config: this.config }),
+        hangAnalysis(target, options ?? {}, { config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) }),
       baseline: (target, options) =>
-        baselineCompare(target, options ?? {}, { config: this.config }),
+        baselineCompare(target, options ?? {}, { config: this.config, ...(this.runner === undefined ? {} : { runner: this.runner }) }),
     };
   }
 

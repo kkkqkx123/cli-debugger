@@ -5,10 +5,13 @@
 import type { PerfConfig } from "../../types/config.js";
 import { countThreadStates, parseThreadDump } from "../parsers/jvm/jstack.js";
 import { ensureJvmTarget, runJdkTool } from "../tools/jdk.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { PerfTarget, ThreadDump, ThreadState } from "../types/index.js";
 
 /** Options for ThreadDumper */
 export interface ThreadDumperOptions {
+  /** Command runner for daemon / SSH execution */
+  runner?: ExternalCommandRunner;
   config?: Partial<PerfConfig>;
 }
 
@@ -29,9 +32,11 @@ export interface ThreadSeriesOptions {
 /** JVM thread dump backed by jstack -l */
 export class ThreadDumper {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: ThreadDumperOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
   /** Full thread dump including lock info and deadlock detection */
@@ -60,6 +65,7 @@ export class ThreadDumper {
         ...(this.config.toolPaths === undefined
           ? {}
           : { toolPaths: this.config.toolPaths }),
+        ...(this.runner === undefined ? {} : { runner: this.runner }),
       },
     );
     const parsed = parseThreadDump(result.stdout);

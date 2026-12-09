@@ -10,7 +10,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { findExecutable } from "../capability.js";
+import { resolveExecutable } from "../runners/executable.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
@@ -69,8 +69,9 @@ export async function probeRustPprof(
 }
 
 function ensureExecutable(name: string, options: RustToolOptions): string {
-  const executable = findExecutable(name, {
+  const executable = resolveExecutable(name, {
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
   if (executable === undefined) {
     throw new PerfError(

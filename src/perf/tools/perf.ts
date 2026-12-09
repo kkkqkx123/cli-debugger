@@ -9,9 +9,11 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { findExecutable } from "../capability.js";
+import { resolveExecutable } from "../runners/executable.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
+import { SshCommandRunner } from "../runners/ssh-runner.js";
+import { DaemonCommandRunner } from "../runners/daemon-runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
 import { readPerfEventParanoid } from "./proc.js";
 import type { CommandResult } from "../types/index.js";
@@ -27,8 +29,9 @@ export interface RunPerfOptions {
 
 /** Locate the perf executable */
 export function resolvePerfExecutable(options: RunPerfOptions = {}): string | undefined {
-  return findExecutable("perf", {
+  return resolveExecutable("perf", {
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
 }
 
@@ -36,6 +39,11 @@ export function resolvePerfExecutable(options: RunPerfOptions = {}): string | un
 export async function checkPerfAvailable(
   options: RunPerfOptions = {},
 ): Promise<{ available: boolean; reason?: string; suggestions: string[] }> {
+  const remote = options.runner instanceof SshCommandRunner || options.runner instanceof DaemonCommandRunner;
+  if (remote) {
+    // The target host owns platform/permission checks; a local probe is meaningless.
+    return { available: true, suggestions: [] };
+  }
   if (process.platform !== "linux") {
     return {
       available: false,
@@ -76,6 +84,15 @@ export async function checkPerfAvailable(
 /** Ensure perf can run, otherwise throw a guided PerfError */
 export async function ensurePerfAvailable(options: RunPerfOptions = {}): Promise<string> {
   const executable = resolvePerfExecutable(options);
+  const remote = options.runner instanceof SshCommandRunner || options.runner instanceof DaemonCommandRunner;
+  if (remote) {
+    if (executable === undefined) {
+      throw new PerfError(PerfErrorCode.ToolNotFound, "perf is unavailable on the target host", [
+        "Install linux-tools / linux-perf on the target host.",
+      ]);
+    }
+    return executable;
+  }
   if (process.platform !== "linux" || executable === undefined) {
     const check = await checkPerfAvailable(options);
     throw new PerfError(

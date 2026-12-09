@@ -9,21 +9,21 @@ import type { RuntimeProfilerProvider } from "./provider.js";
 export const dotnetRuntimeProvider: RuntimeProfilerProvider = {
   runtime: "dotnet",
   async cpu(target, options, context) {
-    return new DotnetProfiler({ config: context.config }).cpu(target, {
+    return new DotnetProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).cpu(target, {
       ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
     });
   },
   async memory(target, options, context) {
-    return new DotnetProfiler({ config: context.config }).heap(target, {
+    return new DotnetProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).heap(target, {
       ...(options.top === undefined ? {} : { top: options.top }),
     });
   },
   async gc(target, options, context) {
-    return new DotnetProfiler({ config: context.config }).gc(target, {
+    return new DotnetProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).gc(target, {
       ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
     });
   },
   async threads(target, _options, context) {
-    return new DotnetProfiler({ config: context.config }).threads(target);
+    return new DotnetProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).threads(target);
   },
 };

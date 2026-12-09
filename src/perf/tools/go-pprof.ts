@@ -12,7 +12,7 @@ import http from "node:http";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
-import { findExecutable } from "../capability.js";
+import { resolveExecutable } from "../runners/executable.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
@@ -218,10 +218,11 @@ export async function renderPprofTop(
     runner?: ExternalCommandRunner;
   } = {},
 ): Promise<string> {
-  const executable = findExecutable("go", {
+  const executable = resolveExecutable("go", {
     ...(options.toolPaths === undefined
       ? {}
       : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
   if (executable === undefined) {
     throw new PerfError(

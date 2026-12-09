@@ -9,6 +9,7 @@
 
 import os from "node:os";
 import type { PerfConfig } from "../../types/config.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import { parseStraceSummary } from "../parsers/native/strace-summary.js";
 import { readCgroupMetrics, runDockerStats as readDockerStats, runPidstat, snapshotProc, snapshotSystemMemory } from "../tools/system.js";
 import { runStraceSummary } from "../tools/syscall.js";
@@ -22,6 +23,7 @@ import type {
 /** Options for SystemProbe */
 export interface SystemProbeOptions {
   config?: Partial<PerfConfig>;
+  runner?: ExternalCommandRunner;
 }
 
 /** Process baseline options */
@@ -34,9 +36,11 @@ export interface SystemSnapshotOptions {
 /** System and container resource probing */
 export class SystemProbe {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: SystemProbeOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
   /** Single-process resource baseline (CPU/RSS/PSS/threads/IO) */
@@ -82,6 +86,7 @@ export class SystemProbe {
     if (options.includeSyscalls !== false) {
       try {
         const raw = await runStraceSummary(target.pid, {
+          ...(this.runner === undefined ? {} : { runner: this.runner }),
           durationMs,
           timeout: (this.config.timeout ?? 30000) + durationMs,
           ...(this.config.toolPaths === undefined

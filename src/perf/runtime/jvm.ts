@@ -11,18 +11,18 @@ import type { RuntimeProfilerProvider } from "./provider.js";
 export const jvmRuntimeProvider: RuntimeProfilerProvider = {
   runtime: "jvm",
   async cpu(target, options, context) {
-    return new JvmProfiler({ config: context.config }).asyncCpu(target, {
+    return new JvmProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).asyncCpu(target, {
       ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
     });
   },
   async memory(target, options, context) {
-    return new JvmProfiler({ config: context.config }).alloc(target, {
+    return new JvmProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).alloc(target, {
       ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
     });
   },
   async gc(target, options, context) {
     const durationMs = options.durationMs ?? 10000;
-    const stats = await new GcMonitor({ config: context.config }).sample(target, {
+    const stats = await new GcMonitor({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).sample(target, {
       ...(options.intervalMs === undefined ? {} : { intervalMs: options.intervalMs }),
       durationMs,
     });
@@ -38,12 +38,12 @@ export const jvmRuntimeProvider: RuntimeProfilerProvider = {
     };
   },
   async threads(target, options, context) {
-    return new ThreadDumper({ config: context.config }).dump(target, {
+    return new ThreadDumper({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).dump(target, {
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     });
   },
   async offCpu(target, options, context) {
-    return new JvmProfiler({ config: context.config }).wall(target, {
+    return new JvmProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).wall(target, {
       ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
     });
   },

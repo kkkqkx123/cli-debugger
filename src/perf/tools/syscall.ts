@@ -6,7 +6,7 @@
  * never a shell) so scripts containing spaces or semicolons are allowed.
  */
 
-import { findExecutable } from "../capability.js";
+import { resolveExecutable } from "../runners/executable.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
@@ -57,8 +57,9 @@ export function resolveSyscallExecutable(
   name: string,
   options: RunSyscallOptions = {},
 ): string | undefined {
-  return findExecutable(name, {
+  return resolveExecutable(name, {
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
 }
 

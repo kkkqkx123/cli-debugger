@@ -10,7 +10,7 @@ import type { RuntimeProfilerProvider } from "./provider.js";
 export const goRuntimeProvider: RuntimeProfilerProvider = {
   runtime: "go",
   async cpu(target, options, context) {
-    const fetched = await new GoProfiler({ config: context.config }).cpu(target, {
+    const fetched = await new GoProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).cpu(target, {
       ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
     });
     return {
@@ -25,7 +25,7 @@ export const goRuntimeProvider: RuntimeProfilerProvider = {
     };
   },
   async gc(target, _options, context) {
-    const detected = await new GoProfiler({ config: context.config }).detect(target);
+    const detected = await new GoProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).detect(target);
     if (!detected.enabled) {
       return null;
     }
@@ -39,6 +39,6 @@ export const goRuntimeProvider: RuntimeProfilerProvider = {
     );
   },
   async threads(target, _options, context) {
-    return new GoProfiler({ config: context.config }).goroutine(target);
+    return new GoProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).goroutine(target);
   },
 };

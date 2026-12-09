@@ -10,6 +10,7 @@
 import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
+import { resolveExecutable } from "../runners/executable.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { parseFoldedStacks } from "../parsers/native/perf-report.js";
 import {
@@ -97,7 +98,6 @@ export class JvmProfiler {
                 ? {}
                 : { toolPaths: this.config.toolPaths }),
               ...(this.runner === undefined ? {} : { runner: this.runner }),
-      ...(this.runner === undefined ? {} : { runner: this.runner }),
     };
   }
 
@@ -142,7 +142,6 @@ export class JvmProfiler {
                 ? {}
                 : { toolPaths: this.config.toolPaths }),
               ...(this.runner === undefined ? {} : { runner: this.runner }),
-      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
   }
 
@@ -155,7 +154,6 @@ export class JvmProfiler {
                 ? {}
                 : { toolPaths: this.config.toolPaths }),
               ...(this.runner === undefined ? {} : { runner: this.runner }),
-      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
   }
 
@@ -172,7 +170,6 @@ export class JvmProfiler {
                 ? {}
                 : { toolPaths: this.config.toolPaths }),
               ...(this.runner === undefined ? {} : { runner: this.runner }),
-      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
   }
 
@@ -190,7 +187,6 @@ export class JvmProfiler {
                 ? {}
                 : { toolPaths: this.config.toolPaths }),
               ...(this.runner === undefined ? {} : { runner: this.runner }),
-      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
   }
 
@@ -303,7 +299,6 @@ export class JvmProfiler {
                 ? {}
                 : { toolPaths: this.config.toolPaths }),
               ...(this.runner === undefined ? {} : { runner: this.runner }),
-      ...(this.runner === undefined ? {} : { runner: this.runner }),
     };
     const { dumpRemoteRecording, startRemoteRecording, stopRemoteRecording } =
       await import("../jmx/flight-recorder.js");
@@ -373,9 +368,8 @@ export class JvmProfiler {
                 ? {}
                 : { toolPaths: this.config.toolPaths }),
               ...(this.runner === undefined ? {} : { runner: this.runner }),
-      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
-    const lines = await readCollapsedFile(file);
+    const lines = await readCollapsedFile(file, this.runner);
     return parseFoldedStacks(lines.join("\n"), {
       durationMs,
       tool: "async-profiler",
@@ -393,9 +387,8 @@ export class JvmProfiler {
                 ? {}
                 : { toolPaths: this.config.toolPaths }),
               ...(this.runner === undefined ? {} : { runner: this.runner }),
-      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
-    const lines = await readCollapsedFile(file);
+    const lines = await readCollapsedFile(file, this.runner);
     const { parsePerfOffCpu } = await import("../parsers/native/perf-offcpu.js");
     return parsePerfOffCpu(lines.join("\n"), { durationMs, tool: "async-profiler" });
   }
@@ -411,9 +404,8 @@ export class JvmProfiler {
                 ? {}
                 : { toolPaths: this.config.toolPaths }),
               ...(this.runner === undefined ? {} : { runner: this.runner }),
-      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
-    const lines = await readCollapsedFile(file);
+    const lines = await readCollapsedFile(file, this.runner);
     const counts = new Map<string, number>();
     for (const line of lines) {
       const match = /^(\S(?:.*\S)?)\s+(\d+)\s*$/.exec(line);
@@ -457,9 +449,8 @@ export class JvmProfiler {
                 ? {}
                 : { toolPaths: this.config.toolPaths }),
               ...(this.runner === undefined ? {} : { runner: this.runner }),
-      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
-    const lines = await readCollapsedFile(file);
+    const lines = await readCollapsedFile(file, this.runner);
     const counts = new Map<string, number>();
     for (const line of lines) {
       const match = /^(\S(?:.*\S)?)\s+(\d+)\s*$/.exec(line);
@@ -521,7 +512,6 @@ export class JvmProfiler {
                 ? {}
                 : { toolPaths: this.config.toolPaths }),
               ...(this.runner === undefined ? {} : { runner: this.runner }),
-      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     return `${result.stdout}\n${result.stderr}`.trim();
   }
@@ -530,8 +520,7 @@ export class JvmProfiler {
   async jhsdb(
     options: { core: string; command?: string[]; timeout?: number },
   ): Promise<string> {
-    const { findExecutable } = await import("../capability.js");
-    const executable = findExecutable("jhsdb", {
+    const executable = resolveExecutable("jhsdb", {
       ...(this.config.toolPaths === undefined ? {} : { toolPaths: this.config.toolPaths }),
       ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
@@ -543,7 +532,8 @@ export class JvmProfiler {
       );
     }
     const { LocalCommandRunner } = await import("../runners/runner.js");
-    const result = await new LocalCommandRunner().run(
+    const runner = this.runner ?? new LocalCommandRunner();
+    const result = await runner.run(
       executable,
       ["jmap", "--core", options.core, ...(options.command ?? [])],
       {

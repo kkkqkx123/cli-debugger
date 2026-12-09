@@ -7,7 +7,7 @@
  * prefers the target's own JDK home.
  */
 
-import { findExecutable } from "../capability.js";
+import { resolveExecutable } from "../runners/executable.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
@@ -32,6 +32,8 @@ export interface ResolveJdkToolOptions {
   jdkHome?: string;
   /** Explicit per-tool path overrides (config toolPaths) */
   toolPaths?: Record<string, string>;
+  /** Command runner for daemon / SSH execution */
+  runner?: ExternalCommandRunner;
 }
 
 /** Options for running a JDK tool */
@@ -76,10 +78,16 @@ export function resolveJdkTool(
   options: ResolveJdkToolOptions = {},
 ): string | undefined {
   if (options.toolPaths?.[tool] !== undefined) {
-    return findExecutable(tool, { toolPaths: options.toolPaths });
+    return resolveExecutable(tool, {
+      toolPaths: options.toolPaths,
+      ...(options.runner === undefined ? {} : { runner: options.runner }),
+    });
   }
   const jdkHome = options.jdkHome ?? target?.jdkHome;
-  return findExecutable(tool, jdkHome === undefined ? {} : { jdkHome });
+  return resolveExecutable(tool, {
+    ...(jdkHome === undefined ? {} : { jdkHome }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
+  });
 }
 
 /** Alias kept for call sites that distinguish explicit path resolution */
@@ -101,6 +109,7 @@ export async function runJdkTool(
     ...(options.toolPaths === undefined
       ? {}
       : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
   if (executable === undefined) {
     throw new PerfError(
@@ -194,9 +203,10 @@ export async function runJstatRemote(
       ["Pass the jstatd registry host explicitly."],
     );
   }
-  const executable = findExecutable("jstat", {
+  const executable = resolveExecutable("jstat", {
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
     ...(options.jdkHome === undefined ? {} : { jdkHome: options.jdkHome }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
   if (executable === undefined) {
     throw new PerfError(
@@ -251,8 +261,9 @@ export async function runJattach(
   args: string[] = [],
   options: RunJattachOptions = {},
 ): Promise<CommandResult> {
-  const executable = findExecutable("jattach", {
+  const executable = resolveExecutable("jattach", {
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
   if (executable === undefined) {
     throw new PerfError(

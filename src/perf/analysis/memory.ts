@@ -7,9 +7,10 @@
  * profilers; this class is the native counterpart of HeapAnalyzer.
  */
 
-import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
+import { readArtifactText } from "../artifacts.js";
+import { resolveExecutable } from "../runners/executable.js";
 import { parseHeaptrack } from "../parsers/native/heaptrack.js";
 import { parseMassif } from "../parsers/native/massif.js";
 import { parsePprofTop } from "../parsers/go/pprof.js";
@@ -55,7 +56,7 @@ export class MemoryAnalyzer {
       ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
       ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
-    const content = await fs.readFile(file, "utf8").catch((error: unknown) => {
+    const content = await readArtifactText(this.runner, file).catch((error: unknown) => {
       throw new PerfError(
         PerfErrorCode.OutputParseError,
         `massif output is not readable: ${file}`,
@@ -78,10 +79,10 @@ export class MemoryAnalyzer {
       ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     const { LocalCommandRunner } = await import("../runners/runner.js");
-    const { findExecutable } = await import("../capability.js");
     const printer =
-      findExecutable("heaptrack_print", {
+      resolveExecutable("heaptrack_print", {
         ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+        ...(this.runner === undefined ? {} : { runner: this.runner }),
       }) ?? "heaptrack_print";
     const runner = this.runner ?? new LocalCommandRunner();
     const result = await runner.run(printer, [file], {
@@ -111,10 +112,10 @@ export class MemoryAnalyzer {
       );
     }
     void target;
-    const { findExecutable } = await import("../capability.js");
     const pprof =
-      findExecutable("pprof", {
+      resolveExecutable("pprof", {
         ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+        ...(this.runner === undefined ? {} : { runner: this.runner }),
       }) ?? "pprof";
     const { LocalCommandRunner } = await import("../runners/runner.js");
     const runner = this.runner ?? new LocalCommandRunner();

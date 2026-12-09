@@ -14,6 +14,7 @@ import { buildHeapSummary } from "../parsers/jvm/jmap-heap.js";
 import { parseHisto } from "../parsers/jvm/jmap-histo.js";
 import { parseJstatGc } from "../parsers/jvm/jstat.js";
 import { ensureJvmTarget, runJdkTool } from "../tools/jdk.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type {
   HeapGeneration,
   HeapSummary,
@@ -24,6 +25,7 @@ import type {
 /** Options for HeapAnalyzer */
 export interface HeapAnalyzerOptions {
   config?: Partial<PerfConfig>;
+  runner?: ExternalCommandRunner;
 }
 
 /** Options for histogram collection */
@@ -52,9 +54,11 @@ export interface HeapDumpResult {
 /** JVM heap analysis backed by jmap / jcmd / jstat */
 export class HeapAnalyzer {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: HeapAnalyzerOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
   private toolOptions(extra?: {
@@ -67,6 +71,7 @@ export class HeapAnalyzer {
     allowDestructive?: boolean;
     jdkHome?: string;
     toolPaths?: Record<string, string>;
+    runner?: ExternalCommandRunner;
   } {
     return {
       ...((extra?.timeout ?? this.config.timeout === undefined)
@@ -90,6 +95,7 @@ export class HeapAnalyzer {
       ...(this.config.toolPaths === undefined
         ? {}
         : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     };
   }
 

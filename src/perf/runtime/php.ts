@@ -9,7 +9,7 @@ import type { RuntimeProfilerProvider } from "./provider.js";
 export const phpRuntimeProvider: RuntimeProfilerProvider = {
   runtime: "php",
   async cpu(target, options, context) {
-    return new PhpProfiler({ config: context.config }).cpu(target, {
+    return new PhpProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).cpu(target, {
       ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
       ...(options.command === undefined ? {} : { command: options.command }),
     });
@@ -18,9 +18,9 @@ export const phpRuntimeProvider: RuntimeProfilerProvider = {
     if (options.command === undefined || options.command.length === 0) {
       return null;
     }
-    return new PhpProfiler({ config: context.config }).memory(options.command);
+    return new PhpProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).memory(options.command);
   },
   async threads(target, _options, context) {
-    return new PhpProfiler({ config: context.config }).dump(target);
+    return new PhpProfiler({ config: context.config, ...(context.runner === undefined ? {} : { runner: context.runner }) }).dump(target);
   },
 };

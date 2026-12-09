@@ -8,7 +8,7 @@
  */
 
 import fs from "node:fs/promises";
-import { findExecutable } from "../capability.js";
+import { resolveExecutable } from "../runners/executable.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
@@ -19,6 +19,7 @@ import type { PerfTarget } from "../types/index.js";
 export interface ResolvePythonOptions {
   toolPaths?: Record<string, string>;
   pythonPath?: string;
+  runner?: ExternalCommandRunner;
 }
 
 /** Options for running py-spy */
@@ -57,10 +58,11 @@ export function ensurePythonTarget(target: PerfTarget): void {
 export function resolvePySpy(
   options: ResolvePythonOptions = {},
 ): string | undefined {
-  return findExecutable("py-spy", {
+  return resolveExecutable("py-spy", {
     ...(options.toolPaths === undefined
       ? {}
       : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
 }
 
@@ -97,8 +99,9 @@ export async function runPythonWrapper(
       ["Pass the Python script and its arguments explicitly."],
     );
   }
-  const executable = findExecutable(tool, {
+  const executable = resolveExecutable(tool, {
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
   if (executable === undefined) {
     throw new PerfError(
@@ -175,6 +178,7 @@ export async function runPySpy(
     ...(options.toolPaths === undefined
       ? {}
       : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
   if (executable === undefined) {
     throw new PerfError(

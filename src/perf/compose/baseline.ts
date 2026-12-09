@@ -6,7 +6,7 @@
  */
 
 import fs from "node:fs/promises";
-import type { PerfConfig } from "../../types/config.js";
+import type { PerfComposeDeps } from "./deps.js";
 import type { BaselineResult, CheckupReport, PerfTarget } from "../types/index.js";
 import { cpuDiff } from "./cpu-diff.js";
 
@@ -22,9 +22,10 @@ export interface BaselineComposeOptions {
 export async function baselineCompare(
   target: PerfTarget,
   options: BaselineComposeOptions = {},
-  deps: { config?: Partial<PerfConfig> } = {},
+  deps: PerfComposeDeps = {},
 ): Promise<BaselineResult> {
   const config = deps.config ?? {};
+  const runner = deps.runner;
   const { performanceCheckup } = await import("./checkup/index.js");
   const current = (
     await performanceCheckup(
@@ -33,7 +34,7 @@ export async function baselineCompare(
         cpuDurationMs: options.cpuDurationMs ?? 3000,
         includeCpuProfile: options.capture === undefined || options.capture === "full" || options.capture === "cpu",
       },
-      { config },
+      { config, ...(runner === undefined ? {} : { runner }) },
     )
   ).sections;
 

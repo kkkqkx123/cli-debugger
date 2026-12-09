@@ -11,11 +11,13 @@ import type { PerfConfig } from "../../types/config.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { parseJstatGc, summarizeGcSamples } from "../parsers/jvm/jstat.js";
 import { ensureJvmTarget, runJdkTool, runJstatRemote } from "../tools/jdk.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { GcSample, GcStats, PerfTarget } from "../types/index.js";
 
 /** Options for GcMonitor */
 export interface GcMonitorOptions {
   config?: Partial<PerfConfig>;
+  runner?: ExternalCommandRunner;
 }
 
 /** Options for continuous sampling */
@@ -36,10 +38,12 @@ export interface GcRemoteTarget {
 /** JVM GC sampling backed by jstat -gc */
 export class GcMonitor {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
   private cancelled = false;
 
   constructor(options: GcMonitorOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
   /** Cancel an in-flight sample() call */
@@ -200,6 +204,7 @@ export class GcMonitor {
       ...(this.config.toolPaths === undefined
         ? {}
         : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     };
   }
 

@@ -6,6 +6,8 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
+import type { PerfComposeDeps } from "./deps.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { Finding, HeapDiffResult, HistogramResult, PerfTarget } from "../types/index.js";
 
 /** Options for heapDiffAnalysis */
@@ -21,18 +23,19 @@ export interface HeapDiffOptions {
 export async function heapDiffAnalysis(
   target: PerfTarget,
   options: HeapDiffOptions = {},
-  deps: { config?: Partial<PerfConfig> } = {},
+  deps: PerfComposeDeps = {},
 ): Promise<HeapDiffResult> {
   const config = deps.config ?? {};
+  const runner = deps.runner;
   const top = options.top ?? 20;
   const thresholdBytes = options.thresholdBytes ?? 1024 * 1024;
   const intervalMs = options.intervalMs ?? 10000;
 
-  const baseline = options.baseline ?? (await sampleHistogram(target, config));
+  const baseline = options.baseline ?? (await sampleHistogram(target, config, runner));
   if (intervalMs > 0 && options.baseline === undefined) {
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
-  const current = await sampleHistogram(target, config);
+  const current = await sampleHistogram(target, config, runner);
 
   const baseByClass = new Map(baseline.rows.map((row) => [row.className, row]));
   const growth: HeapDiffResult["growth"] = [];
@@ -71,14 +74,15 @@ export async function heapDiffAnalysis(
 async function sampleHistogram(
   target: PerfTarget,
   config: Partial<PerfConfig>,
+  runner: ExternalCommandRunner | undefined,
 ): Promise<HistogramResult> {
   if (target.runtime === "jvm") {
     const { HeapAnalyzer } = await import("../analysis/heap.js");
-    return new HeapAnalyzer({ config }).histogram(target);
+    return new HeapAnalyzer({ config, ...(runner === undefined ? {} : { runner }) }).histogram(target);
   }
   if (target.runtime === "go") {
     const { GoProfiler } = await import("../profilers/go.js");
-    const profile = await new GoProfiler({ config }).heap(target);
+    const profile = await new GoProfiler({ config, ...(runner === undefined ? {} : { runner }) }).heap(target);
     const rows = profile.hotSpots.slice(0, 50).map((entry) => ({
       className: entry.function,
       instances: 1,

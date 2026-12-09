@@ -9,6 +9,7 @@
 import { spawn } from "node:child_process";
 import type { PerfConfig } from "../../types/config.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
+import { readArtifactText } from "../artifacts.js";
 import { parsePstats } from "../parsers/python/pstats.js";
 import { parsePySpyDump } from "../parsers/python/pystack.js";
 import {
@@ -101,11 +102,10 @@ export class PythonProfiler {
     ensurePythonTarget(target);
     const { LocalCommandRunner } = await import("../runners/runner.js");
     const { resolvePySpy } = await import("../tools/python.js");
-    const executable = resolvePySpy(
-      this.config.toolPaths === undefined
-        ? {}
-        : { toolPaths: this.config.toolPaths },
-    );
+    const executable = resolvePySpy({
+      ...(this.config.toolPaths === undefined ? {} : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
     if (executable === undefined) {
       throw new PerfError(
         PerfErrorCode.ToolNotFound,
@@ -157,8 +157,7 @@ export class PythonProfiler {
     const durationMs = durationSecs * 1000;
     let content: string;
     try {
-      const { readFile } = await import("node:fs/promises");
-      content = await readFile(outputFile, "utf8");
+      content = await readArtifactText(this.runner, outputFile);
     } catch (error) {
       throw new PerfError(
         PerfErrorCode.OutputParseError,
