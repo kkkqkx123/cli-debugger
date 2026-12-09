@@ -17,6 +17,16 @@ Showing nodes accounting for 1.49s, 100% of 1.49s total
          0     0%   100%      1.49s   100%  main.main
 `;
 
+// Verbatim `go tool pprof -top` output for an idle block profile: the
+// toolchain reports zero totals with a header row and no data rows.
+const EMPTY_DELAY = `File: pprof_program
+Build ID: 272d35319526c95534453a9b7a2ff50c24b3c9dd
+Type: delay
+Time: 2026-12-09 13:50:27 CST
+Showing nodes accounting for 0, 0% of 0 total
+      flat  flat%   sum%        cum   cum%
+`;
+
 describe("parsePprofTop", () => {
   it("parses hotspot rows and totals", () => {
     const profile = parsePprofTop(TOP, { kind: "cpu", top: 10 });
@@ -34,6 +44,18 @@ describe("parsePprofTop", () => {
   it("supports top-N truncation", () => {
     const profile = parsePprofTop(TOP, { top: 1 });
     expect(profile.hotSpots).toHaveLength(1);
+  });
+
+  it("returns a no-output profile for empty delay profiles", () => {
+    const profile = parsePprofTop(EMPTY_DELAY, {
+      kind: "block",
+      profileFile: "/tmp/block.pprof",
+    });
+    expect(profile.kind).toBe("block");
+    expect(profile.hotSpots).toEqual([]);
+    expect(profile.totalSamples).toBe("no output");
+    expect(profile.foldedStacks).toEqual([]);
+    expect(profile.profileFile).toBe("/tmp/block.pprof");
   });
 
   it("fails on empty output", () => {

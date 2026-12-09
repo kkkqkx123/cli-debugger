@@ -5,18 +5,28 @@
  * verifies detect / goroutine / cpu / heap through the GoProfiler.
  */
 
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { afterAll, describe, expect, it } from "vitest";
 import { createPerfAnalyzer } from "../../../../src/perf/index.js";
+import { PerfError, PerfErrorCode } from "../../../../src/perf/errors.js";
 import { checkGoAvailable } from "../../fixtures/go-launch.js";
+import { spawnGrouped, stopTree } from "../../fixtures/process-tree.js";
 
 const FIXTURE_PORT = 16161;
 const ENDPOINT = `http://127.0.0.1:${FIXTURE_PORT}/debug/pprof/`;
 
+const FGPROF_PORT = 16272;
+const FGPROF_ENDPOINT = `http://127.0.0.1:${FGPROF_PORT}/debug/pprof/`;
+const FGPROF_DIR = "tests/e2e/fixtures/go/fgprof";
+
 let proc: ChildProcess | null = null;
+let fgprofProc: ChildProcess | null = null;
 
 async function launchPprofFixture(): Promise<ChildProcess> {
-  const child = spawn(
+  // `go run` supervises the compiled fixture as its own child: spawn
+  // grouped so teardown signals the whole tree instead of only the
+  // wrapper, which would orphan the fixture.
+  const child = spawnGrouped(
     "go",
     [
       "run",
@@ -46,16 +56,45 @@ async function launchPprofFixture(): Promise<ChildProcess> {
   return child;
 }
 
+async function launchFgprofFixture(): Promise<ChildProcess> {
+  // Grouped for the same `go run` wrapper reason as above.
+  const child = spawnGrouped("go", ["run", ".", `127.0.0.1:${FGPROF_PORT}`], {
+    cwd: FGPROF_DIR,
+    stdio: "pipe",
+  });
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error("timeout waiting for fgprof fixture")),
+      120000,
+    );
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (chunk.toString().includes("fgprof fixture ready")) {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (chunk.toString().includes("fgprof fixture ready")) {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
+  // Give the HTTP server a moment to bind
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  return child;
+}
+
 describe("Perf Phase 2 Go toolchain", () => {
   afterAll(async () => {
-    if (proc !== null) {
-      try {
-        proc.kill("SIGTERM");
-      } catch {
-        // Ignore
-      }
-      proc = null;
-    }
+    await stopTree(proc);
+    await stopTree(fgprofProc);
+    proc = null;
+    fgprofProc = null;
   });
 
   it("detects the pprof endpoint and dumps goroutines", async ({ skip }) => {
@@ -79,6 +118,7 @@ describe("Perf Phase 2 Go toolchain", () => {
     const dump = await analyzer.go.goroutine(target);
     expect(dump.total).toBeGreaterThan(0);
     expect(dump.goroutines.length).toBeGreaterThan(0);
+    expect(dump.goroutines.length).toBe(dump.total);
   }, 60000);
 
   it("collects cpu and heap profiles", async ({ skip }) => {
@@ -104,4 +144,66 @@ describe("Perf Phase 2 Go toolchain", () => {
     expect(heap.kind).toBe("heap");
     expect(heap.hotSpots.length).toBeGreaterThan(0);
   }, 90000);
+
+  it("reports empty block/mutex profiles and missing fgprof explicitly", async ({ skip }) => {
+    if (!(await checkGoAvailable())) {
+      skip();
+      return;
+    }
+    if (proc === null) {
+      proc = await launchPprofFixture();
+    }
+    const analyzer = createPerfAnalyzer({ config: { timeout: 60000 } });
+    const target = await analyzer.probe.byEndpoint(ENDPOINT, {
+      runtime: "go",
+    });
+
+    const block = await analyzer.go.block(target, { top: 5 });
+    expect(block.kind).toBe("block");
+    expect(block.hotSpots).toEqual([]);
+    expect(block.totalSamples).toBe("no output");
+
+    const mutex = await analyzer.go.mutex(target, { top: 5 });
+    expect(mutex.kind).toBe("mutex");
+    expect(mutex.hotSpots).toEqual([]);
+    expect(mutex.totalSamples).toBe("no output");
+
+    try {
+      await analyzer.goTrace.fgprof(target, { durationMs: 1000 });
+    } catch (error) {
+      expect(error).toBeInstanceOf(PerfError);
+      expect((error as PerfError).code).toBe(PerfErrorCode.AttachFailed);
+      expect((error as PerfError).suggestions).toEqual(
+        expect.arrayContaining([expect.stringContaining("fgprof")]),
+      );
+      return;
+    }
+    expect.unreachable("expected fgprof PerfError was not thrown");
+  }, 90000);
+
+  it("collects fgprof off-CPU profile from an fgprof-enabled target", async ({ skip }) => {
+    if (!(await checkGoAvailable())) {
+      skip();
+      return;
+    }
+    if (fgprofProc === null) {
+      fgprofProc = await launchFgprofFixture();
+    }
+    const analyzer = createPerfAnalyzer({ config: { timeout: 60000 } });
+    const target = await analyzer.probe.byEndpoint(FGPROF_ENDPOINT, {
+      runtime: "go",
+    });
+    const profile = await analyzer.goTrace.fgprof(target, {
+      durationMs: 2000,
+    });
+    expect(profile.tool).toBe("fgprof");
+    expect(profile.foldedStacks.length).toBeGreaterThan(0);
+    expect(profile.hotSpots.length).toBeGreaterThan(0);
+    expect(profile.totalOffCpuMs).toBeGreaterThan(0);
+    expect(profile.foldedStacks.join("\n")).toContain("runtime.gopark");
+    const parked = profile.hotSpots.find(
+      (hotSpot) => hotSpot.symbol === "runtime.gopark",
+    );
+    expect(parked?.waitReason).toBeDefined();
+  }, 180000);
 });

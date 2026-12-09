@@ -6,6 +6,7 @@
 import { spawn, ChildProcess } from "node:child_process";
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
+import { spawnGrouped, stopTree } from "./process-tree.js";
 
 /**
  * Launch options
@@ -143,7 +144,7 @@ export async function launchDelve(options: LaunchOptions): Promise<LaunchedDelve
     args.push(...options.dlvArgs);
   }
 
-  const proc = spawn("dlv", args, {
+  const proc = spawnGrouped("dlv", args, {
     stdio: "pipe",
     cwd: FIXTURE_DIR,
   });
@@ -228,41 +229,14 @@ async function waitForDelveReady(
 }
 
 /**
- * Terminate Delve process
+ * Terminate Delve and the debuggee it supervises.
+ *
+ * `dlv debug` runs the target as its own child, so the whole process
+ * group is signaled; killing only the dlv wrapper would orphan the
+ * debuggee when no client disconnect killed it first.
  */
 export async function terminateDelve(delve: LaunchedDelve): Promise<void> {
-  return new Promise((resolve) => {
-    const onClose = () => {
-      resolve();
-    };
-
-    const onError = () => {
-      // Process might already be dead
-      resolve();
-    };
-
-    delve.process.on("close", onClose);
-    delve.process.on("error", onError);
-
-    // Try to kill gracefully
-    try {
-      delve.process.kill("SIGTERM");
-    } catch {
-      // Process might already be dead
-      resolve();
-      return;
-    }
-
-    // Force kill after timeout
-    setTimeout(() => {
-      try {
-        delve.process.kill("SIGKILL");
-      } catch {
-        // Ignore
-      }
-      resolve();
-    }, 3000);
-  });
+  await stopTree(delve.process, 3000);
 }
 
 /**

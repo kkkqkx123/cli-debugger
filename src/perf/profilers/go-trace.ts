@@ -7,8 +7,9 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
+import { PerfError, PerfErrorCode } from "../errors.js";
+import { parseFgprofFolded } from "../parsers/go/fgprof.js";
 import { parseGoTrace } from "../parsers/go/go-trace.js";
-import { parsePerfOffCpu } from "../parsers/native/perf-offcpu.js";
 import { fetchFgprof, fetchGoTrace, runGoBench } from "../tools/go-trace.js";
 import { ensurePprofTarget, fetchPprofText, resolvePprofEndpoint } from "../tools/go-pprof.js";
 import { parseGoroutineDump } from "../parsers/go/goroutine.js";
@@ -101,7 +102,7 @@ export class GoTraceProfiler {
     return parseGoroutineDump(text);
   }
 
-  /** fgprof off-CPU + on-CPU mixed sampling */
+  /** fgprof off-CPU + on-CPU mixed sampling as folded stacks scaled to wall ms */
   async fgprof(target: PerfTarget, options: GoTraceOptions = {}): Promise<OffCpuProfile> {
     ensurePprofTarget(target);
     const endpoint = this.endpointFor(target, options.endpoint);
@@ -113,25 +114,13 @@ export class GoTraceProfiler {
     const { default: fs } = await import("node:fs/promises");
     const content = await fs.readFile(file, "utf8").catch(() => "");
     if (content.trim() === "") {
-      return {
-        tool: "fgprof",
-        durationMs,
-        totalOffCpuMs: 0,
-        hotSpots: [],
-        foldedStacks: [],
-      };
+      throw new PerfError(
+        PerfErrorCode.OutputParseError,
+        "fgprof profile was empty",
+        ["Check that the target registered github.com/felixge/fgprof on /debug/fgprof."],
+      );
     }
-    try {
-      return parsePerfOffCpu(content, { durationMs, tool: "fgprof" });
-    } catch {
-      return {
-        tool: "fgprof",
-        durationMs,
-        totalOffCpuMs: 0,
-        hotSpots: [],
-        foldedStacks: [],
-      };
-    }
+    return parseFgprofFolded(content, { durationMs });
   }
 
   /** Run go test benchmarks with profile flags */

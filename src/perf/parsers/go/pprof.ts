@@ -15,6 +15,15 @@ const DURATION_PATTERN = /Duration:\s*([\d.]+s)/i;
 const ROW_PATTERN =
   /^\s*(\S+)\s+([\d.]+)%\s+([\d.]+)%\s+(\S+)\s+([\d.]+)%\s+(.+?)\s*$/;
 
+/** Whether a pprof total like `0`, `0kB` or `0s` carries zero samples */
+function isZeroTotal(total: string): boolean {
+  if (total.trim() === "") {
+    return false;
+  }
+  const value = Number.parseFloat(total);
+  return !Number.isNaN(value) && value === 0;
+}
+
 function parseDurationMs(header: string): number {
   const match = DURATION_PATTERN.exec(header);
   if (match?.[1] === undefined) {
@@ -74,12 +83,14 @@ export function parsePprofTop(
   const lines = output.split("\n");
   let totalSamples = "";
   let headerDurationMs = 0;
+  let emptyTotal = false;
   const hotSpots: GoHotSpot[] = [];
 
   for (const line of lines) {
     const header = HEADER_PATTERN.exec(line);
     if (header !== null) {
       totalSamples = (header[1] ?? "").trim();
+      emptyTotal = emptyTotal || isZeroTotal(totalSamples);
       const fromShowing = parseDurationMs(line);
       if (fromShowing > 0) {
         headerDurationMs = fromShowing;
@@ -108,6 +119,18 @@ export function parsePprofTop(
   }
 
   if (hotSpots.length === 0) {
+    if (emptyTotal) {
+      return {
+        kind: options.kind ?? "cpu",
+        durationMs: options.durationMs ?? headerDurationMs,
+        totalSamples: "no output",
+        hotSpots: [],
+        ...(options.profileFile === undefined
+          ? {}
+          : { profileFile: options.profileFile }),
+        foldedStacks: [],
+      };
+    }
     throw new PerfError(
       PerfErrorCode.OutputParseError,
       "Failed to parse pprof top output: no hotspot rows found",

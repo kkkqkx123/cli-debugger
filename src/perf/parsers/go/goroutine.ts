@@ -38,11 +38,18 @@ export function parseGoroutineDump(output: string): GoroutineDump {
       ? undefined
       : Number.parseInt(totalMatch[1], 10);
   const goroutines: GoroutineEntry[] = [];
-  let pending: { id: number; state: string; stack: string[] } | null = null;
+  let pending: { id: number; state: string; stack: string[]; pcs: string[] } | null = null;
 
   const flush = (): void => {
-    if (pending !== null && pending.stack.length > 0) {
-      goroutines.push({ ...pending });
+    if (pending !== null && (pending.stack.length > 0 || pending.pcs.length > 0)) {
+      goroutines.push({
+        id: pending.id,
+        state: pending.state,
+        stack:
+          pending.stack.length > 0
+            ? [...pending.stack]
+            : pending.pcs.map((pc) => `PC ${pc}`),
+      });
     }
     pending = null;
   };
@@ -65,12 +72,19 @@ export function parseGoroutineDump(output: string): GoroutineDump {
         id: Number.isNaN(id) ? goroutines.length : id,
         state: (legacy[2] ?? "unknown").trim(),
         stack: [],
+        pcs: [],
       };
       continue;
     }
-    if (/^\d+ @\s/.test(trimmed)) {
+    const pcsMatch = /^(\d+) @\s+(.+)$/.exec(trimmed);
+    if (pcsMatch !== null) {
       flush();
-      pending = { id: goroutines.length, state: "running", stack: [] };
+      pending = {
+        id: goroutines.length,
+        state: "running",
+        stack: [],
+        pcs: (pcsMatch[2] ?? "").trim().split(/\s+/).filter((pc) => pc !== ""),
+      };
       continue;
     }
     if (pending === null) {
