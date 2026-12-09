@@ -422,4 +422,4 @@ Started: 7     // 已启动
 
 - [完整命令参考](./commands-reference.md)
 - [协议概述](./protocol-overview.md)
-- [实现分析](./implementation-analysis.md)
+- [线程管理](./thread-management.md)

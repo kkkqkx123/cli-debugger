@@ -2,7 +2,7 @@
 
 cli-debugger daemon IPC 的官方 Python 客户端。**纯标准库实现（零第三方依赖）**，无需安装本项目的 npm 包即可通过常驻 daemon 使用完整的调试会话能力——等价于"通过服务消费动态库"，而非直接链接。
 
-协议规范见仓库根目录 [docs/daemon-ipc-protocol.md](../../docs/daemon-ipc-protocol.md)（端点解析、帧格式、握手、命令参考、错误模型）。
+协议规范见仓库根目录 [docs/guides/daemon-ipc-protocol.md](../../docs/guides/daemon-ipc-protocol.md)（端点解析、帧格式、握手、命令参考、错误模型）。
 
 ## 安装
 

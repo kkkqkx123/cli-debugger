@@ -1,7 +1,7 @@
 """cli_debugger_daemon - Python client for the cli-debugger daemon IPC.
 
 Pure standard-library implementation of the daemon IPC protocol (version 1),
-documented in the repository at ``docs/daemon-ipc-protocol.md``.
+documented in the repository at ``docs/guides/daemon-ipc-protocol.md``.
 """
 
 from .client import DaemonClient

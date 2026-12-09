@@ -75,7 +75,7 @@ cli-debugger/
 │   │   ├── context.ts             # CliContext (shared state + session helpers)
 │   │   └── commands/              # Command groups (session, execution, breakpoints, inspection, daemon, perf)
 │   └── platform/                  # Process discovery used by perf target resolution
-├── docs/                          # Design, plans, protocol notes
+├── docs/                          # Guides, protocol notes, perf design, plans (active/backlog/archive), archive
 ├── skills/                        # Agent-oriented project guides
 ├── tests/                         # e2e and daemon-e2e suites
 ├── package.json
@@ -145,7 +145,7 @@ Use `ConfigBuilder`/`Presets` for programmatic configuration and `ConfigLoader` 
 
 **Scope note**: `Debugger.connect()` and `Debugger.connectViaDaemon()` fall back to `resolveDebugConfig()` (defaults → global config.toml → project .debugger.toml → `DEBUGGER_*` env) when called without arguments. Passing an explicit config keeps the previous behavior — no implicit partial merge with files/env. `Debugger.launch()`/`attach()` require an explicit `program` and never read configs automatically. The automatic consumer of the raw config chain is the `dap perf` CLI command group. Use `resolveDebugConfig(overrides)` for mixed semantics.
 
-**API reference**: JSDoc in `src/` is the single source of truth for API docs; regenerate the typedoc HTML reference with `npm run docs:api` (output `docs/api/` is gitignored, never commit it). User-facing error handling is documented in `docs/errors.md` — keep its tables in sync with `ErrorCodes` / `PerfErrorCode` / daemon error codes when adding new ones.
+**API reference**: JSDoc in `src/` is the single source of truth for API docs; regenerate the typedoc HTML reference with `npm run docs:api` (output `docs/api/` is gitignored, never commit it). User-facing error handling is documented in `docs/guides/errors.md` — keep its tables in sync with `ErrorCodes` / `PerfErrorCode` / daemon error codes when adding new ones.
 
 ### 6. Output and Formatting
 

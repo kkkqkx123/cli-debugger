@@ -1,6 +1,7 @@
 # 部署与运维指南
 
-面向部署环境的安装、配置与 daemon 运维说明。SDK 执行机制（无头进程内 / daemon 两条路径）的原理分析见 `docs/plan/sdk-release-and-docs-remediation-plan.md`。
+面向部署环境的安装、配置与 daemon 运维说明。SDK 执行机制（无头进程内 / daemon 两条路径）的历史原理分析见
+`docs/plan/archive/sdk-release-and-docs-remediation-plan.md`。
 
 ## 环境要求
 

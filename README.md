@@ -8,7 +8,7 @@
 
 ✅ 核心协议层（JDWP/DLV/LLDB/py-debug/js-debug）与会话管理
 ✅ Daemon 持久会话（IPC + 事件缓冲 + await 语义）
-✅ 性能分析能力域（`dap perf` + `cli-debugger/perf`，见 docs/perf）
+✅ 性能分析能力域（`dap perf` + `cli-debugger/perf`，见 [docs/perf/README.md](docs/perf/README.md)）
 ✅ SDK 无头调试闭环 P0（launch/attach、waitForStop、输出采集、递归变量、断点 hitCount）
 ✅ SDK 无头调试闭环 P1/P2（daemon 统一等待、会话管理、强类型事件、协议元数据、日志点、数据断点、断点续传、多目标编排）
 
@@ -37,7 +37,7 @@ cli-debugger/
 │   │   ├── parsers/ tools/ runners/ compose/ diagnostics/
 │   │   └── types/ catalog/ gate/ target/ output/ jmx/ runtime/
 │   └── ...
-├── docs/                          # 设计文档（design/plan/spec/perf）
+├── docs/                          # 指南、协议参考、设计、计划与归档
 ├── skills/                        # Agent 开发指南
 ├── tests/                         # e2e 与 daemon-e2e 测试
 ├── package.json
@@ -98,7 +98,7 @@ interface DebugProtocol {
 1. 默认值（Zod schema）
 2. 全局配置（`~/.config/debugger/config.toml`，`[defaults]` 表）
 3. 项目配置（`.debugger.toml`）
-4. 环境变量（`DEBUGGER_*`，完整清单见 [docs/deployment.md](docs/deployment.md)）
+4. 环境变量（`DEBUGGER_*`，完整清单见 [docs/guides/deployment.md](docs/guides/deployment.md)）
 5. 命令行选项 / 显式参数
 
 **范围说明**：`Debugger.connect()` / `Debugger.connectViaDaemon()` **无参调用时会自动**走上述合并链（defaults → config.toml → .debugger.toml → `DEBUGGER_*`）；**显式传入 config 时行为完全不变**——不做显式参数与文件/环境的隐式部分合并，需要混合语义时用 `resolveDebugConfig(overrides)` 显式表达：

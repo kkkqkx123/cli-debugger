@@ -7,7 +7,7 @@
  * (pprof top, massif, jstack) and RunStore persistence.
  *
  * Run with `npx vitest bench src/perf/__benchmarks__/extended-hotspots.bench.ts --run`.
- * Results are recorded under docs/perf/benchmarks/.
+ * Results are recorded under docs/benchmarks/.
  */
 
 import { bench, describe } from "vitest";

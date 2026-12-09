@@ -1139,6 +1139,5 @@ await client.close();
 ## 相关文档
 
 - [协议概述](./protocol-overview.md)
-- [实现分析](./implementation-analysis.md)
 - [线程管理](./thread-management.md)
 - [最佳实践](./best-practices.md)

@@ -636,6 +636,6 @@ const result = await client.eval('myFunction()', threadId, 0, {
 
 - [LLDB Python API 文档](https://lldb.llvm.org/python_reference.html)
 - [LLDB 命令参考](https://lldb.llvm.org/use/map.html)
-- [项目 README](../../../README.md)
-- [功能覆盖分析报告](./feature-coverage-analysis.md)
-- [实施任务列表](./implementation-tasks.md)
+- [项目 README](../../README.md)
+- [LLDB 使用指南](./usage.md)
+- [LLDB Python API 参考](./python-api-reference.md)

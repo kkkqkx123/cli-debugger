@@ -1,6 +1,6 @@
 # 错误处理指南
 
-面向 SDK 与 CLI 使用者的错误处理手册。贡献者请阅读 `docs/error-handling-migration.md`（迁移设计）与 `AGENTS.md`（开发约定）；部署侧常见问题见 `docs/deployment.md`。
+面向 SDK 与 CLI 使用者的错误处理手册。开发约定见 `AGENTS.md`；部署侧常见问题见 `docs/guides/deployment.md`。
 
 ## 错误类总览
 

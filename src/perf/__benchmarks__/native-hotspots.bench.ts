@@ -7,7 +7,7 @@
  *
  * Run with `npm run bench:perf`. The default workload spans 10k and 100k
  * folded lines; set PERF_BENCH_LARGE=1 to add a 1M-line folding case.
- * Results are recorded under docs/perf/benchmarks/.
+ * Results are recorded under docs/benchmarks/.
  */
 
 import { bench, describe } from "vitest";
