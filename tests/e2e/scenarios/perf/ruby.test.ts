@@ -58,6 +58,8 @@ describe("Perf Ruby toolchain", () => {
     const profile = await analyzer.ruby.rubyProf([script], { timeout: 120000 });
     expect(profile.tool).toBe("ruby-prof");
     expect(profile.functions.length).toBeGreaterThan(0);
+    expect(profile.functions[0]?.selfMs).toBeGreaterThan(0);
+    expect(profile.functions[0]?.selfMs).toBeLessThan(60_000);
   }, 180000);
 
   it("collects allocations with memory_profiler", async ({ skip }) => {

@@ -128,17 +128,66 @@ const PLAIN_FL = /^fl=(.*)$/;
 const CALLEE = /^(?:cfl|cfn|calls)=/;
 const RAW_COST = /^\d+\s+(\d+)(?:\s+(\d+))?\s*$/;
 
+/** Time units seen in raw cachegrind headers. */
+export type CachegrindTimeUnit = "10ns" | "us" | "ms";
+
+/** Number of a unit's ticks in one millisecond. */
+const TICKS_PER_MS: Record<CachegrindTimeUnit, number> = {
+  "10ns": 100_000,
+  us: 1_000,
+  ms: 1,
+};
+
+/**
+ * Detect the time unit from a raw cachegrind `events:` header.
+ *
+ * Xdebug 3 writes `Time_(10ns)`, older Xdebug writes microseconds and
+ * ruby-prof writes `wall_time` (microseconds). When the header has no explicit
+ * unit we fall back to the caller-provided hint.
+ */
+function detectCachegrindTimeUnit(
+  content: string,
+): CachegrindTimeUnit | undefined {
+  for (const rawLine of content.split("\n")) {
+    const match = /^events:\s*(.+)$/i.exec(rawLine.trim());
+    if (match === null) {
+      continue;
+    }
+    const header = (match[1] ?? "").toLowerCase();
+    if (/10\s*ns/.test(header)) {
+      return "10ns";
+    }
+    if (/(µs|\bus\b|microsecond)/.test(header)) {
+      return "us";
+    }
+    if (/\bwall_time\b/.test(header)) {
+      return "us";
+    }
+    if (/\bms\b|millisecond/.test(header)) {
+      return "ms";
+    }
+    if (/\btime\b/.test(header)) {
+      return "us";
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
 /**
  * Parse a raw cachegrind file such as Xdebug's cachegrind.out.<pid>.
  *
- * Xdebug records time in microseconds; self time per function is summed
- * from its cost lines and converted to milliseconds.
+ * The time unit is read from the `events:` header so Xdebug's 10ns ticks and
+ * ruby-prof's microsecond wall_time are both converted to milliseconds
+ * correctly; self time per function is summed from its cost lines.
  */
 export function parseCachegrindFile(
   content: string,
-  options: { timeUnit?: "us" | "ms" } = {},
+  options: { timeUnit?: CachegrindTimeUnit } = {},
 ): CallProfile {
-  const timeUnit = options.timeUnit ?? "us";
+  const timeUnit: CachegrindTimeUnit =
+    detectCachegrindTimeUnit(content) ?? options.timeUnit ?? "us";
+  const ticksPerMs = TICKS_PER_MS[timeUnit];
   const names = new Map<number, string>();
   const files = new Map<number, string>();
   const self = new Map<string, { time: number; calls: number }>();
@@ -209,7 +258,7 @@ export function parseCachegrindFile(
     .map(([location, entry]) => ({
       function: location,
       inclusiveMs: 0,
-      selfMs: timeUnit === "us" ? entry.time / 1000 : entry.time,
+      selfMs: entry.time / ticksPerMs,
       calls: entry.calls,
     }))
     .sort((a, b) => b.selfMs - a.selfMs)

@@ -101,4 +101,40 @@ Allocated memory report
     );
     expect(profile.topAllocs[0]?.sizeBytes).toBe(1234567);
   });
+
+  it("uses the header total instead of summing duplicated sections", () => {
+    const report = `
+Total allocated: 1080 bytes (23 objects)
+Total retained:  320 bytes (8 objects)
+
+allocated memory by gem
+-----------------------------------
+      1080  other
+
+allocated memory by file
+-----------------------------------
+      1080  /app/work.rb
+
+allocated memory by location
+-----------------------------------
+      1080  /app/work.rb:0
+
+allocated memory by class
+-----------------------------------
+      1000  String
+        80  Array
+
+allocated objects by gem
+-----------------------------------
+        23  other
+`;
+    const profile = parseMemoryProfilerReport(report);
+    expect(profile.peakBytes).toBe(1080);
+    expect(profile.topAllocs).toHaveLength(1);
+    expect(profile.topAllocs[0]).toEqual({
+      location: "/app/work.rb:0",
+      sizeBytes: 1080,
+      count: 0,
+    });
+  });
 });

@@ -54,6 +54,7 @@ describe("Perf PHP toolchain", () => {
     });
     expect(profile.tool).toBe("xdebug");
     expect(profile.hotSpots.length).toBeGreaterThan(0);
+    expect(profile.durationMs).toBeGreaterThan(0);
   }, 120000);
 
   it("falls back to Xdebug when phpspy attach fails", async ({ skip }) => {

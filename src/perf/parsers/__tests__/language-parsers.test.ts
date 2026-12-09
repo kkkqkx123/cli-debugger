@@ -294,4 +294,25 @@ describe("language parsers", () => {
     expect(profile.functions[0]?.function).toContain("php::foo");
     expect(profile.functions[0]?.selfMs).toBe(1.5);
   });
+
+  it("converts Xdebug 10ns cachegrind ticks to milliseconds", () => {
+    const content = [
+      "events: Time_(10ns) Memory_(bytes)",
+      "fl=(1) Command line code",
+      "fn=(1) {main}",
+      "1 157797 32",
+    ].join("\n");
+    const profile = parseCachegrindFile(content);
+    // 157797 ticks * 10ns = 1.57797ms
+    expect(profile.functions[0]?.selfMs).toBeCloseTo(1.57797, 5);
+  });
+
+  it("converts ruby-prof wall_time (microseconds) to milliseconds", () => {
+    const content = ["events: wall_time", "fl=", "fn=Integer::times", "0 92055"].join(
+      "\n",
+    );
+    const profile = parseCachegrindFile(content);
+    // 92055us = 92.055ms
+    expect(profile.functions[0]?.selfMs).toBeCloseTo(92.055, 3);
+  });
 });

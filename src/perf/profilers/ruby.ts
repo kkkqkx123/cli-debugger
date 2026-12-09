@@ -43,40 +43,68 @@ export type RubyInstrumentResult =
   | { tool: "ruby-prof"; profile: CallProfile }
   | { tool: "memory_profiler"; profile: MemoryProfile };
 
-const MEMORY_SECTION = /allocated memory by (?:location|file|gem)/i;
+const TOTAL_ALLOCATED = /Total allocated:\s*([\d,]+)\s*bytes/i;
+const MEMORY_SECTION = /^allocated memory by (location|file|gem|class)/i;
+const ANY_SECTION = /^allocated\s+\w+\s+by\s+\w+/i;
 const MEMORY_ROW = /^\s*([\d,]+)\s+(.+?)\s*$/;
 
 /** Parse a memory_profiler report into a MemoryProfile */
 export function parseMemoryProfilerReport(output: string): MemoryProfile {
-  const rows: Array<{ location: string; sizeBytes: number }> = [];
-  let inSection = false;
+  const totalMatch = TOTAL_ALLOCATED.exec(output);
+  const headerTotal =
+    totalMatch === null
+      ? undefined
+      : Number.parseInt((totalMatch[1] ?? "0").replace(/,/g, ""), 10);
+
+  // memory_profiler repeats the same totals across the by-gem / by-file /
+  // by-location / by-class sections, so each section is parsed separately and
+  // only one is used. Summing them all would multiply the real figures.
+  const sections = new Map<string, Array<{ location: string; sizeBytes: number }>>();
+  let current: string | undefined;
+
   for (const line of output.split("\n")) {
-    if (MEMORY_SECTION.test(line)) {
-      inSection = true;
+    const trimmed = line.trim();
+    if (trimmed === "") {
       continue;
     }
-    if (inSection) {
-      const trimmed = line.trim();
-      if (trimmed === "" || /^-+$/.test(trimmed)) {
-        continue;
+    const section = MEMORY_SECTION.exec(trimmed);
+    if (section !== null) {
+      current = (section[1] ?? "").toLowerCase();
+      if (!sections.has(current)) {
+        sections.set(current, []);
       }
-      if (/^[A-Za-z].*:$/.test(trimmed)) {
-        inSection = false;
-        continue;
-      }
-      const match = MEMORY_ROW.exec(line);
-      if (match === null) {
-        continue;
-      }
-      const bytes = Number.parseInt((match[1] ?? "0").replace(/,/g, ""), 10);
-      const location = (match[2] ?? "").trim();
-      if (Number.isNaN(bytes) || location === "") {
-        continue;
-      }
-      rows.push({ location, sizeBytes: bytes });
+      continue;
     }
+    if (ANY_SECTION.test(trimmed)) {
+      current = undefined;
+      continue;
+    }
+    if (/^-+$/.test(trimmed)) {
+      continue;
+    }
+    if (current === undefined) {
+      continue;
+    }
+    const match = MEMORY_ROW.exec(line);
+    if (match === null) {
+      continue;
+    }
+    const bytes = Number.parseInt((match[1] ?? "0").replace(/,/g, ""), 10);
+    const location = (match[2] ?? "").trim();
+    if (Number.isNaN(bytes) || location === "") {
+      continue;
+    }
+    sections.get(current)?.push({ location, sizeBytes: bytes });
   }
-  if (rows.length === 0) {
+
+  const preferred = ["location", "file", "gem", "class"]
+    .map((key) => sections.get(key))
+    .find((rows) => rows !== undefined && rows.length > 0);
+  const rows = [...(preferred ?? [])].sort((a, b) => b.sizeBytes - a.sizeBytes);
+
+  const peakBytes =
+    headerTotal ?? rows.reduce((sum, row) => sum + row.sizeBytes, 0);
+  if (headerTotal === undefined && rows.length === 0) {
     throw new PerfError(
       PerfErrorCode.OutputParseError,
       "Failed to parse memory_profiler report",
@@ -86,10 +114,10 @@ export function parseMemoryProfilerReport(output: string): MemoryProfile {
       ],
     );
   }
-  rows.sort((a, b) => b.sizeBytes - a.sizeBytes);
+
   return {
     tool: "ruby-memory-profiler",
-    peakBytes: rows.reduce((sum, row) => sum + row.sizeBytes, 0),
+    peakBytes,
     topAllocs: rows.slice(0, 50).map((row) => ({
       location: row.location,
       sizeBytes: row.sizeBytes,
@@ -209,7 +237,7 @@ export class RubyProfiler {
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     });
     const content = await readArtifactText(this.runner, file);
-    const profile = parseCachegrindFile(content, { timeUnit: "ms" });
+    const profile = parseCachegrindFile(content, { timeUnit: "us" });
     return { ...profile, tool: "ruby-prof" };
   }
 
