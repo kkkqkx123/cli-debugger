@@ -76,7 +76,7 @@ cli-debugger/
 │   │   └── commands/              # Command groups (session, execution, breakpoints, inspection, daemon, perf)
 │   └── platform/                  # Process discovery used by perf target resolution
 ├── docs/                          # Guides, protocol notes, perf design, plans (active/backlog/archive), archive
-├── skills/                        # Agent-oriented project guides
+├── skills/                        # Deployment-facing agent skill (debug-service)
 ├── tests/                         # e2e and daemon-e2e suites
 ├── package.json
 ├── tsconfig.json

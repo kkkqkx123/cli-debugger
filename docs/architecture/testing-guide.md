@@ -9,15 +9,14 @@
 | 层级 | 命令 | 配置 | 说明 |
 |------|------|------|------|
 | 单元测试 | `npm run test:unit` | 默认 | `src/` 下的测试，无需外部依赖 |
-| 集成测试 | `npm run test:integration` | `tests/integration/vitest.config.ts` | 使用 Mock JDWP Server |
-| E2E 测试 | `npm run test:e2e` | `tests/e2e/vitest.config.ts` | 需要真实 JVM 环境 |
-| 全量测试 | `npm test` | 默认 | 运行所有测试 |
+| E2E 测试 | `npm run test:e2e` | `tests/e2e/vitest.config.ts` | 需要真实工具链环境 |
+| daemon 端到端测试 | `npm run test:daemon-e2e` | `tests/daemon-e2e/vitest.config.ts` | 先构建再运行 daemon 链路 |
 
 ## 测试文件位置
 
 - 单元测试位于 `src/` 下各模块的 `__tests__/` 目录中
-- 集成测试位于 `tests/integration/`
 - E2E 测试位于 `tests/e2e/`
+- daemon 端到端测试位于 `tests/daemon-e2e/`
 
 ## DLV API 测试 Mock 模式（关键！）
 
@@ -118,9 +117,9 @@ Buffer.concat([
 ]);
 ```
 
-## 集成测试超时
+## 长耗时测试超时
 
-集成测试（特别是错误恢复测试）可能需要较长时间。使用 Vitest 的第三个参数设置超时：
+错误恢复类测试可能需要较长时间。使用 Vitest 的第三个参数设置超时：
 
 ```typescript
 it("should handle malformed packet response", async () => {
@@ -129,8 +128,7 @@ it("should handle malformed packet response", async () => {
 
 // beforeEach/afterEach 也支持超时
 beforeEach(async () => {
-  server = new MockJDWPServer();
-  port = await server.start();
+  // ...前置准备...
 }, 10000);
 ```
 
@@ -139,6 +137,6 @@ beforeEach(async () => {
 1. **Mock 返回结构不匹配** — 检查 `rpc.call` 的 mock 是否返回了正确的封装对象
 2. **`toHaveBeenCalledWith` 参数不匹配** — 检查 RPC 调用参数是否与源码一致（`[{}]` vs `[false]`）
 3. **`toHaveBeenCalledWith` 检查所有历史调用** — 如果有前置调用，改用 `toHaveBeenLastCalledWith`
-4. **`??` 运算符不保留 null** — `null ?? undefined` 结果为 `undefined`，需要加 `?? null` 兜底
+4. **`??` 运算符不保留 null** — `null ?? undefined` 结果为 `undefined`，需要加 `?? null` 兜底：DLV 返回的字段可能为 `null`，而代码需要保留 `null` 值时，写成 `result["GroupBy"] ?? result["groupBy"] ?? null`
 5. **JDWP 事件数据不完整** — Breakpoint/SingleStep 需要 typeTag + classID + methodID + codeIndex 字段
 6. **LLDB eval 参数结构** — `threadId` 是 string，`options` 是包装对象

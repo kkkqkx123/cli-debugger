@@ -38,7 +38,7 @@ cli-debugger/
 │   │   └── types/ catalog/ gate/ target/ output/ jmx/ runtime/
 │   └── ...
 ├── docs/                          # 指南、协议参考、设计、计划与归档
-├── skills/                        # Agent 开发指南
+├── skills/                        # 随包发布的用户向调试 skill（debug-service），开发说明见 docs/architecture
 ├── tests/                         # e2e 与 daemon-e2e 测试
 ├── package.json
 ├── tsconfig.json
