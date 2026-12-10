@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 
-// Precondition checker for the debug-service skill.
+// Minimal liveness probe for the debug-service skill.
 // Verifies the JS runtime, resolves the dap executable, and probes its
-// machine-readable version endpoint. Prints one verdict line per check and
-// exits nonzero when any check fails.
+// machine-readable version endpoint (`dap version --json`, whose `version`
+// field is an object, e.g. {"version":{"package":"0.1.0",...}}).
+// It intentionally does NOT check per-protocol tools (JDK, Delve, debugpy,
+// py-spy, perf, valgrind, ...) — see dap-setup's environment reference.
+// Prints one verdict line per check and exits nonzero when any check fails.
 
 import { execFile } from "node:child_process";
 
@@ -33,8 +36,9 @@ async function main() {
   ok = verdict(Number.isFinite(major) && major >= MIN_NODE_MAJOR, "node", process.version) && ok;
 
   const bin = process.env["DAP_BIN"] || "dap";
-  // Default probe matches the `dap version --json` contract: one JSON object
-  // on a line with a top-level "version" key. DAP_PROBE_ARGS overrides it.
+  // Default probe matches the `dap version --json` output: one JSON object on a
+  // line whose `version` field is an object (e.g. {"version":{"package":...}}).
+  // DAP_PROBE_ARGS overrides it.
   const probe = process.env["DAP_PROBE_ARGS"] || "version --json";
   const probeArgs = probe.match(/\S+/g) ?? [];
   const result = await run(bin, probeArgs);

@@ -1,6 +1,6 @@
 ---
 name: dap-setup
-description: Install, configure and operate the dap debugger deployment: runtime prerequisites, TOML and environment configuration, daemon lifecycle, version probing, exit codes and remote constraints. Load when setting up an environment, diagnosing daemon or connection failures, or asking how configuration resolves.
+description: Install, configure and operate the dap debugger deployment: runtime prerequisites, TOML and environment configuration, daemon lifecycle, version probing, exit codes and remote constraints. Load when setting up an environment, diagnosing daemon or connection failures, or asking how configuration resolves. Trigger words: install, setup, config, daemon, exit codes, troubleshooting, version probe.
 compatibility: Requires the `dap` executable on PATH and Node.js >= 22.
 ---
 
@@ -19,13 +19,13 @@ Deploy and configure the debugger. Debugging methodology lives in `debug-service
 
 - Resolve the debugger by command name `dap`. Never synthesize an interpreter-plus-script-path prefix.
 - Probe with `dap version --json` before anything else; never use the runtime version as the package version.
-- Prefer `../debug-service/scripts/check-env.mjs` for the availability precheck.
+- Prefer `../debug-service/scripts/check-env.mjs` for a minimal liveness precheck (Node + `dap version --json`).
 
 ## Quick start
 
 ```
 node --version                # expect v22 or newer
-dap version --json            # one JSON object on a line with a "version" key
+dap version --json            # prints {"version":{"package":...}} on one line
 dap daemon start              # start the persistent session service
 dap daemon status             # per-session capability table
 dap daemon stop               # leave no residue
@@ -47,7 +47,7 @@ Daemon socket defaults under the runtime directory with a temp-directory fallbac
 
 ## Scripts
 
-- `../debug-service/scripts/check-env.mjs`: availability precheck shared with `debug-service`.
+- `../debug-service/scripts/check-env.mjs`: minimal liveness precheck (Node + `dap version --json`) shared with `debug-service`.
 - `../debug-service/scripts/dap-call.mjs`: version-locked thin caller shared with `debug-service`.
 
 ## References

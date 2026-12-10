@@ -1,6 +1,6 @@
 ---
 name: dap-cli
-description: Drive debugging and performance sampling through the dap command line: session, execution, breakpoint, inspection, daemon await and output commands plus perf runs. Load when the task needs concrete dap command syntax. Live-session methodology lives in debug-service; environment setup lives in dap-setup; programmatic use lives in cli-debugger-sdk.
+description: Drive debugging and performance sampling through the dap command line: session, execution, breakpoint, inspection, daemon await and output commands plus perf runs. Load when the task needs concrete dap command syntax. Live-session methodology lives in debug-service; environment setup lives in dap-setup; programmatic use lives in cli-debugger-sdk. Trigger words: dap, debug, breakpoint, step, inspect, daemon, await, perf sampling.
 compatibility: Requires the `dap` executable on PATH and Node.js >= 22.
 ---
 
@@ -11,7 +11,7 @@ Command syntax for daily debugging. Methodology (order, watermarks, failure clas
 ## When to use
 
 - Concretely spell a `dap` invocation: launch, attach, step, breakpoints, inspection, await, output.
-- Choose between one-shot direct mode and persistent `--daemon` mode.
+- Choose between stateless one-shot checks and persistent `--daemon` sessions for anything that touches a live target.
 - Sample performance data with `dap perf` or render machine-readable output.
 
 ## Prerequisites
@@ -22,17 +22,20 @@ Command syntax for daily debugging. Methodology (order, watermarks, failure clas
 
 ## Quick start
 
-One-shot direct mode, one command per result:
+Stateless checks need no session:
 
 ```
-dap --host 127.0.0.1 --port 5005 threads
-dap --json stack --thread-id 1
+dap version --json
+dap daemon status
 ```
 
-Persistent daemon mode, one shared session:
+Persistent daemon mode: one shared session backs every target operation:
 
 ```
-dap --daemon debug --program ./app &
+dap daemon start
+dap --daemon debug jdwp --attach 127.0.0.1:5005 &
+dap --daemon threads
+dap --daemon context 1
 dap --daemon break add main.go:10
 dap --daemon continue
 dap --daemon await -t 30000
@@ -42,11 +45,11 @@ dap --daemon stop
 
 ## Session modes
 
-Direct mode runs one command and tears down its own session. Daemon mode keeps sessions and event buffers in a long-lived process; breakpoint plus continue plus await must share one daemon session. Custom socket and project isolation ride on global flags.
+Session commands run inside the long-lived daemon process. Start it with `dap daemon start` (or pass `--auto-start` alongside `--daemon`) so `debug`, `break`, `continue`, `await` and inspection share one session. A bare `dap debug` only establishes and reports a session inside that single process; once it exits the session is gone, so later commands cannot see it. Custom socket and project isolation ride on global flags.
 
 ## Verb selection
 
-- Prefer read-only verbs for state and snapshots: version, threads, stack, variables, perf sampling.
+- Prefer read-only verbs for state and snapshots: version, threads, context (threads + stack + locals), variables, perf sampling.
 - Stateful work converges on a few verbs: breakpoint, continue, step, pause, await stop, stop session.
 - Expression evaluation may execute target code; treat it as a write, never use it on read-only paths.
 
@@ -64,4 +67,4 @@ Text output is the default; `--json` gives one machine-readable object per resul
 
 ## Examples
 
-- `examples/cli-session.md`: read-only snapshots plus one daemon-backed breakpoint flow from the command line.
+- `examples/cli-session.md`: stateless checks plus one daemon-backed breakpoint flow from the command line.

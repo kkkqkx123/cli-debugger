@@ -1,6 +1,6 @@
 ---
 name: cli-debugger-sdk
-description: Integrate debugging programmatically with the cli-debugger SDK: Debugger lifecycle and connection modes, breakpoints, inspection, events, multi-target orchestration and the PerfClient facade. Load when writing code against the package instead of shelling out to dap.
+description: Integrate debugging programmatically with the cli-debugger SDK: Debugger lifecycle and connection modes, breakpoints, inspection, events, multi-target orchestration and the PerfClient facade. Load when writing code against the package instead of shelling out to dap. Trigger words: sdk, programmatic, Debugger, headless, events, PerfClient, ESM.
 compatibility: Requires the cli-debugger package and Node.js >= 22 (ESM-only).
 ---
 

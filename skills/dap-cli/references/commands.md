@@ -2,16 +2,22 @@
 
 Exact syntax. Defaults below come from the command definitions; session methodology lives in `debug-service`.
 
-## Connection flags
+## Global flags
 
-Accepted before the subcommand: `--host` (default `127.0.0.1`), `--port` (default `5005`, per-protocol presets differ: Delve `2345`, py-debug `5678`, js-debug `9229`, LLDB `12345`, dotnet `4711`, Ruby `1234`, PHP `9003`), `--timeout` in ms (default `30000`), `--session`, `--daemon`, `--socket`, `--source-map <remote>=<local>` (repeatable), `--json`, `--context-lines` (default `5`).
+Accepted before the subcommand: `--session <id>`, `--daemon`, `--socket <path>`, `--project <name>`, `--auto-start`, `--source-map <remote>=<local>` (repeatable), `--json`, `--context-lines` (default `5`), and the output/view flags (`--fields`, `--filter`, `--limit`, `--quiet`, `--no-color`, `--no-redact`).
+
+## Connection flags (debug subcommand)
+
+These belong to `dap debug`, not the global scope:
+
+`-H/--host` (default `127.0.0.1`), `-p/--port` (default `5005`; per-protocol presets differ: Delve `2345`, py-debug `5678`, js-debug `9229`, LLDB `12345`, dotnet `4711`, Ruby `1234`, PHP `9003`), `-t/--timeout` in ms (default `30000`).
 
 ## Sessions
 
 ```console
 dap debug --program ./app            # launch, protocol inferred from extension
 dap debug jdwp --attach 127.0.0.1:5005
-dap debug lldb --pid 1234            # local only; tracer must be an ancestor or hold CAP_SYS_PTRACE
+dap debug lldb --pid 1234 --program ./app   # --program required for PID attach; local only; tracer must be an ancestor or hold CAP_SYS_PTRACE
 dap sessions
 dap stop [session-id]
 dap restart [session-id]             # keeps breakpoints
@@ -41,11 +47,13 @@ Breakpoint types: `line` (default), `exception`, `method-entry`, `method-exit`, 
 dap threads [--limit N] [--filter sub]
 dap thread <id>                      # switch active thread
 dap frame <index|up|down>            # switch active frame
-dap context [thread-id] [-l lines]   # threads, stack, locals, breakpoints at once
+dap context [thread-id] [-l lines]   # threads, stack, locals, breakpoints at once (there is no separate `stack` command)
 dap eval <expression> [thread-id] [--frame 0]
 dap inspect <variable> [thread-id] [--depth 1] [--frame 0]
 dap output [-t 500] [-f]             # alias: out; -f follows until Ctrl+C
 ```
+
+Inspection commands require an active session; run them under `--daemon`.
 
 ## Daemon coordination
 
@@ -62,7 +70,8 @@ Every `await` carries a timeout; `--all` consumes historical stop events instead
 
 ```console
 dap perf list [--group cpu]          # discover capabilities first
-dap perf probe --jvm                  # discover candidate processes or resolve a target
+dap perf doctor                      # zero-sampling preflight (recommended first)
+dap perf probe --jvm                 # discover candidate processes or resolve a target
 dap perf run cpu.profile --pid 3421 --duration 5s
 dap perf run mem.profile --pid 3421
 dap perf runs list|show|rm           # stored runs
