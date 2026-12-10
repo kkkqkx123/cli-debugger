@@ -117,6 +117,9 @@
     "dist",
     "examples",
     "skills/debug-service",
+    "skills/dap-setup",
+    "skills/dap-cli",
+    "skills/cli-debugger-sdk",
     "README.md"
   ]
 }

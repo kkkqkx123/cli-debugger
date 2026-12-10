@@ -1,10 +1,7 @@
 ---
 name: debug-service
-description: Use the dap debugger for live debugging sessions, read-only state snapshots and performance sampling. Load when the task needs breakpoints, stepping, variable inspection or perf data from a running target.
-version: 0.1.0
-requires:
-  tools:
-    - dap
+description: Use the dap debugger for live debugging sessions, read-only state snapshots and performance sampling. Load when the task needs breakpoints, stepping, variable inspection or perf data from a running target. Environment setup lives in dap-setup and command flag details live in dap-cli.
+compatibility: Requires the `dap` executable on PATH and Node.js >= 22.
 ---
 
 # Debug Service Skill
@@ -42,6 +39,12 @@ Read-only snapshots need no session persistence; one call returns. Breakpoint pl
 - Rejected: bad parameters, unknown session, unknown breakpoint, unsupported operation. Fix the request; do not retry it unchanged.
 - Protocol: undecodable output, version mismatch, missing envelope fields. Stop and reconcile both ends; do not retry.
 - Credential: refused authentication, out-of-scope project. Check credentials and scope; retrying is pointless.
+
+## Boundaries
+
+- Environment, daemon lifecycle and configuration resolution live in `dap-setup`.
+- Command flag details live in `dap-cli`.
+- Programmatic integration lives in `cli-debugger-sdk`.
 
 ## Scripts
 

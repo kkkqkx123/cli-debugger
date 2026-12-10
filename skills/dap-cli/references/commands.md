@@ -1,0 +1,72 @@
+# Commands
+
+Exact syntax. Defaults below come from the command definitions; session methodology lives in `debug-service`.
+
+## Connection flags
+
+Accepted before the subcommand: `--host` (default `127.0.0.1`), `--port` (default `5005`, per-protocol presets differ: Delve `2345`, py-debug `5678`, js-debug `9229`, LLDB `12345`, dotnet `4711`, Ruby `1234`, PHP `9003`), `--timeout` in ms (default `30000`), `--session`, `--daemon`, `--socket`, `--source-map <remote>=<local>` (repeatable), `--json`, `--context-lines` (default `5`).
+
+## Sessions
+
+```console
+dap debug --program ./app            # launch, protocol inferred from extension
+dap debug jdwp --attach 127.0.0.1:5005
+dap debug lldb --pid 1234            # local only; tracer must be an ancestor or hold CAP_SYS_PTRACE
+dap sessions
+dap stop [session-id]
+dap restart [session-id]             # keeps breakpoints
+```
+
+`--program` may combine with `--launch-command` and `--launch-config '{"key":"value"}'`; `--no-launch` attaches without launching.
+
+## Execution and breakpoints
+
+```console
+dap step [in|out|over] [thread-id]   # default direction over
+dap continue [thread-id] [--to file:line]
+dap pause [thread-id]
+dap break list|ls [--limit N] [--filter sub]
+dap break add main.go:10 [--type line] [--condition 'i > 5'] [--hit-count 3]
+dap break remove|rm <id>
+dap break clear
+dap break enable|on <id>
+dap break disable|off <id>
+```
+
+Breakpoint types: `line` (default), `exception`, `method-entry`, `method-exit`, `field-access`, `field-modify`, `class-load`, `class-unload`, `thread-start`, `thread-death`. Hit counts work on JDWP, DLV, LLDB and DAP.
+
+## Inspection
+
+```console
+dap threads [--limit N] [--filter sub]
+dap thread <id>                      # switch active thread
+dap frame <index|up|down>            # switch active frame
+dap context [thread-id] [-l lines]   # threads, stack, locals, breakpoints at once
+dap eval <expression> [thread-id] [--frame 0]
+dap inspect <variable> [thread-id] [--depth 1] [--frame 0]
+dap output [-t 500] [-f]             # alias: out; -f follows until Ctrl+C
+```
+
+## Daemon coordination
+
+```console
+dap daemon start [--socket PATH] [--project NAME] [--idle-timeout MS]
+dap daemon status                    # per-session capability table
+dap daemon stop
+dap --daemon await [-t 30000] [--all]  # default waits for new stop events only
+```
+
+Every `await` carries a timeout; `--all` consumes historical stop events instead.
+
+## Perf
+
+```console
+dap perf list [--group cpu]          # discover capabilities first
+dap perf probe --jvm                  # discover candidate processes or resolve a target
+dap perf run cpu.profile --pid 3421 --duration 5s
+dap perf run mem.profile --pid 3421
+dap perf runs list|show|rm           # stored runs
+dap perf compare a.json b.json
+```
+
+Prefer `run` with a capability (see `list`); run flags are per-capability (`--duration`, `--interval`, `--top`, `--tool`, `--command`, `--file`, `--out`).
