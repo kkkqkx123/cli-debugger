@@ -1,4 +1,5 @@
 import type { Command, PerfCommandContext, PerfTarget, PerfTargetOptions } from "./shared.js";
+import { assertPerfEnum } from "./options.js";
 import { targetFlags } from "./meta.js";
 
 type Shared = typeof import("./shared.js");
@@ -33,6 +34,15 @@ export function registerDiagnosisCommands(perf: Command, context: PerfCommandCon
     } = await loadShared();
     const outputMode = outputModeOf(options, context);
     try {
+      assertPerfEnum("--scenario", options.scenario, [
+        "auto",
+        "cpu-high",
+        "memory-leak",
+        "gc-pause",
+        "hang",
+        "io-slow",
+        "startup",
+      ]);
       const analyzer = createAnalyzer(options, context);
       const target = await resolveTarget(options, context);
       const report = await runDiagnose(target, {

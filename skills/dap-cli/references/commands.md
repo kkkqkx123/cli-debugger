@@ -28,11 +28,12 @@ dap restart [session-id]             # keeps breakpoints
 ## Execution and breakpoints
 
 ```console
-dap step [in|out|over] [thread-id]   # default direction over
-dap continue [thread-id] [--to file:line]
+dap step [in|out|over] [thread-id]   # default direction over; invalid direction is rejected
+dap continue [thread-id] [--to file:line[:condition]] [--timeout ms]
 dap pause [thread-id]
 dap break list|ls [--limit N] [--filter sub]
 dap break add main.go:10 [--type line] [--condition 'i > 5'] [--hit-count 3]
+dap break add 'C:\src\app.java:12'   # Windows drive letters are preserved
 dap break remove|rm <id>
 dap break clear
 dap break enable|on <id>
@@ -64,7 +65,7 @@ dap daemon stop
 dap --daemon await [-t 30000] [--all]  # default waits for new stop events only
 ```
 
-Every `await` carries a timeout; `--all` consumes historical stop events instead.
+Every `await` carries a timeout; `--all` consumes historical stop events instead. A timeout exits with code 124.
 
 ## Perf
 
@@ -78,4 +79,4 @@ dap perf runs list|show|rm           # stored runs
 dap perf compare a.json b.json
 ```
 
-Prefer `run` with a capability (see `list`); run flags are per-capability (`--duration`, `--interval`, `--top`, `--tool`, `--command`, `--file`, `--out`).
+Prefer `run` with a capability (see `list`); run flags are per-capability (`--duration`, `--interval`, `--top`, `--tool`, `--command`, `--file`, `--out`). Supplying a flag the capability does not declare fails fast with the supported list. Pass exactly one of `--pid`, `--port`, `--name`, `--endpoint`, `--jmx`, `--remote`. For JMX, prefer `DEBUGGER_PERF_JMX_PASSWORD` or `--jmx-password-file`; `--jmx-password` still works but warns because CLI arguments are visible to other users.

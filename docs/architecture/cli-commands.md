@@ -19,11 +19,28 @@ CLI 使用 **Commander** 库实现，入口在 `src/cli/index.ts`。二进制名
 
 ## 全局选项
 
+核心全局选项：
+
 ```
 --json              JSON 输出格式
 --context-lines N   源代码上下文行数（默认 5）
 --session <id>      使用指定会话 ID
+--daemon            route 到常驻 daemon
+--socket <path>     daemon socket 路径
+--project <name>    项目级 daemon socket
+--auto-start        无法连接时自动启动 daemon
+--source-map R=L    远端到本地路径映射（可重复）
 ```
+
+视图/裁切选项（对 `context` 与自动上下文生效，定义在顶层一次，子命令不再重复定义）：
+
+```
+--quiet --fields --stack-limit --locals-limit --threads-limit
+--source-limit --output-limit --max-value-length --max-array-preview
+--filter --limit --no-color --no-redact
+```
+
+这些选项可以放在子命令前或后，统一由顶层 `preAction` 读取。
 
 ## 命令列表
 
@@ -79,7 +96,8 @@ dap step [direction] [thread-id]
 
 ```
 dap continue [thread-id]
-  --to <location>  运行到指定位置（file:line）
+  --to <location>     运行到指定位置（file:line[:condition]，支持 Windows 盘符路径）
+  --timeout <ms>      运行到指定位置的等待超时（默认 30000）
 ```
 
 ### `dap pause` — 暂停执行
@@ -91,9 +109,13 @@ dap pause [thread-id]
 ### `dap break` — 断点管理
 
 ```
-dap break list|ls           列出断点
-dap break add <location>    添加断点
-  --type <type>             类型: line, exception, method-entry, method-exit
+dap break list|ls           列出断点（--limit/--filter 由全局选项提供）
+dap break add <location>    添加断点（file:line[:condition]，支持 C:\path\a.java:12）
+  --type <type>             类型: line, exception, method-entry, method-exit,
+                            field-access, field-modify, class-load, class-unload,
+                            thread-start, thread-death；非法值直接报错
+  --condition <expr>        覆盖 location 中的内联条件
+  --hit-count <n>           第 n 次命中时停止
 dap break remove|rm <id>    删除断点
 dap break clear             清除所有断点
 ```
@@ -103,6 +125,16 @@ dap break clear             清除所有断点
 ```
 dap context [thread-id]
   -l, --lines <number>  上下文行数
+```
+
+`--fields`、`--stack-limit`、`--locals-limit`、`--filter`、`--quiet` 等视图选项是全局选项，放在 `context` 前后均可。
+
+### `dap await` — 等待停止事件
+
+```
+dap await [-t <ms>] [--all]
+  -t, --timeout <ms>  最长等待时间（默认 30000；超时退出码 124）
+  --all               消费历史停止事件
 ```
 
 ### `dap eval` — 求值表达式

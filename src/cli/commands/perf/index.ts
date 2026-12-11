@@ -48,8 +48,19 @@ export function registerPerfCommands(
       json?: boolean;
       format?: string;
       envelope?: boolean;
+      jmxPassword?: string;
+      jmxPasswordFile?: string;
     };
-    const { formatFromOptions, perfCommandState, ensurePerfConfig } = await import("./shared.js");
+    const { applyJmxCredentials, formatFromOptions, perfCommandState, ensurePerfConfig, handleFailure } =
+      await import("./shared.js");
+    const { assertPerfFormat } = await import("./options.js");
+    const outputMode = opts.json === true ? "json" : "text";
+    try {
+      assertPerfFormat(opts.format);
+      await applyJmxCredentials(actionCommand, opts, outputMode);
+    } catch (error) {
+      handleFailure(error, outputMode);
+    }
     perfCommandState.format = formatFromOptions(opts);
     perfCommandState.envelope = opts.envelope === true;
     await ensurePerfConfig();

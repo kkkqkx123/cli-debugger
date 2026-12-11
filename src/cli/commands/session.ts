@@ -1,6 +1,7 @@
 import process from "node:process";
 import type { Command } from "commander";
 import { DaemonCommands } from "../../daemon/index.js";
+import { getRegisteredProtocols, hasProtocol } from "../../protocol/client.js";
 import { detectProtocol } from "../../sdk/config/index.js";
 import type { DebugConfig } from "../../types/config.js";
 import {
@@ -23,7 +24,7 @@ program
   .description("Start a new debug session")
   .argument("[protocol]", "Debug protocol (dlv, jdwp, lldb, py-debug, js-debug, dotnet, ruby, php) - auto-detected if not specified based on program extension")
   .option("-H, --host <host>", "Debug adapter host", "127.0.0.1")
-  .option("-p, --port <port>", "Debug adapter port", "5005")
+  .option("-p, --port <port>", "Debug adapter port (default: protocol-specific, e.g. jdwp 5005)")
   .option("-t, --timeout <ms>", "Connection timeout", "30000")
   .option("-e, --break-on-exception", "Set breakpoint on exception")
   .option("--program <path>", "Program/binary path to debug (launched by the daemon)")
@@ -33,7 +34,7 @@ program
   .option("--attach <host:port>", "Remote attach to existing debug adapter")
   .option("--pid <pid>", "Attach to running process by PID (requires lldb; the tracer must be an ancestor of the target or hold CAP_SYS_PTRACE, see kernel.yama.ptrace_scope)")
   .argument("[args...]", "Program arguments (passed after --)")
-  .action(async (protocol: string | undefined, args: string[], options: { host: string; port: string; timeout: string; breakOnException?: boolean; program?: string; launchCommand?: string; launchConfig?: string; launch?: boolean; attach?: string; pid?: string }, command: Command) => {
+  .action(async (protocol: string | undefined, args: string[], options: { host: string; port?: string; timeout: string; breakOnException?: boolean; program?: string; launchCommand?: string; launchConfig?: string; launch?: boolean; attach?: string; pid?: string }, command: Command) => {
     try {
       const programArgs = args ?? [];
 
@@ -45,6 +46,24 @@ program
       }
       if (!resolvedProtocol) {
         writeError("Protocol is required. Specify it or use --program for auto-detection.", context.outputMode);
+        process.exit(1);
+      }
+      if (!hasProtocol(resolvedProtocol)) {
+        const looksLikePath = resolvedProtocol.includes("/") || resolvedProtocol.includes("\\");
+        writeError(
+          looksLikePath
+            ? `Unknown protocol '${resolvedProtocol}'. It looks like a program path; use --program <path> to auto-detect the protocol.`
+            : `Unknown protocol '${resolvedProtocol}'. Use --program <path> for auto-detection or one of: ${getRegisteredProtocols().join(", ")}.`,
+          context.outputMode,
+        );
+        process.exit(1);
+      }
+
+      if (options.attach && options.pid) {
+        writeError(
+          "--pid cannot be combined with --attach; use one attach mode.",
+          context.outputMode,
+        );
         process.exit(1);
       }
 
@@ -62,10 +81,17 @@ program
 
       const protocolDefaultPort = resolveProtocolDefaultPort(resolvedProtocol);
       const portSource = command.getOptionValueSource("port");
-      const resolvedPort =
-        options.attach || portSource === "cli"
-          ? parseInt(options.port, 10) || protocolDefaultPort
-          : protocolDefaultPort;
+      let resolvedPort = protocolDefaultPort;
+      if (options.attach) {
+        resolvedPort = Number.parseInt(options.port ?? "", 10) || protocolDefaultPort;
+      } else if (portSource === "cli") {
+        const explicitPort = Number.parseInt(options.port ?? "", 10);
+        if (!Number.isInteger(explicitPort) || explicitPort <= 0 || explicitPort > 65535) {
+          writeError("Invalid --port value. Use an integer between 1 and 65535.", context.outputMode);
+          process.exit(1);
+        }
+        resolvedPort = explicitPort;
+      }
 
       const config: Record<string, unknown> = {
         protocol: resolvedProtocol,

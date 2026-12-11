@@ -62,6 +62,7 @@ import { PerfError, PerfErrorCode } from "../../../perf/errors.js";
 import { requireDestructiveConsent } from "../../../perf/security.js";
 import type { PerfTarget } from "../../../perf/types/index.js";
 import type { DispatchOptions } from "../../../perf/dispatch.js";
+import { validateTargetSelection } from "./options.js";
 import { writeError, writeMessage, writeResult, writeSuccess, writeTable } from "../../formatter.js";
 
 /** Shared target options for every perf subcommand */
@@ -73,6 +74,7 @@ export interface PerfTargetOptions {
   jmx?: string;
   jmxUser?: string;
   jmxPassword?: string;
+  jmxPasswordFile?: string;
   remote?: string;
   session?: string;
   json?: boolean;
@@ -372,6 +374,7 @@ export async function resolveTarget(
   options: PerfTargetOptions,
   context: PerfCommandContext,
 ): Promise<PerfTarget> {
+  validateTargetSelection(options as unknown as Record<string, unknown>);
   const resolver = new TargetResolver();
   const sessionId = options.session as string | undefined;
   const runtime = runtimeOf(options.runtime);
@@ -486,6 +489,51 @@ export function createAnalyzer(
     config,
     ...(runner === undefined ? {} : { runner }),
   });
+}
+
+/**
+ * Resolve JMX credentials before an action runs.
+ *
+ * Priority: DEBUGGER_PERF_JMX_PASSWORD > --jmx-password-file > --jmx-password.
+ * Passing a password on the command line is still supported for compatibility
+ * but produces a warning because it is visible in shell history and `ps`.
+ */
+export async function applyJmxCredentials(
+  command: Command,
+  options: { jmxPassword?: string; jmxPasswordFile?: string },
+  outputMode: OutputMode,
+): Promise<void> {
+  const envPassword = process.env["DEBUGGER_PERF_JMX_PASSWORD"];
+  if (envPassword !== undefined && envPassword !== "") {
+    command.setOptionValue("jmxPassword", envPassword);
+    return;
+  }
+
+  const file = options.jmxPasswordFile;
+  if (file !== undefined && file.trim() !== "") {
+    const { readFile } = await import("node:fs/promises");
+    let content: string;
+    try {
+      content = await readFile(file.trim(), "utf8");
+    } catch (error) {
+      throw new PerfError(
+        PerfErrorCode.InvalidInput,
+        `Cannot read --jmx-password-file '${file}': ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+        ["Check that the file exists and is readable by the current user."],
+      );
+    }
+    command.setOptionValue("jmxPassword", content.replace(/\r?\n$/, ""));
+    return;
+  }
+
+  if (options.jmxPassword !== undefined && options.jmxPassword !== "") {
+    writeMessage(
+      "Warning: --jmx-password is visible in shell history and process lists. Prefer DEBUGGER_PERF_JMX_PASSWORD or --jmx-password-file.",
+      outputMode,
+    );
+  }
 }
 
 export function confirmDestructive(options: PerfTargetOptions, tool: string, outputMode: OutputMode): void {

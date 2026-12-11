@@ -115,6 +115,30 @@ describe("break add", () => {
     expect(mockClient.setBreakpoint).toHaveBeenCalledWith("App.java:42", "x>1", "line", undefined);
   });
 
+  it("keeps the line number for Windows paths", async () => {
+    mockClient.setBreakpoint.mockResolvedValue("bp_win");
+    await makeProgram().parseAsync(["break", "add", "C:\\src\\a.java:12"], { from: "user" });
+    expect(mockClient.setBreakpoint).toHaveBeenCalledWith("C:\\src\\a.java:12", undefined, "line", undefined);
+  });
+
+  it("parses Windows paths with inline conditions", async () => {
+    mockClient.setBreakpoint.mockResolvedValue("bp_win_cond");
+    await makeProgram().parseAsync(["break", "add", "C:\\src\\a.java:12:i>1"], { from: "user" });
+    expect(mockClient.setBreakpoint).toHaveBeenCalledWith("C:\\src\\a.java:12", "i>1", "line", undefined);
+  });
+
+  it("rejects a location without a file path", async () => {
+    await makeProgram().parseAsync(["break", "add", ":12"], { from: "user" });
+    expect(mockClient.setBreakpoint).not.toHaveBeenCalled();
+    expect(output()).toContain("must include a file path");
+  });
+
+  it("rejects an unknown breakpoint type", async () => {
+    await makeProgram().parseAsync(["break", "add", "App.java:42", "--type", "bogus"], { from: "user" });
+    expect(mockClient.setBreakpoint).not.toHaveBeenCalled();
+    expect(output()).toContain("Invalid breakpoint type 'bogus'");
+  });
+
   it("joins multi-colon conditions back together", async () => {
     mockClient.setBreakpoint.mockResolvedValue("bp_3");
     await makeProgram().parseAsync(["break", "add", "App.java:42:a:b"], { from: "user" });

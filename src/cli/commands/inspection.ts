@@ -1,7 +1,6 @@
 import type { Command } from "commander";
 import { context } from "../context.js";
 import { writeContext, writeError, writeMessage, writeResult, writeSuccess, writeSummary, writeTable, writeCliError } from "../formatter.js";
-import type { ContextField } from "../formatter.js";
 import { commandError, ErrorCodes } from "../../protocol/errors.js";
 
 export function registerInspectionCommands(program: Command): void {
@@ -11,16 +10,14 @@ program
   .command("frame")
   .description("Select the active stack frame (index, up, or down)")
   .argument("<target>", "Frame index, or 'up'/'down' to move relative")
-  .action(async (target: string) => {
+  .argument("[thread-id]", "Thread ID (defaults to active thread)")
+  .action(async (target: string, threadId?: string) => {
     try {
       const client = context.requireClient();
+      const tid = await context.resolveThreadId(threadId);
       const state = await context.loadSessionState();
       const current = state.activeFrameIndex;
-      if (!state.activeThreadId) {
-        writeError("No active thread. Select a thread first.", context.outputMode);
-        return;
-      }
-      const frames = await client.stack(state.activeThreadId);
+      const frames = await client.stack(tid);
       let index: number;
       if (target === "up") {
         index = current + 1;
@@ -56,18 +53,11 @@ program
   .description("Show current debug context")
   .argument("[thread-id]", "Thread ID (defaults to active thread)")
   .option("-l, --lines <number>", "Number of source context lines")
-  .option("--fields <list>", "Comma-separated sections (overrides --fields)")
-  .option("--stack-limit <number>", "Maximum stack frames (overrides --stack-limit)")
-  .option("--locals-limit <number>", "Maximum variables (overrides --locals-limit)")
-  .option("--threads-limit <number>", "Maximum threads (overrides --threads-limit)")
-  .option("--source-limit <number>", "Maximum source lines (overrides --source-limit)")
-  .option("--output-limit <number>", "Maximum output lines (overrides --output-limit)")
-  .option("--max-value-length <number>", "Maximum value length (overrides --max-value-length)")
-  .option("--max-array-preview <number>", "Maximum array items (overrides --max-array-preview)")
-  .option("--filter <pattern>", "Substring filter (overrides --filter)")
-  .option("--no-redact", "Disable secret redaction for this view")
-  .option("--quiet", "Print a one-line summary")
-  .action(async (threadId?: string, options?: { lines?: string; fields?: string; stackLimit?: string; localsLimit?: string; threadsLimit?: string; sourceLimit?: string; outputLimit?: string; maxValueLength?: string; maxArrayPreview?: string; filter?: string; redact?: boolean; quiet?: boolean }) => {
+  .addHelpText(
+    "after",
+    "\nGlobal view options (--fields, --stack-limit, --locals-limit, --filter, --no-redact, --quiet) also apply.",
+  )
+  .action(async (threadId?: string, options?: { lines?: string }) => {
     try {
       const client = context.requireClient();
       const state = await context.loadSessionState();
@@ -78,9 +68,8 @@ program
         return;
       }
 
-      const opts = { ...options };
-      if (opts.lines) {
-        context.contextLines = parseInt(opts.lines, 10) || 5;
+      if (options?.lines) {
+        context.contextLines = parseInt(options.lines, 10) || 5;
       }
 
       const ctx = await context.buildAutoContext(tid, {
@@ -96,29 +85,12 @@ program
         // Ignore
       }
 
-      if (opts.quiet === true || context.quiet) {
+      if (context.quiet) {
         writeSummary(ctx, context.outputMode);
         return;
       }
 
-      const knownFields: ContextField[] = ["thread", "location", "source", "locals", "stack", "output", "threads", "breakpoints"];
-      const parsedFields = opts.fields !== undefined && opts.fields !== ""
-        ? (opts.fields.split(",").map((part) => part.trim().toLowerCase()).filter((part): part is ContextField => (knownFields as string[]).includes(part)))
-        : undefined;
-      const view = {
-        ...context.viewOptions(),
-        ...(parsedFields !== undefined && parsedFields.length > 0 ? { fields: parsedFields } : {}),
-        ...(opts.stackLimit !== undefined ? { stackLimit: parseInt(opts.stackLimit, 10) } : {}),
-        ...(opts.localsLimit !== undefined ? { localsLimit: parseInt(opts.localsLimit, 10) } : {}),
-        ...(opts.threadsLimit !== undefined ? { threadsLimit: parseInt(opts.threadsLimit, 10) } : {}),
-        ...(opts.sourceLimit !== undefined ? { sourceLimit: parseInt(opts.sourceLimit, 10) } : {}),
-        ...(opts.outputLimit !== undefined ? { outputLimit: parseInt(opts.outputLimit, 10) } : {}),
-        ...(opts.maxValueLength !== undefined ? { maxValueLength: parseInt(opts.maxValueLength, 10) } : {}),
-        ...(opts.maxArrayPreview !== undefined ? { maxArrayPreview: parseInt(opts.maxArrayPreview, 10) } : {}),
-        ...(opts.filter !== undefined ? { pattern: opts.filter } : {}),
-        ...(opts.redact === false ? { redact: false } : {}),
-      };
-      writeContext(ctx, context.outputMode, view);
+      writeContext(ctx, context.outputMode, context.viewOptions());
     } catch (err) {
       writeCliError(err, context.outputMode, "Context failed");
     }
@@ -188,9 +160,8 @@ program
   .description("Inspect a variable or object")
   .argument("<variable>", "Variable name to inspect")
   .argument("[thread-id]", "Thread ID (defaults to active thread)")
-  .option("--depth <number>", "Inspection depth", "1")
   .option("--frame <index>", "Stack frame index")
-  .action(async (variable: string, threadId?: string, options?: { depth?: string; frame?: string }) => {
+  .action(async (variable: string, threadId?: string, options?: { frame?: string }) => {
     try {
       const client = context.requireClient();
       const tid = await context.resolveThreadId(threadId);
@@ -239,9 +210,7 @@ program
 program
   .command("threads")
   .description("List all threads")
-  .option("--limit <number>", "Maximum rows (overrides --limit)")
-  .option("--filter <pattern>", "Substring filter on id, name or state")
-  .action(async (options?: { limit?: string; filter?: string }) => {
+  .action(async () => {
     try {
       const client = context.requireClient();
       const threads = await client.threads();
@@ -249,10 +218,8 @@ program
         writeMessage("No threads", context.outputMode);
         return;
       }
-      const limit = options?.limit !== undefined
-        ? parseInt(options.limit, 10)
-        : context.tableLimit;
-      const pattern = options?.filter ?? context.tablePattern;
+      const limit = context.tableLimit;
+      const pattern = context.tablePattern;
       writeTable(
         ["ID", "Name", "State", "Suspended", "Priority", "Daemon"],
         threads.map((t) => [

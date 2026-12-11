@@ -1,7 +1,10 @@
 import type { Command } from "commander";
 import { STOP_EVENT_TYPES } from "../../daemon/index.js";
 import { context } from "../context.js";
+import { parseLocation } from "../location.js";
 import { writeError, writeMessage, writeSuccess, writeCliError } from "../formatter.js";
+
+const STEP_DIRECTIONS = ["in", "out", "over"] as const;
 
 export function registerExecutionCommands(program: Command): void {
 // ─── step - Step execution ──────────────────────────────────────────────────
@@ -13,10 +16,19 @@ program
   .argument("[thread-id]", "Thread ID (defaults to active thread)")
   .action(async (direction: string, threadId?: string) => {
     try {
+      const normalized = direction.trim().toLowerCase();
+      if (!(STEP_DIRECTIONS as readonly string[]).includes(normalized)) {
+        writeError(
+          `Invalid step direction '${direction}'. Use one of: ${STEP_DIRECTIONS.join(", ")}.`,
+          context.outputMode,
+        );
+        return;
+      }
+
       const client = context.requireClient();
       const tid = await context.resolveThreadId(threadId);
 
-      switch (direction) {
+      switch (normalized) {
         case "in":
           await client.stepInto(tid);
           break;
@@ -41,69 +53,79 @@ program
   .command("continue")
   .description("Continue execution")
   .argument("[thread-id]", "Thread ID (defaults to active thread)")
-  .option("--to <location>", "Run to specified location (file:line)")
-  .action(async (threadId: string | undefined, options: { to?: string }) => {
+  .option("--to <location>", "Run to specified location (file:line[:condition])")
+  .option("--timeout <ms>", "Run-to wait timeout in milliseconds", "30000")
+  .action(async (threadId: string | undefined, options: { to?: string; timeout?: string }) => {
     try {
       const client = context.requireClient();
       const tid = await context.resolveThreadId(threadId);
 
       if (options.to) {
-        // Set temporary breakpoint and continue
-        const match = options.to.match(/^(.+):(\d+)$/);
-        if (match) {
-          const [, file, lineStr] = match;
-          const sid = context.sessionManager.getCurrentSessionId();
-          let baselineSeq: number | undefined;
-          if (context.daemonMode && context.daemonClient) {
-            try {
-              baselineSeq = await context.daemonClient.latestSeq(sid);
-            } catch {
-              // Fall back to server-side watermarks
-            }
-          }
-          const bpId = await client.setBreakpoint(`${file}:${lineStr}`);
-          await client.resume(tid);
-          writeMessage(`Running to ${options.to}...`, context.outputMode);
-
-          let hitThreadId: string | undefined;
-          try {
-            if (context.daemonMode && context.daemonClient) {
-              const hit = (await context.daemonClient.awaitStop(
-                30000,
-                sid,
-                baselineSeq,
-                baselineSeq === undefined ? "new" : "since",
-              )) as {
-                event: { threadId?: string };
-              } | null;
-              hitThreadId = hit?.event?.threadId;
-            } else {
-              const deadline = Date.now() + 30000;
-              while (Date.now() < deadline) {
-                const remaining = Math.max(deadline - Date.now(), 50);
-                const event = await client.waitForEvent(remaining);
-                if (event && STOP_EVENT_TYPES.includes(event.type)) {
-                  hitThreadId = event.threadId;
-                  break;
-                }
-              }
-            }
-          } finally {
-            try {
-              await client.removeBreakpoint(bpId);
-            } catch {
-              // Ignore
-            }
-          }
-
-          if (hitThreadId) {
-            await context.saveSessionState({ activeThreadId: hitThreadId });
-          }
-          await context.emitAutoContext(hitThreadId ?? tid);
-        } else {
-          writeError("Invalid --to format. Use file:line (e.g., src/main.ts:42)", context.outputMode);
+        const timeoutMs = Number.parseInt(options.timeout ?? "30000", 10);
+        if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+          writeError("--timeout must be a positive integer", context.outputMode);
           return;
         }
+
+        const target = parseLocation(options.to);
+        if (target.line === undefined || target.fileLine.startsWith(":")) {
+          writeError(
+            "Invalid --to format. Use file:line[:condition] (e.g., src/main.ts:42)",
+            context.outputMode,
+          );
+          return;
+        }
+
+        const sid = context.sessionManager.getCurrentSessionId();
+        let baselineSeq: number | undefined;
+        if (context.daemonMode && context.daemonClient) {
+          try {
+            baselineSeq = await context.daemonClient.latestSeq(sid);
+          } catch {
+            // Fall back to server-side watermarks
+          }
+        }
+        const bpId = target.condition === undefined
+          ? await client.setBreakpoint(target.fileLine)
+          : await client.setBreakpoint(target.fileLine, target.condition);
+        await client.resume(tid);
+        writeMessage(`Running to ${options.to}...`, context.outputMode);
+
+        let hitThreadId: string | undefined;
+        try {
+          if (context.daemonMode && context.daemonClient) {
+            const hit = (await context.daemonClient.awaitStop(
+              timeoutMs,
+              sid,
+              baselineSeq,
+              baselineSeq === undefined ? "new" : "since",
+            )) as {
+              event: { threadId?: string };
+            } | null;
+            hitThreadId = hit?.event?.threadId;
+          } else {
+            const deadline = Date.now() + timeoutMs;
+            while (Date.now() < deadline) {
+              const remaining = Math.max(deadline - Date.now(), 50);
+              const event = await client.waitForEvent(remaining);
+              if (event && STOP_EVENT_TYPES.includes(event.type)) {
+                hitThreadId = event.threadId;
+                break;
+              }
+            }
+          }
+        } finally {
+          try {
+            await client.removeBreakpoint(bpId);
+          } catch {
+            // Ignore
+          }
+        }
+
+        if (hitThreadId) {
+          await context.saveSessionState({ activeThreadId: hitThreadId });
+        }
+        await context.emitAutoContext(hitThreadId ?? tid);
       } else {
         await client.resume(tid);
         await context.emitAutoContext(tid);

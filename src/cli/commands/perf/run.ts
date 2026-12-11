@@ -1,4 +1,5 @@
 import type { Command, PerfCapability, PerfCommandContext, PerfTargetOptions } from "./shared.js";
+import { assertPerfEnum, assertPerfFormat, validateCapabilityFlags } from "./options.js";
 import { targetFlags } from "./meta.js";
 
 type Shared = typeof import("./shared.js");
@@ -89,6 +90,11 @@ export function registerRunCommands(perf: Command, context: PerfCommandContext):
           ],
         );
       }
+      assertPerfFormat(options.format);
+      assertPerfEnum("--event", options.event, ["cpu", "wall", "alloc", "lock"]);
+      assertPerfEnum("--mode", options.mode, ["cpu", "wall", "object"]);
+      assertPerfEnum("--capture", options.capture, ["cpu", "memory", "gc", "system", "full"]);
+      validateCapabilityFlags(capability, options as unknown as Record<string, unknown>);
       if (capability.destructive === true || (capability.name === "mem.histo" && options.live === true)) {
         confirmDestructive(options, capability.name, outputMode);
       }

@@ -16,7 +16,6 @@ export function registerDiscoveryCommands(perf: Command, context: PerfCommandCon
     .option("--group <group>", "Filter by group: cpu, memory, thread, gc, trace, io, system, vm, diagnostics, language, tool")
     .option("--preferred", "Only show generic entries recommended first")
     .option("--runtime <runtime>", "Filter by runtime")
-    .option("--json", "Output in JSON format")
     .option("--format <format>", "Output format: text, json, md or markdown")
     .option("--output-file <path>", "Write the listing to a file")
     .action(async (options: PerfTargetOptions & { preferred?: boolean }) => {
@@ -54,7 +53,6 @@ export function registerDiscoveryCommands(perf: Command, context: PerfCommandCon
     .option("--group <group>", "Filter by capability group")
     .option("--preferred", "Only include generic entries recommended first")
     .option("--runtime <runtime>", "Filter by runtime")
-    .option("--json", "Output the manifest as JSON")
     .option("--format <format>", "Output format: json, md or markdown")
     .option("--output-file <path>", "Write the manifest to a file")
     .action(async (capability: string | undefined, options: PerfTargetOptions & { preferred?: boolean }) => {

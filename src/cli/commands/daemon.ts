@@ -15,8 +15,6 @@ const daemonCmd = program
 daemonCmd
   .command("start")
   .description("Start the debug daemon (persists sessions across commands)")
-  .option("--socket <path>", "Daemon socket path")
-  .option("--project <name>", "Use a project-scoped daemon socket")
   .option("--idle-timeout <ms>", "Stop the daemon after this many idle milliseconds")
   .option("--no-auth", "Disable token authentication (testing only)")
   .action(async (options: { socket?: string; project?: string; idleTimeout?: string; auth?: boolean }) => {
@@ -86,8 +84,6 @@ daemonCmd
 daemonCmd
   .command("status")
   .description("Show daemon status (sessions, uptime, socket path)")
-  .option("--socket <path>", "Daemon socket path")
-  .option("--project <name>", "Use a project-scoped daemon socket")
   .action(async (options: { socket?: string; project?: string }) => {
     const socketPath = context.resolveDaemonSocket(options);
     try {
@@ -180,8 +176,6 @@ daemonCmd
 daemonCmd
   .command("stop")
   .description("Stop the debug daemon and all its sessions")
-  .option("--socket <path>", "Daemon socket path")
-  .option("--project <name>", "Use a project-scoped daemon socket")
   .action(async (options: { socket?: string; project?: string }) => {
     const socketPath = context.resolveDaemonSocket(options);
     try {
@@ -206,11 +200,15 @@ daemonCmd
 program
   .command("await")
   .description("Wait for the next stop event (breakpoint hit, pause, exception)")
-  .option("-t, --timeout <ms>", "Maximum time to wait in milliseconds", "30000")
+  .option("-t, --timeout <ms>", "Maximum time to wait in milliseconds (timeout exits 124)", "30000")
   .option("--all", "Consume historical stop events instead of waiting for new ones")
   .action(async (options: { timeout?: string; all?: boolean }) => {
     try {
-      const timeoutMs = parseInt(options?.timeout ?? "30000", 10) || 30000;
+      const timeoutMs = Number.parseInt(options?.timeout ?? "30000", 10);
+      if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+        writeError("--timeout must be a positive integer", context.outputMode);
+        return;
+      }
 
       // Daemon mode: server-side await with sequence watermark
       if (context.daemonMode && context.daemonClient) {
@@ -224,7 +222,7 @@ program
           event: { type: string; threadId: string; location: string };
         } | null;
         if (!hit) {
-          process.exitCode = 3;
+          process.exitCode = 124;
           writeMessage("Timed out waiting for a stop event", context.outputMode);
           return;
         }
@@ -251,7 +249,7 @@ program
           return;
         }
       }
-      process.exitCode = 3;
+      process.exitCode = 124;
       writeMessage("Timed out waiting for a stop event", context.outputMode);
     } catch (err) {
       writeCliError(err, context.outputMode, "Await failed");

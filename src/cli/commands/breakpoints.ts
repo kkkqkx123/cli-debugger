@@ -1,7 +1,21 @@
 import type { Command } from "commander";
 import { mapBreakpointLocationToRemote, sourceMapFromConfig } from "../../types/config.js";
 import { context } from "../context.js";
+import { parseLocation } from "../location.js";
 import { writeError, writeMessage, writeSuccess, writeTable, writeCliError } from "../formatter.js";
+
+const BREAKPOINT_TYPES = [
+  "line",
+  "exception",
+  "method-entry",
+  "method-exit",
+  "field-access",
+  "field-modify",
+  "class-load",
+  "class-unload",
+  "thread-start",
+  "thread-death",
+] as const;
 
 export function registerBreakpointCommands(program: Command): void {
 // ─── break - Breakpoint management ─────────────────────────────────────────
@@ -15,9 +29,7 @@ breakCmd
   .command("list")
   .alias("ls")
   .description("List all breakpoints")
-  .option("--limit <number>", "Maximum rows (overrides --limit)")
-  .option("--filter <pattern>", "Substring filter on id, location or condition")
-  .action(async (options?: { limit?: string; filter?: string }) => {
+  .action(async () => {
     try {
       const client = context.requireClient();
       const bps = await client.breakpoints();
@@ -25,10 +37,8 @@ breakCmd
         writeMessage("No breakpoints set", context.outputMode);
         return;
       }
-      const limit = options?.limit !== undefined
-        ? parseInt(options.limit, 10)
-        : context.tableLimit;
-      const pattern = options?.filter ?? context.tablePattern;
+      const limit = context.tableLimit;
+      const pattern = context.tablePattern;
       writeTable(
         ["ID", "Location", "Enabled", "Hits", "Condition"],
         bps.map((bp) => [
@@ -59,19 +69,23 @@ breakCmd
   .action(async (location: string, options: { type?: string; condition?: string; hitCount?: string }) => {
     try {
       const client = context.requireClient();
-      const bpType = (options.type ?? "line") as "line" | "exception" | "method-entry" | "method-exit" | "field-access" | "field-modify" | "class-load" | "class-unload" | "thread-start" | "thread-death";
+      const rawType = (options.type ?? "line").trim().toLowerCase();
+      if (!(BREAKPOINT_TYPES as readonly string[]).includes(rawType)) {
+        writeError(
+          `Invalid breakpoint type '${options.type}'. Use one of: ${BREAKPOINT_TYPES.join(", ")}.`,
+          context.outputMode,
+        );
+        return;
+      }
+      const bpType = rawType as (typeof BREAKPOINT_TYPES)[number];
 
-      // Parse optional condition from location (file:line:condition)
-      const parts = location.split(":");
-      let fileLine: string;
-      let condition: string | undefined;
+      const parsed = parseLocation(location);
+      const fileLine = parsed.fileLine;
+      let condition = parsed.condition;
 
-      if (parts.length >= 3) {
-        // file:line:condition
-        fileLine = `${parts[0]}:${parts[1]}`;
-        condition = parts.slice(2).join(":");
-      } else {
-        fileLine = location;
+      if (parsed.line !== undefined && (fileLine.startsWith(":") || !fileLine.includes(":"))) {
+        writeError("Breakpoint location must include a file path: <file>:<line>", context.outputMode);
+        return;
       }
 
       if (options.condition) {

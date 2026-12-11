@@ -528,7 +528,8 @@ export function registerHistoryCommands(perf: Command, context: PerfCommandConte
           : renderResultMarkdown("gate", { findings: result.violations, metrics: result.metrics, pass: result.pass });
         process.stdout.write(content);
         if (!result.pass) {
-          process.exitCode = 5;
+          // 7 is reserved for gate regressions; 5 already means internal error.
+          process.exitCode = 7;
         }
       } catch (error) {
         handleFailure(error, outputMode);

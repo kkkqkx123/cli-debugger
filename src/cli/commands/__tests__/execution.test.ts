@@ -104,6 +104,14 @@ describe("step", () => {
     await makeProgram().parseAsync(["step"], { from: "user" });
     expect(output()).toContain("Step failed: not suspended");
   });
+
+  it("rejects an unknown direction without stepping", async () => {
+    await makeProgram().parseAsync(["step", "sideways"], { from: "user" });
+    expect(mockClient.stepOver).not.toHaveBeenCalled();
+    expect(mockClient.stepInto).not.toHaveBeenCalled();
+    expect(mockClient.stepOut).not.toHaveBeenCalled();
+    expect(output()).toContain("Invalid step direction 'sideways'");
+  });
 });
 
 describe("continue", () => {
@@ -143,6 +151,19 @@ describe("continue", () => {
     expect(output()).toContain("Running to App.java:42...");
     expect(mockContext.saveSessionState).toHaveBeenCalledWith({ activeThreadId: "55" });
     expect(mockContext.emitAutoContext).toHaveBeenCalledWith("55");
+  });
+
+  it("passes an inline condition to the temporary breakpoint", async () => {
+    mockClient.setBreakpoint.mockResolvedValue("bp_cond");
+    mockClient.waitForEvent.mockResolvedValue({ type: "breakpoint", threadId: "55" });
+    await makeProgram().parseAsync(["continue", "--to", "App.java:42:i>1"], { from: "user" });
+    expect(mockClient.setBreakpoint).toHaveBeenCalledWith("App.java:42", "i>1");
+  });
+
+  it("rejects an invalid --timeout before resuming", async () => {
+    await makeProgram().parseAsync(["continue", "--to", "App.java:42", "--timeout", "0"], { from: "user" });
+    expect(mockClient.resume).not.toHaveBeenCalled();
+    expect(output()).toContain("--timeout must be a positive integer");
   });
 
   it("removes the temporary breakpoint even when waiting throws", async () => {

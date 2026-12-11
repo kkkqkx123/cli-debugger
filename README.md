@@ -393,7 +393,7 @@ const profile = await dbg.perf.cpuProfile(target);
 
 > 说明：`PerfClient.analyzer` 暴露底层 `PerfAnalyzer` 作为逃生舱；`PerfClient.run(name, target, options)` 覆盖 `dap perf run` 的规范能力，推荐作为统一执行入口。通过 SSH runner 执行时，仅支持确实会将命令下发到远端的能力（rust/dotnet/ruby/php/native 等），其余能力应改用端点式目标（pprof/CDP/JMX）或在目标主机执行，否则会显式报错而非静默本地执行。
 
-高风险命令（`dump`、`histo --live`）需同时滿足 `allowDestructive` 与显式 `--yes`，否则拒绝执行。退出码：0 成功、1 常规错误、2 目标不可达、3 工具不可用、4 权限不足。
+高风险命令（`dump`、`histo --live`）需同时滿足 `allowDestructive` 与显式 `--yes`，否则拒绝执行。退出码：0 成功、1 输入/常规错误、2 连接失败或目标不可达、3 协议错误或工具不可用、4 命令失败或权限不足、5 内部错误、6 告警（`watch --fail-on-alert`）、7 门禁失败（`gate`）、124 等待超时（`await`）、130 用户中断。
 
 ### 远端 JVM 可达性矩阵
 
