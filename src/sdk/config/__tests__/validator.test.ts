@@ -16,6 +16,7 @@ describe("validator", () => {
           format: "text" as const,
           color: true,
         },
+        view: {},
         monitor: {
           enabled: false,
           interval: 1000,
@@ -93,6 +94,7 @@ describe("validator", () => {
             format: "text" as const,
             color: true,
           },
+          view: {},
           monitor: {
             enabled: false,
             interval: 1000,

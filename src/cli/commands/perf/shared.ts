@@ -81,6 +81,7 @@ export interface PerfTargetOptions {
   yes?: boolean;
   allowDestructive?: boolean;
   outputFile?: string;
+  output?: string;
   format?: string;
   duration?: string;
   timeout?: string;
@@ -110,6 +111,7 @@ export interface PerfTargetOptions {
   url?: string;
   server?: string;
   app?: string;
+  appName?: string;
   scenario?: string;
   group?: string;
   last?: string;
@@ -213,7 +215,7 @@ export function toInt(value: string | undefined, fallback: number): number {
 }
 
 /** Output format used by perf results */
-export type PerfFormat = "text" | "json" | "md";
+export type PerfFormat = "text" | "json" | "md" | "html";
 
 export const perfCommandState: { format: PerfFormat; envelope: boolean } = {
   format: "text",
@@ -252,6 +254,9 @@ export function formatFromOptions(options: { json?: boolean; format?: string }):
   }
   if (format === "json") {
     return "json";
+  }
+  if (format === "html") {
+    return "html";
   }
   return "text";
 }
@@ -334,7 +339,7 @@ export function toDispatchOptions(options: PerfTargetOptions, format: PerfFormat
     pprof: options.pprof,
     url: options.url,
     server: options.server,
-    app: options.app,
+    app: options.appName ?? options.app,
     command: options.command,
     symbolize: options.symbolize,
     binary: options.binary,
@@ -604,7 +609,12 @@ export function emitTable(headers: string[], rows: string[][], outputMode: Outpu
   writeTable(headers, rows, outputMode);
 }
 
-/** Write rendered output to a file when --output-file is provided */
+/** Resolve the report output path across `--output`, `--output-file` and `--out` */
+export function resolveOutputPath(options: PerfTargetOptions): string | undefined {
+  return options.output ?? options.outputFile ?? options.out;
+}
+
+/** Write rendered output to a file when an output path is provided */
 export async function writeOutputFile(file: string | undefined, content: string): Promise<void> {
   if (file === undefined || file.trim() === "") {
     return;

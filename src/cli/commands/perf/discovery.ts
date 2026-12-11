@@ -10,9 +10,9 @@ export function registerDiscoveryCommands(perf: Command, context: PerfCommandCon
   // ─── Capability discovery ───────────────────────────────────────────────
 
   perf
-    .command("list")
-    .alias("capabilities")
-    .description("List sampling capabilities for `run` (for history use `runs list`)")
+    .command("capabilities")
+    .alias("list")
+    .description("List sampling capabilities for `run` (for history use `history list`)")
     .option("--group <group>", "Filter by group: cpu, memory, thread, gc, trace, io, system, vm, diagnostics, language, tool")
     .option("--preferred", "Only show generic entries recommended first")
     .option("--runtime <runtime>", "Filter by runtime")
@@ -26,6 +26,7 @@ export function registerDiscoveryCommands(perf: Command, context: PerfCommandCon
         perfCommandState,
         renderCapabilityListMarkdown,
         runtimeOf,
+        resolveOutputPath,
         writeOutputFile,
       } = await loadShared();
       try {
@@ -40,7 +41,7 @@ export function registerDiscoveryCommands(perf: Command, context: PerfCommandCon
           ? `${JSON.stringify(capabilities, null, 2)}\n`
           : renderCapabilityListMarkdown(capabilities);
         process.stdout.write(content);
-        await writeOutputFile(options.outputFile, content);
+        await writeOutputFile(resolveOutputPath(options), content);
       } catch (error) {
         handleFailure(error, outputModeOf(options, context));
       }
@@ -68,6 +69,7 @@ export function registerDiscoveryCommands(perf: Command, context: PerfCommandCon
         renderAgentManifestMarkdown,
         runtimeOf,
         suggestPerfCapabilities,
+        resolveOutputPath,
         writeOutputFile,
       } = await loadShared();
       const outputMode = outputModeOf(options, context);
@@ -94,7 +96,7 @@ export function registerDiscoveryCommands(perf: Command, context: PerfCommandCon
           ? `${JSON.stringify(manifest, null, 2)}\n`
           : renderAgentManifestMarkdown(manifest);
         process.stdout.write(content);
-        await writeOutputFile(options.outputFile, content);
+        await writeOutputFile(resolveOutputPath(options), content);
       } catch (error) {
         handleFailure(error, outputMode);
       }
@@ -115,6 +117,7 @@ export function registerDiscoveryCommands(perf: Command, context: PerfCommandCon
       resolveTarget,
       runDoctor,
       wrapPerfResult,
+      resolveOutputPath,
       writeOutputFile,
     } = await loadShared();
     const outputMode = outputModeOf(options, context);
@@ -132,7 +135,7 @@ export function registerDiscoveryCommands(perf: Command, context: PerfCommandCon
         ? `${JSON.stringify(perfCommandState.envelope ? wrapPerfResult("doctor", report) : report, null, 2)}\n`
         : renderResultMarkdown("doctor", report);
       process.stdout.write(content);
-      await writeOutputFile(options.outputFile, content);
+      await writeOutputFile(resolveOutputPath(options), content);
     } catch (error) {
       handleFailure(error, outputMode);
     }

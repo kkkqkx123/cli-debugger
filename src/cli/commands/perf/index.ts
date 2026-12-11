@@ -20,24 +20,25 @@ export function registerPerfCommands(
   program: Command,
   context: PerfCommandContext,
 ): void {
-  const perf = program.command("perf").description("Performance analysis (prefer `run` with a capability; see `list`)");
+  const perf = program.command("perf").description("Performance analysis (prefer `run` with a capability; see `capabilities`)");
 
   perf.addHelpText(
     "after",
     [
       "",
       "Getting started:",
-      "  doctor                 Check tools, permissions, endpoints and config without sampling",
-      "  probe                  Discover processes or resolve a target (for history use `runs list`)",
-      "  list                   List sampling capabilities (for history use `runs list`)",
-      "  run <capability>       Run one capability, e.g. `dap perf run cpu.profile --pid 3421`",
-      "  diagnose               One-shot triage with verdict and next actions",
-      "  watch                  Continuous sampling with alerts",
+      "  doctor                     Check tools, permissions, endpoints and config without sampling",
+      "  probe                      Discover processes or resolve a target (for history use `history list`)",
+      "  capabilities               List sampling capabilities (alias: `list`)",
+      "  run <capability>           Run one capability, e.g. `dap perf run cpu.profile --pid 3421`",
+      "  diagnose                   One-shot triage with verdict and next actions",
+      "  watch                      Continuous sampling with alerts",
       "",
       "History and delivery:",
-      "  runs / compare / trend  Stored runs, diffs and metric trends",
-      "  report / bundle / gate  HTML reports, incident bundles and CI regression gates",
-      "  artifacts              Local profiling artifacts (list / clean)",
+      "  history list|show|rm       Stored runs (alias: `runs`)",
+      "  history compare|trend      Diffs and metric trends (aliases: `compare`, `trend`)",
+      "  report / bundle / gate     HTML reports, incident bundles and CI regression gates",
+      "  artifacts                  Local profiling artifacts (list / clean)",
     ].join("\n"),
   );
 

@@ -59,7 +59,8 @@ export function registerRunCommands(perf: Command, context: PerfCommandContext):
       .option("--pprof <path>", "Raw pprof input file")
       .option("--url <url>", "Ingest URL for folded text")
       .option("--server <address>", "Pyroscope / Alloy collector address")
-      .option("--app <name>", "Application name")
+      .option("--app <name>", "Application name (alias: --app-name)")
+      .option("--app-name <name>", "Application name for push.continuous")
       .option("--symbolize", "Post-process folded stacks with the native symbolization pipeline")
       .option("--binary <path>", "Explicit unstripped binary for symbolization")
       .option("--debuginfod-url <url>", "debuginfod server URL for system-library symbols"),
@@ -103,7 +104,7 @@ export function registerRunCommands(perf: Command, context: PerfCommandContext):
         ? renderResultMarkdown(capability.name, result)
         : `${JSON.stringify(perfCommandState.envelope ? wrapPerfResult(capability.name, result) : result, null, 2)}\n`;
       process.stdout.write(content);
-      await writeOutputFile(options.outputFile, content);
+      await writeOutputFile(options.output ?? options.outputFile, content);
     } catch (error) {
       handleFailure(error, outputMode);
     }

@@ -44,13 +44,14 @@ export const PERF_RUN_FLAG_KEYS: Readonly<Record<string, string>> = {
   "--url": "url",
   "--server": "server",
   "--app": "app",
+  "--app-name": "appName",
   "--symbolize": "symbolize",
   "--binary": "binary",
   "--debuginfod-url": "debuginfodUrl",
 };
 
 /** Output formats accepted by perf commands */
-export const PERF_FORMATS = ["text", "json", "md", "markdown"] as const;
+export const PERF_FORMATS = ["text", "json", "md", "markdown", "html"] as const;
 
 /** Reject an unsupported --format value instead of silently falling back */
 export function assertPerfFormat(format: unknown): void {

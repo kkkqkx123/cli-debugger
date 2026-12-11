@@ -213,6 +213,40 @@ export const OutputConfigSchema = z.object({
 /** Output configuration type */
 export type OutputConfig = z.infer<typeof OutputConfigSchema>;
 
+/** Selectable auto-context sections shared by the `[view]` config and CLI */
+export const VIEW_CONTEXT_FIELDS = [
+  "thread",
+  "location",
+  "source",
+  "locals",
+  "stack",
+  "output",
+  "threads",
+  "breakpoints",
+] as const;
+
+/**
+ * View configuration schema (`[view]` in config.toml).
+ *
+ * Supplies defaults for the auto-context view knobs. CLI flags and the
+ * `--view <preset>` shortcut override these values.
+ */
+export const ViewConfigSchema = z.object({
+  fields: z.array(z.enum(VIEW_CONTEXT_FIELDS)).optional(),
+  stackLimit: z.number().int().nonnegative().optional(),
+  localsLimit: z.number().int().nonnegative().optional(),
+  threadsLimit: z.number().int().nonnegative().optional(),
+  sourceLimit: z.number().int().nonnegative().optional(),
+  outputLimit: z.number().int().nonnegative().optional(),
+  maxValueLength: z.number().int().nonnegative().optional(),
+  maxArrayPreview: z.number().int().nonnegative().optional(),
+  filter: z.string().optional(),
+  lines: z.number().int().positive().optional(),
+}).default({});
+
+/** View configuration type */
+export type ViewConfig = z.infer<typeof ViewConfigSchema>;
+
 /** Monitor configuration schema */
 export const MonitorConfigSchema = z.object({
   enabled: z.boolean().default(false),
@@ -270,6 +304,8 @@ export const AppConfigSchema = z.object({
   connection: DebugConfigSchema,
   // Output settings
   output: OutputConfigSchema,
+  // Auto-context view defaults
+  view: ViewConfigSchema,
   // Monitor settings
   monitor: MonitorConfigSchema,
   // Debug settings
@@ -315,6 +351,7 @@ export function createDefaultConfig(): AppConfig {
       format: "text",
       color: true,
     },
+    view: {},
     monitor: {
       enabled: false,
       interval: 1000,

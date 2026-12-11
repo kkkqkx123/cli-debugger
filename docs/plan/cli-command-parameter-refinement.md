@@ -117,6 +117,60 @@
 | 124 | 等待超时 | `dap await` |
 | 130 | 用户中断 | SIGINT |
 
+## 阶段二细化方案（本次执行）
+
+### P2-1 全局视图旋钮收敛
+
+- 在 `src/types/config.ts` 新增 `ViewConfigSchema`（`fields/stackLimit/localsLimit/threadsLimit/sourceLimit/outputLimit/maxValueLength/maxArrayPreview/filter/lines`），挂到 `AppConfigSchema.view`，`createDefaultConfig()` 给出空对象默认值。
+- 主 CLI 新增全局选项 `--view <preset>`，preset 支持 `minimal`（仅 thread/location）、`default`（不加限制）、`full`（全部字段、较大上限）以及逗号分隔的字段列表。
+- `preAction` 中按 `[view] 配置 < --view preset < 旧全局选项` 优先级合成 `context` 的视图参数；旧全局选项（`--fields/--stack-limit/...`）标记 deprecated，显式使用时向 stderr 打印一次弃用提示，行为保持不变。
+
+### P2-2 统一输出参数
+
+- `src/cli/commands/perf/options.ts` 的 `PERF_FORMATS` 扩展为 `text/json/md/markdown/html`；`assertPerfFormat` 同步。
+- `src/cli/commands/perf/meta.ts` 的 `targetFlags` 新增 `--output <path>`，`--output-file`、`--out`、`--file` 作为兼容别名；新增 `resolveOutputPath(options)` 统一取输出路径（`--output` > `--output-file` > `--out` > `--file`）。
+- `perf report` 支持 `--format html` 渲染 HTML，`--html/--md/--json` 保留为兼容快捷开关，`--out` 与 `--output` 均可写文件。
+- 各 `writeOutputFile(...)` 调用改用统一解析后的路径。
+
+### P2-3 主 CLI JSON 输出统一
+
+- `src/cli/formatter.ts` 的 `writeResult` 在 JSON 模式改为带 `type` 的 NDJSON 事件：`{"type":"result","key":<camelKey>,"value":...}`，`key` 由展示标签转为 camelCase，消除 `{"Protocol Version": ...}` 这类带空格键名。
+- `writeMessage/writeSuccess/writeError` 已带 `type`，保持事件流一致；`writeContext/writeTable` 保持单文档结构。
+
+### P2-4 debug 端口默认值
+
+- `src/cli/commands/session.ts` 的 `--port` 帮助文本改为按协议说明（列出各协议默认端口），不再固定展示 5005；运行时继续使用 `resolveProtocolDefaultPort(resolvedProtocol)`。
+
+### P2-5 stop 会话指定入口
+
+- `src/cli/commands/session.ts` 的 `stop` 同时识别位置参数与全局 `--session`；两者同时给出且不一致时报错提示，只给 `--session` 时以其为准。
+
+## 阶段三细化方案（本次执行）
+
+### P3-1 顶层命令收敛
+
+- 顶层保留 `session / exec / break / inspect / daemon / output / perf / version` 八个命令组。
+- `session` 组承载 `debug/stop/restart/sessions`；`exec` 组承载 `step/continue/pause`；`inspect` 组承载 `frame/context/eval/inspect/threads/thread/info`；`break` 组保持；`daemon` 组承载 `start/status/stop/await`；`output` 提升为顶层命令。
+- 旧顶层命令（`debug/stop/restart/sessions/step/continue/pause/frame/context/eval/inspect/threads/thread/info/await/output`）作为隐藏的兼容 alias 继续注册，复用同一 action 实现，标记 deprecated。
+
+### P3-2 消除位置参数歧义
+
+- `step` 新增 `--in/--out/--over` 互斥标志；保留位置参数 `direction` 作为兼容。
+- `frame` 新增 `--up/--down/--index <n>`；保留位置参数 `target` 作为兼容。
+- `info` 拆为 `type/symbol/target/batch` 子命令；顶层 `info <kind>` 位置参数调用保留兼容。
+
+### P3-3 perf 命名空间
+
+- `perf list` 主名调整为 `capabilities`，`list` 保留 alias；新增 `perf history` 组（`list/show/rm/compare/trend`），`runs` 作为 `history` 的 alias；`perf compare`、`perf trend` 保留顶层 alias；`report/gate/artifacts` 保持顶层。
+
+### P3-4 daemon 命令声明属性化
+
+- 注册命令时通过命令属性（`daemonBehavior`）声明 `exempt`（daemon 自身命令）与 `skipAttach`（`debug/sessions`），`preAction` 读取属性而非比较 `actionName`/`parentName` 字符串。
+
+### P3-5 `--name` 与 `--app-name` 拆分
+
+- `targetFlags` 的 `--name` 仅用于目标解析；`perf run` 的应用名改由 `--app-name` 提供，`--app`、`--app-name` 同时写入对应的能力参数，catalog 与 `PERF_RUN_FLAG_KEYS` 同步。
+
 ## 验证
 
 ```powershell
@@ -149,3 +203,20 @@ node dist/cli/index.js perf run checkup --pid 1 --port 8080
 - [x] daemon 与 JMX 参数改进
 - [x] 退出码统一与文档同步
 - [x] 构建、测试与 patch 生成
+
+### 阶段二执行记录
+
+- [x] P2-1 `--view` 预设与 `[view]` 配置，旧视图选项 deprecated
+- [x] P2-2 perf `--format html` / `--output` 统一，`report --format html`
+- [x] P2-3 主 CLI `writeResult` 改为带 `type` 的 NDJSON 事件，消除空格键名
+- [x] P2-4 `session debug` 端口默认值按协议展示
+- [x] P2-5 `stop` 位置参数与全局 `--session` 冲突提示
+
+### 阶段三执行记录
+
+- [x] P3-1 顶层收敛为 `session/exec/break/inspect/daemon/output/perf/version`，旧命令保留隐藏 alias
+- [x] P3-2 `step --in/--out/--over`、`frame --up/--down/--index`、`info` 拆子命令（保留位置参数兼容）
+- [x] P3-3 perf 命名空间 `capabilities`/`history`（alias `list`/`runs`），`compare`/`trend` 兼容 alias
+- [x] P3-4 daemon 路由改用命令属性（`daemonBehavior`），移除名称字符串判断
+- [x] P3-5 `--name` 仅目标解析，新增 `--app-name`（`--app` 兼容），catalog 同步
+- [x] typecheck / build / 单元测试通过

@@ -594,10 +594,29 @@ export function writeSuccess(msg: string, mode: OutputMode): void {
   }
 }
 
+/** Convert a human-readable result label into a machine-safe camelCase key */
+export function toMachineKey(key: string): string {
+  const parts = key
+    .trim()
+    .split(/[^A-Za-z0-9]+/)
+    .filter((part) => part.length > 0);
+  if (parts.length === 0) return "value";
+  return parts
+    .map((part, index) =>
+      index === 0
+        ? part.toLowerCase()
+        : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase(),
+    )
+    .join("");
+}
+
 /** Write a result value */
 export function writeResult(key: string, value: unknown, mode: OutputMode): void {
   if (mode === "json") {
-    process.stdout.write(JSON.stringify({ [key]: value }) + "\n");
+    // Emit a typed NDJSON event so labels with spaces never become JSON keys.
+    process.stdout.write(
+      JSON.stringify({ type: "result", key: toMachineKey(key), value }) + "\n",
+    );
   } else if (useColor()) {
     process.stdout.write(`\x1b[1m${key}:\x1b[0m ${String(value)}\n`);
   } else {
