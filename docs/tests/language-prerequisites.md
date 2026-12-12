@@ -39,6 +39,19 @@
 | Native 与系统 | `strace`、`perf` 存在；`perf stat` 需 `paranoid` 允许，无权限时走拒绝分支 | 无，非法目标直接触发拒绝；拒绝分支断言 `permission_denied` / `attach_failed` | 覆盖见特权附加场景与原生工具链场景，短采样优先 |
 | Native 调试 | `gcc`、`lldb` 与 Python `lldb` 模块存在；启动模式目标作为被跟踪子进程，无需附加权限 | 无，缺失目标构造器抛错，不存在二进制连接失败 | 覆盖见原生调试场景（启动、线程、栈、行断点、变量、求值） |
 
+## 本轮新增原生与 Python 工具前置
+
+| 能力 | 前置 | 缺件行为 |
+| --- | --- | --- |
+| `native.memcheck` | `valgrind` | 工具未找到，建议安装 valgrind |
+| `native.callgrind` | `valgrind`、`callgrind_annotate` | 工具未找到，保留原始 callgrind 产物 |
+| `native.massif` | `valgrind` | 工具未找到 |
+| `native.drd` | `valgrind` | 高开销，需 `--allow-destructive --yes` |
+| `native.gperftools` | `pprof`（gperftools）与已有 `.heap` 文件 | 工具未找到或提示先采集 `.heap` |
+| `python.viztracer` | `viztracer`（`pip install viztracer`） | 工具未找到 |
+
+以上能力已接入能力目录与分发；端到端场景尚未纳入，缺件时按通用原则跳过。
+
 ## 守护进程与产物链
 
 - 构建产物用例依赖 `npm run build` 后的 `dist/cli/index.js`，位于守护进程端到端目录。

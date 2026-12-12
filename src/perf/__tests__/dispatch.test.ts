@@ -11,6 +11,7 @@ import {
   REMOTE_SUPPORT,
 } from "../dispatch.js";
 import type { PerfAnalyzer } from "../analysis/analyzer.js";
+import { PERF_CAPABILITIES } from "../catalog/index.js";
 import type { PerfTarget } from "../types/index.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 
@@ -43,6 +44,15 @@ describe("capability metadata", () => {
     expect(capabilitySupportsRemoteRunner("cpu.profile")).toBe(true);
     expect(capabilitySupportsRemoteRunner("go.cpu")).toBe(false);
     expect(capabilitySupportsRemoteRunner("mem.profile")).toBe(true);
+  });
+
+  it("declares remote semantics for every implemented capability", () => {
+    for (const entry of PERF_CAPABILITIES) {
+      if (!entry.implemented) continue;
+      const declared =
+        REMOTE_SUPPORT[entry.name] !== undefined || !capabilityNeedsTarget(entry.name);
+      expect(declared, entry.name).toBe(true);
+    }
   });
 });
 
@@ -108,5 +118,55 @@ describe("dispatchPerfCapability", () => {
     await expect(
       dispatchPerfCapability(analyzer, "does.not.exist", undefined),
     ).rejects.toMatchObject({ code: PerfErrorCode.NotImplemented });
+  });
+
+  it("dispatches native.memcheck with the wrapped command", async () => {
+    const memcheck = vi.fn(async () => ({ tool: "memcheck", errors: 2, leaks: [] }));
+    const analyzer = { config: {}, memory: { memcheck } } as unknown as PerfAnalyzer;
+    const out = await dispatchPerfCapability(analyzer, "native.memcheck", undefined, {
+      command: ["./app"],
+    });
+    expect(out).toMatchObject({ tool: "memcheck", errors: 2 });
+    expect(memcheck).toHaveBeenCalledWith(["./app"]);
+  });
+
+  it("dispatches native.gperftools with the heap file and top override", async () => {
+    const gperftoolsHeap = vi.fn(async () => ({ tool: "gperftools" }));
+    const analyzer = { config: {}, memory: { gperftoolsHeap } } as unknown as PerfAnalyzer;
+    const target: PerfTarget = { pid: 4242, runtime: "native", source: "pid" };
+    await dispatchPerfCapability(analyzer, "native.gperftools", target, {
+      file: "/tmp/heap.heap",
+      top: 5,
+    });
+    expect(gperftoolsHeap).toHaveBeenCalledWith(
+      target,
+      expect.objectContaining({ profileFile: "/tmp/heap.heap", top: 5 }),
+    );
+  });
+
+  it("routes native.drd through the drd lock tool", async () => {
+    const lock = vi.fn(async () => ({ runtime: "native", findings: [] }));
+    const analyzer = { config: {}, compose: { lock } } as unknown as PerfAnalyzer;
+    const target: PerfTarget = { pid: 4242, runtime: "native", source: "pid" };
+    await dispatchPerfCapability(analyzer, "native.drd", target, {
+      command: ["./app"],
+    });
+    expect(lock).toHaveBeenCalledWith(
+      target,
+      expect.objectContaining({ tool: "drd", command: ["./app"] }),
+    );
+  });
+
+  it("dispatches python.viztracer without a target", async () => {
+    const viztracer = vi.fn(async () => ({ file: "/tmp/trace.json" }));
+    const analyzer = { config: {}, python: { viztracer } } as unknown as PerfAnalyzer;
+    const out = await dispatchPerfCapability(analyzer, "python.viztracer", undefined, {
+      command: ["python", "app.py"],
+      out: "/tmp/trace.json",
+    });
+    expect(out).toMatchObject({ file: "/tmp/trace.json" });
+    expect(viztracer).toHaveBeenCalledWith(["python", "app.py"], {
+      outputFile: "/tmp/trace.json",
+    });
   });
 });

@@ -10,7 +10,8 @@ import type { CommandToolDefinition } from "./command-tool.js";
 
 const JDK_PLATFORMS = ["linux", "darwin", "win32"];
 
-const DEFAULT_TOOLS: CommandToolDefinition[] = [
+/** Built-in tool definitions; security.ts overhead levels must stay aligned */
+export const DEFAULT_TOOLS: CommandToolDefinition[] = [
   { name: "jps", platforms: JDK_PLATFORMS, overhead: "low" },
   {
     name: "jmap",
@@ -51,7 +52,7 @@ const DEFAULT_TOOLS: CommandToolDefinition[] = [
   { name: "strace", platforms: ["linux"], overhead: "high" },
   { name: "ltrace", platforms: ["linux"], overhead: "high" },
   { name: "bpftrace", platforms: ["linux"], overhead: "high" },
-  { name: "go-pprof", executable: "go", overhead: "medium" },
+  { name: "go-pprof", executable: "go", overhead: "low" },
   { name: "py-spy", overhead: "medium" },
   { name: "node-prof", executable: "node", overhead: "medium" },
   { name: "node-report", executable: "node", overhead: "medium" },

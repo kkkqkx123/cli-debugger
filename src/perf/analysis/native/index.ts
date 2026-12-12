@@ -13,9 +13,10 @@ import type { PerfConfig } from "../../../types/config.js";
 import { readArtifactText, removeArtifact } from "../../artifacts.js";
 import { resolveExecutable } from "../../runners/executable.js";
 import { parseCachegrind } from "../../parsers/native/cachegrind.js";
+import { parseCallgrind } from "../../parsers/native/callgrind.js";
 import { parseHelgrind } from "../../parsers/native/helgrind.js";
 import { parsePerfOffCpu } from "../../parsers/native/perf-offcpu.js";
-import { runCachegrind, runHelgrind } from "../../tools/valgrind.js";
+import { runCachegrind, runCallgrind, runHelgrind } from "../../tools/valgrind.js";
 import {
   ensurePerfAvailable,
   runPerfRecord,
@@ -121,6 +122,31 @@ export class NativeProfiler {
       rawArgs: true,
     });
     return parseCachegrind(`${result.stdout}\n${result.stderr}`);
+  }
+
+  /** Function-level call profile via valgrind callgrind */
+  async callgrind(
+    command: string[],
+    options: { outputFile?: string; timeout?: number } = {},
+  ): Promise<CallProfile> {
+    const { file } = await runCallgrind(command, {
+      timeout: this.timeoutFor(options.timeout),
+      ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
+      ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
+    const annotate =
+      resolveExecutable("callgrind_annotate", {
+        ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+        ...(this.runner === undefined ? {} : { runner: this.runner }),
+      }) ?? "callgrind_annotate";
+    const { LocalCommandRunner } = await import("../../runners/runner.js");
+    const runner = this.runner ?? new LocalCommandRunner();
+    const result = await runner.run(annotate, ["--auto=yes", file], {
+      timeout: this.timeoutFor(options.timeout),
+      rawArgs: true,
+    });
+    return parseCallgrind(`${result.stdout}\n${result.stderr}`);
   }
 
   /** Race and lock-order detection via helgrind */

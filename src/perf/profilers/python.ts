@@ -303,6 +303,7 @@ export class PythonProfiler {
       ...(this.config.toolPaths === undefined
         ? {}
         : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     return { file: outputFile };
   }

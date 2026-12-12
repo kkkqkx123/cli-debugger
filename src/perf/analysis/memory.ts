@@ -16,7 +16,7 @@ import { parseMassif } from "../parsers/native/massif.js";
 import { parsePprofTop } from "../parsers/go/pprof.js";
 import { runHeaptrack, runMassif, runMemcheck } from "../tools/valgrind.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
-import type { MemoryProfile, PerfTarget } from "../types/index.js";
+import type { MemoryProfile, NativeMemoryCheckResult, PerfTarget } from "../types/index.js";
 
 /** Options for MemoryAnalyzer */
 export interface MemoryAnalyzerOptions {
@@ -153,7 +153,7 @@ export class MemoryAnalyzer {
   async memcheck(
     command: string[],
     options: { timeout?: number } = {},
-  ): Promise<{ errors: number; leaks: Array<{ sizeBytes: number; stack: string[] }> }> {
+  ): Promise<NativeMemoryCheckResult> {
     const result = await runMemcheck(command, {
       timeout: this.timeoutFor(options.timeout),
       ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
@@ -175,6 +175,6 @@ export class MemoryAnalyzer {
         break;
       }
     }
-    return { errors: Number.isNaN(errors) ? 0 : errors, leaks };
+    return { tool: "memcheck", errors: Number.isNaN(errors) ? 0 : errors, leaks };
   }
 }

@@ -77,6 +77,13 @@ export interface CallProfile {
   functions: Array<{ function: string; inclusiveMs: number; selfMs: number; calls: number }>;
 }
 
+/** Native memory error and leak summary from valgrind memcheck */
+export interface NativeMemoryCheckResult {
+  tool: "memcheck";
+  errors: number;
+  leaks: Array<{ sizeBytes: number; stack: string[] }>;
+}
+
 /** strace / ltrace / bpftrace summary */
 export interface SyscallSummary {
   tool: "strace" | "ltrace" | "bpftrace";

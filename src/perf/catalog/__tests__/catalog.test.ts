@@ -48,4 +48,40 @@ describe("perf capability catalog", () => {
       expect(entry.example.startsWith("dap perf run ")).toBe(true);
     }
   });
+
+  it("keeps result contracts aligned with dispatch output", () => {
+    expect(getPerfCapability("go.bench")?.outputKind).toBe("GoProfile[]");
+    expect(getPerfCapability("rust.bench")?.outputKind).toBe("CallProfile");
+    expect(getPerfCapability("native.gdbstack")?.outputKind).toBe("string[]");
+    expect(getPerfCapability("native.cachegrind")?.outputKind).toBe("CallProfile");
+    expect(getPerfCapability("native.helgrind")?.outputKind).toBe("LockProfile");
+  });
+
+  it("exposes native valgrind tools and python viztracer", () => {
+    for (const name of [
+      "native.memcheck",
+      "native.callgrind",
+      "native.massif",
+      "native.drd",
+      "native.gperftools",
+      "python.viztracer",
+    ]) {
+      const entry = getPerfCapability(name);
+      expect(entry?.implemented, name).toBe(true);
+      expect(entry?.maturity, name).toBe("stable");
+      expect(entry?.requires?.length, name).toBeGreaterThan(0);
+    }
+  });
+
+  it("declares resolvable fallbacks and valid platforms", () => {
+    for (const entry of PERF_CAPABILITIES) {
+      if (entry.fallback !== undefined) {
+        expect(getPerfCapability(entry.fallback), entry.name).toBeDefined();
+        expect(entry.fallback).not.toBe(entry.name);
+      }
+      for (const platform of entry.platforms ?? []) {
+        expect(["linux", "darwin", "win32"]).toContain(platform);
+      }
+    }
+  });
 });

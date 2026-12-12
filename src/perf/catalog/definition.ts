@@ -20,6 +20,46 @@ export type PerfCapabilityGroup =
   | "language"
   | "tool";
 
+/** Platforms supported by a capability */
+export type PerfPlatform = "linux" | "darwin" | "win32";
+
+/** Prerequisites surfaced by doctor and capability listings */
+export type PerfRequirement =
+  | "ptrace"
+  | "perf_event"
+  | "cap_perfmon"
+  | "cap_sys_ptrace"
+  | "root"
+  | "jdk"
+  | "go-toolchain"
+  | "python"
+  | "node"
+  | "dotnet-sdk"
+  | "rust-toolchain"
+  | "ruby"
+  | "php"
+  | "valgrind"
+  | "gperftools"
+  | "gprof"
+  | "elfutils"
+  | "bcc"
+  | "bpftrace"
+  | "php-ext:xdebug"
+  | "php-ext:spx"
+  | "ruby-gem:vernier"
+  | "ruby-gem:stackprof"
+  | "python-pkg:memray"
+  | "python-pkg:py-spy"
+  | "python-pkg:viztracer"
+  | "npm:clinic"
+  | "npm:0x"
+  | "jmh"
+  | "benchmarkdotnet"
+  | "benchstat";
+
+/** Support level used by docs and capability listings */
+export type PerfMaturity = "stable" | "experimental" | "external";
+
 /** A capability-specific option beyond the shared target flags */
 export interface PerfCapabilityOption {
   flag: string;
@@ -49,6 +89,18 @@ export interface PerfCapability {
   preferred?: boolean;
   /** Canonical capability to use instead when this entry overlaps it */
   supersededBy?: string;
+  /** Platforms that can collect this capability (omit for all platforms) */
+  platforms?: PerfPlatform[];
+  /** Runtime and tool prerequisites surfaced by doctor */
+  requires?: PerfRequirement[];
+  /** Support level used by docs and capability listings */
+  maturity?: PerfMaturity;
+  /** Capability to try when the primary tool is unavailable */
+  fallback?: string;
+  /** Compatibility aliases */
+  aliases?: string[];
+  /** Recipe identifier shared with the tool recipe table */
+  recipe?: string;
 }
 
 /** Group labels used in help / list output */

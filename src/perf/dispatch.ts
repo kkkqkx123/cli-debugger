@@ -23,6 +23,11 @@ const TARGET_FREE_CAPABILITIES: readonly string[] = [
   "python.instrument",
   "python.scalene",
   "python.line",
+  "python.viztracer",
+  "native.memcheck",
+  "native.callgrind",
+  "native.massif",
+  "native.drd",
   "ruby.memory",
   "ruby.instrument",
   "php.memory",
@@ -72,6 +77,7 @@ export const REMOTE_SUPPORT: Readonly<Record<string, RemoteSupport>> = {
   "python.instrument": { ssh: true, daemon: true, runner: true },
   "python.scalene": { ssh: true, daemon: true, runner: true },
   "python.line": { ssh: true, daemon: true, runner: true },
+  "python.viztracer": { ssh: true, daemon: true, runner: true },
   "rust.cpu": { ssh: true, daemon: true, runner: true },
   "rust.heap": { ssh: true, daemon: true, runner: true },
   "rust.flame": { ssh: true, daemon: true, runner: true },
@@ -85,6 +91,11 @@ export const REMOTE_SUPPORT: Readonly<Record<string, RemoteSupport>> = {
   "ruby.dump": { ssh: true, daemon: true, runner: true },
   "php.cpu": { ssh: true, daemon: true, runner: true },
   "php.dump": { ssh: true, daemon: true, runner: true },
+  "native.memcheck": { ssh: true, daemon: true, runner: true },
+  "native.callgrind": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "native.massif": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "native.drd": { ssh: true, daemon: true, runner: true },
+  "native.gperftools": { ssh: true, daemon: true, runner: true },
   "native.symbols": { ssh: true, daemon: true, runner: true },
   "native.gdbstack": { ssh: true, daemon: true, runner: true },
 
@@ -104,6 +115,7 @@ export const REMOTE_SUPPORT: Readonly<Record<string, RemoteSupport>> = {
   "trace.run": { ssh: true, daemon: true, runner: true },
   "io.profile": { ssh: true, daemon: true, runner: true },
   "system.snapshot": { ssh: true, daemon: true, runner: true },
+  "diagnose": { ssh: true, daemon: true, runner: true },
   "checkup": { ssh: true, daemon: true, runner: true },
   "baseline": { ssh: true, daemon: true, runner: true },
   "python.record": { ssh: true, daemon: true, runner: true, artifacts: true },
@@ -441,6 +453,12 @@ export async function dispatchPerfCapability(
       const command = requireCommand(capabilityName, options);
       return analyzer.python.lineProfile(command);
     }
+    case "python.viztracer": {
+      const command = requireCommand(capabilityName, options);
+      return analyzer.python.viztracer(command, {
+        ...(options.out === undefined ? {} : { outputFile: options.out }),
+      });
+    }
     case "node.cpu":
       return analyzer.node.cdpCpuProfile(t, { durationMs: options.durationMs ?? 8000 });
     case "node.heap":
@@ -505,6 +523,38 @@ export async function dispatchPerfCapability(
     case "php.xdebug": {
       const command = requireCommand(capabilityName, options);
       return analyzer.php.xdebug(command);
+    }
+    case "native.memcheck": {
+      const command = requireCommand(capabilityName, options);
+      return analyzer.memory.memcheck(command);
+    }
+    case "native.callgrind": {
+      const command = requireCommand(capabilityName, options);
+      return analyzer.native.callgrind(command);
+    }
+    case "native.massif": {
+      const command = requireCommand(capabilityName, options);
+      return analyzer.memory.massif(command);
+    }
+    case "native.drd": {
+      const command = requireCommand(capabilityName, options);
+      return analyzer.compose.lock(t, {
+        durationMs: options.durationMs ?? 5000,
+        tool: "drd",
+        command,
+      });
+    }
+    case "native.gperftools": {
+      const file = requireOption(
+        capabilityName,
+        "--file",
+        options.file,
+        "Pass an existing tcmalloc .heap profile.",
+      );
+      return analyzer.memory.gperftoolsHeap(t, {
+        profileFile: file,
+        ...(options.top === undefined ? {} : { top: options.top }),
+      });
     }
     case "native.cachegrind": {
       const command = requireCommand(capabilityName, options);

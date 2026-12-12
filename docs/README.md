@@ -48,5 +48,6 @@
 | 进行中 | [plan/active/2026-12-09-sdk-perf-remaining-tasks-design.md](./plan/active/2026-12-09-sdk-perf-remaining-tasks-design.md) |
 | 待实施 | [plan/backlog/remote-debugging.md](./plan/backlog/remote-debugging.md) |
 | 待实施 | [plan/backlog/wf-integration.md](./plan/backlog/wf-integration.md) |
+| 待实施 | [plan/existing-language-tool-coverage-design.md](./plan/existing-language-tool-coverage-design.md) |
 | 已实施路线 | [perf/roadmap.md](./perf/roadmap.md) |
 | 历史归档 | [archive/README.md](./archive/README.md) |
