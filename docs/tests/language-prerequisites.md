@@ -52,6 +52,17 @@
 
 以上能力已接入能力目录与分发；端到端场景尚未纳入，缺件时按通用原则跳过。
 
+## P1 第一批工具前置
+
+| 能力 | 前置 | 缺件行为 |
+| --- | --- | --- |
+| `benchmark.compare` | 两份可读的 BenchmarkResult JSON 或 JMH JSON | 文件不可读或格式不符时返回 `perf.invalid_input` / `perf.output_parse_error` |
+| `profile.diff` | 两份 CpuProfile JSON 或 folded stacks 文本 | 空输入或无有效帧时返回 `perf.output_parse_error` |
+| `symbolize` | folded stacks、可选未剥离二进制与 `addr2line` 家族 | 符号化器缺失时保留原地址并记录 degradation |
+| `go.benchstat` | Go 工具链，包内存在 Benchmark 函数 | 工具未找到时建议安装 Go；无基准行时返回解析错误 |
+| `node.prof` | `node`；`--file` 需既有 `--prof-process` 文本 | 工具未找到或 V8 日志缺失时结构化拒绝 |
+| `ruby.callgrind` | `ruby` 与 `ruby-prof` | 工具未找到时回退 `ruby.cpu` |
+
 ## 守护进程与产物链
 
 - 构建产物用例依赖 `npm run build` 后的 `dist/cli/index.js`，位于守护进程端到端目录。

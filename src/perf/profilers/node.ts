@@ -11,16 +11,20 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
 import { CdpTransport } from "../../cdp/transport.js";
+import { readArtifactText } from "../artifacts.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import {
   nodeHotSpots,
   parseNodeCpuProfile,
 } from "../parsers/node/node-cpuprofile.js";
 import { parseNodeGcLog } from "../parsers/node/node-gc.js";
+import { parseNodeProfProcess } from "../parsers/node/node-prof.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import {
   ensureJsTarget,
   findLatestCpuProfile,
   resolveNodeExecutable,
+  runNodeProf,
 } from "../tools/node.js";
 import type {
   CpuProfile,
@@ -33,6 +37,7 @@ import type {
 /** Options for NodeProfiler */
 export interface NodeProfilerOptions {
   config?: Partial<PerfConfig>;
+  runner?: ExternalCommandRunner;
 }
 
 /** Options for CDP CPU sampling */
@@ -59,9 +64,11 @@ export interface NodeLaunchOptions {
 /** Node.js performance analysis backed by V8 flags and CDP */
 export class NodeProfiler {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: NodeProfilerOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
   /** Parse an existing .cpuprofile JSON file */
@@ -94,6 +101,37 @@ export class NodeProfiler {
       );
     }
     return parseNodeGcLog(content);
+  }
+
+  /** Parse an existing node --prof-process report */
+  async parseProfProcess(file: string): Promise<CpuProfile> {
+    let content: string;
+    try {
+      content = await readArtifactText(this.runner, file);
+    } catch (error) {
+      throw new PerfError(
+        PerfErrorCode.InvalidInput,
+        `Profiler report is not readable: ${file}`,
+        ["Run `node --prof-process isolate-*.log > prof.txt` first."],
+        { cause: error },
+      );
+    }
+    return parseNodeProfProcess(content, file);
+  }
+
+  /** Run a command under node --prof and parse the processed report */
+  async profProcess(
+    command: string[],
+    options: { timeout?: number } = {},
+  ): Promise<CpuProfile> {
+    const { processedOutput } = await runNodeProf(command, {
+      timeout: options.timeout ?? this.config.timeout ?? 120000,
+      ...(this.config.toolPaths === undefined
+        ? {}
+        : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
+    return parseNodeProfProcess(processedOutput);
   }
 
   /** Runtime CPU sampling through CDP Profiler domain */

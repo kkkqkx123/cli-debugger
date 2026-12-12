@@ -46,6 +46,7 @@
 | 状态 | 文档 |
 | --- | --- |
 | 进行中 | [plan/active/2026-12-09-sdk-perf-remaining-tasks-design.md](./plan/active/2026-12-09-sdk-perf-remaining-tasks-design.md) |
+| 进行中 | [plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md](./plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md) |
 | 待实施 | [plan/backlog/remote-debugging.md](./plan/backlog/remote-debugging.md) |
 | 待实施 | [plan/backlog/wf-integration.md](./plan/backlog/wf-integration.md) |
 | 待实施 | [plan/existing-language-tool-coverage-design.md](./plan/existing-language-tool-coverage-design.md) |

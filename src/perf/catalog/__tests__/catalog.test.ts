@@ -84,4 +84,20 @@ describe("perf capability catalog", () => {
       }
     }
   });
+
+  it("exposes the P1 high-frequency capabilities", () => {
+    const expected: Array<[string, string]> = [
+      ["benchmark.compare", "BenchmarkResult"],
+      ["profile.diff", "CpuDiffResult"],
+      ["symbolize", "SymbolizedProfile"],
+      ["go.benchstat", "BenchmarkResult"],
+      ["node.prof", "CpuProfile"],
+      ["ruby.callgrind", "CallProfile"],
+    ];
+    for (const [name, outputKind] of expected) {
+      const entry = getPerfCapability(name);
+      expect(entry?.implemented, name).toBe(true);
+      expect(entry?.outputKind, name).toBe(outputKind);
+    }
+  });
 });

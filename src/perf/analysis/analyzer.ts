@@ -173,7 +173,10 @@ export class PerfAnalyzer {
       config: this.config,
       ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
-    this.goTrace = new GoTraceProfiler({ config: this.config });
+    this.goTrace = new GoTraceProfiler({
+      config: this.config,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
     this.python = new PythonProfiler({
       config: this.config,
       ...(this.runner === undefined ? {} : { runner: this.runner }),
@@ -194,7 +197,10 @@ export class PerfAnalyzer {
       config: this.config,
       ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
-    this.node = new NodeProfiler({ config: this.config });
+    this.node = new NodeProfiler({
+      config: this.config,
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
     this.nodeDiagnostics = new NodeDiagnostics({ config: this.config });
     this.memory = new MemoryAnalyzer({
       config: this.config,

@@ -28,6 +28,12 @@ const TARGET_FREE_CAPABILITIES: readonly string[] = [
   "native.callgrind",
   "native.massif",
   "native.drd",
+  "benchmark.compare",
+  "profile.diff",
+  "symbolize",
+  "go.benchstat",
+  "node.prof",
+  "ruby.callgrind",
   "ruby.memory",
   "ruby.instrument",
   "php.memory",
@@ -78,6 +84,8 @@ export const REMOTE_SUPPORT: Readonly<Record<string, RemoteSupport>> = {
   "python.scalene": { ssh: true, daemon: true, runner: true },
   "python.line": { ssh: true, daemon: true, runner: true },
   "python.viztracer": { ssh: true, daemon: true, runner: true },
+  "go.benchstat": { ssh: true, daemon: true, runner: true },
+  "ruby.callgrind": { ssh: true, daemon: true, runner: true, artifacts: true },
   "rust.cpu": { ssh: true, daemon: true, runner: true },
   "rust.heap": { ssh: true, daemon: true, runner: true },
   "rust.flame": { ssh: true, daemon: true, runner: true },
@@ -233,6 +241,25 @@ function requireOption(capability: string, key: string, value: string | undefine
     throw new PerfError(PerfErrorCode.InvalidInput, `Capability '${capability}' requires ${key}`, [hint]);
   }
   return value;
+}
+
+/** Read a local input file for file-based, target-free capabilities */
+async function readRequiredText(
+  capability: string,
+  flag: string,
+  path: string,
+): Promise<string> {
+  const { readFile } = await import("node:fs/promises");
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      `Capability '${capability}' cannot read ${flag}: ${path}`,
+      ["Check that the file exists and is readable."],
+      { cause: error },
+    );
+  }
 }
 
 /**
@@ -410,6 +437,77 @@ export async function dispatchPerfCapability(
         ...(options.baselineFile === undefined ? {} : { baselineFile: options.baselineFile }),
         ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
       });
+    case "benchmark.compare": {
+      const baselinePath = requireOption(
+        capabilityName,
+        "--baseline-file",
+        options.baselineFile,
+        "Pass a baseline BenchmarkResult JSON file.",
+      );
+      const currentPath = requireOption(
+        capabilityName,
+        "--file",
+        options.file,
+        "Pass a current BenchmarkResult JSON file.",
+      );
+      const [{ parseBenchmarkResult }, { compareBenchmarkResults }] = await Promise.all([
+        import("./parsers/common/benchmark.js"),
+        import("./compose/benchmark-compare.js"),
+      ]);
+      const [baselineText, currentText] = await Promise.all([
+        readRequiredText(capabilityName, "--baseline-file", baselinePath),
+        readRequiredText(capabilityName, "--file", currentPath),
+      ]);
+      return compareBenchmarkResults(
+        parseBenchmarkResult(baselineText, { source: baselinePath }),
+        parseBenchmarkResult(currentText, { source: currentPath }),
+        { ...(options.top === undefined ? {} : { top: options.top }) },
+      );
+    }
+    case "profile.diff": {
+      const baselinePath = requireOption(
+        capabilityName,
+        "--baseline-file",
+        options.baselineFile,
+        "Pass a baseline CpuProfile JSON or folded-stacks file.",
+      );
+      const currentPath = requireOption(
+        capabilityName,
+        "--file",
+        options.file,
+        "Pass a current CpuProfile JSON or folded-stacks file.",
+      );
+      const [{ parseCpuProfileInput }, { cpuDiff }] = await Promise.all([
+        import("./parsers/common/profile-input.js"),
+        import("./compose/cpu-diff.js"),
+      ]);
+      const [baselineText, currentText] = await Promise.all([
+        readRequiredText(capabilityName, "--baseline-file", baselinePath),
+        readRequiredText(capabilityName, "--file", currentPath),
+      ]);
+      return cpuDiff(
+        parseCpuProfileInput(baselineText, baselinePath),
+        parseCpuProfileInput(currentText, currentPath),
+        { ...(options.top === undefined ? {} : { top: options.top }) },
+      );
+    }
+    case "symbolize": {
+      const foldedPath = requireOption(
+        capabilityName,
+        "--folded",
+        options.folded,
+        "Pass a folded-stacks file.",
+      );
+      const { parseCpuProfileInput } = await import("./parsers/common/profile-input.js");
+      const profile = parseCpuProfileInput(
+        await readRequiredText(capabilityName, "--folded", foldedPath),
+        foldedPath,
+      );
+      return analyzer.native.symbolizeProfile(profile, undefined, {
+        ...(options.binary === undefined ? {} : { binary: options.binary }),
+        ...(options.debuginfodUrl === undefined ? {} : { debuginfodUrl: options.debuginfodUrl }),
+      });
+    }
     case "go.bench": {
       const packages = options.command === undefined || options.command.length === 0 ? ["./..."] : options.command;
       const profiles = (options.profiles ?? "cpu")
@@ -418,6 +516,13 @@ export async function dispatchPerfCapability(
       return analyzer.goTrace.bench(packages, {
         ...(options.benchTime === undefined ? {} : { benchTime: options.benchTime }),
         profiles,
+      });
+    }
+    case "go.benchstat": {
+      const packages =
+        options.command === undefined || options.command.length === 0 ? ["./..."] : options.command;
+      return analyzer.goTrace.benchStat(packages, {
+        ...(options.benchTime === undefined ? {} : { benchTime: options.benchTime }),
       });
     }
     case "rust.bench":
@@ -473,6 +578,12 @@ export async function dispatchPerfCapability(
       return analyzer.nodeDiagnostics.eventLoopDelay(t, { durationMs: options.durationMs ?? 5000 });
     case "node.snapshot":
       return analyzer.nodeDiagnostics.heapSnapshot(t);
+    case "node.prof": {
+      if (options.file !== undefined && options.file.trim() !== "") {
+        return analyzer.node.parseProfProcess(options.file);
+      }
+      return analyzer.node.profProcess(requireCommand(capabilityName, options));
+    }
     case "rust.cpu":
       return analyzer.rust.cpu(t, { durationMs: options.durationMs ?? 5000 });
     case "rust.heap":
@@ -504,6 +615,12 @@ export async function dispatchPerfCapability(
       return analyzer.ruby.instrument(command, {
         tool: options.tool === "ruby-prof" || options.tool === "memory_profiler" ? options.tool : "stackprof",
         mode: options.mode ?? "cpu",
+        ...(options.out === undefined ? {} : { outputFile: options.out }),
+      });
+    }
+    case "ruby.callgrind": {
+      const command = requireCommand(capabilityName, options);
+      return analyzer.ruby.callgrind(command, {
         ...(options.out === undefined ? {} : { outputFile: options.out }),
       });
     }

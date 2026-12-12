@@ -11,6 +11,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PerfError, PerfErrorCode, isPerfError } from "../errors.js";
+import { resolveExecutable } from "../runners/executable.js";
+import { LocalCommandRunner } from "../runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import { fetchPprofProfile } from "./go-pprof.js";
 import type { PerfTarget } from "../types/index.js";
 
@@ -221,4 +224,60 @@ export function ensureGoTraceTarget(target: PerfTarget): void {
       ["Use the matching profiler for the target runtime."],
     );
   }
+}
+
+/** Options for go test benchmark statistics */
+export interface RunGoBenchStatOptions {
+  timeout?: number;
+  benchTime?: string;
+  toolPaths?: Record<string, string>;
+  runner?: ExternalCommandRunner;
+}
+
+/** Run `go test -bench` and return the combined benchmark output */
+export async function runGoBenchStat(
+  command: string[],
+  options: RunGoBenchStatOptions = {},
+): Promise<{ stdout: string; stderr: string }> {
+  if (command.length === 0) {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      "go benchstat requires at least one package pattern",
+      ["Pass a package such as ./... explicitly."],
+    );
+  }
+  const runner = options.runner ?? new LocalCommandRunner();
+  const go = resolveExecutable("go", {
+    ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
+  });
+  if (go === undefined) {
+    throw new PerfError(
+      PerfErrorCode.ToolNotFound,
+      "Executable 'go' was not found",
+      [
+        "Install the Go toolchain and make sure it is on PATH.",
+        'Set plugins.perf.toolPaths["go-pprof"] to the go executable.',
+        "Use go.bench profiles when the toolchain is unavailable.",
+      ],
+    );
+  }
+  const args = ["test", "-run=^$", "-bench=.", "-benchmem"];
+  if (options.benchTime !== undefined && options.benchTime.trim() !== "") {
+    args.push(`-benchtime=${options.benchTime.trim()}`);
+  }
+  args.push(...command);
+  const result = await runner.run(go, args, {
+    timeout: options.timeout ?? 120000,
+    rawArgs: true,
+  });
+  if (result.exitCode !== 0) {
+    const detail = result.stderr.trim().split("\n").slice(0, 5).join("\n");
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `go test -bench failed${detail === "" ? "" : `: ${detail}`}`,
+      ["Verify the package builds and contains Benchmark functions."],
+    );
+  }
+  return { stdout: result.stdout, stderr: result.stderr };
 }

@@ -7,17 +7,27 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { parseFgprofFolded } from "../parsers/go/fgprof.js";
 import { parseGoTrace } from "../parsers/go/go-trace.js";
-import { fetchFgprof, fetchGoTrace, runGoBench } from "../tools/go-trace.js";
+import { parseGoBench } from "../parsers/go/bench.js";
+import { fetchFgprof, fetchGoTrace, runGoBench, runGoBenchStat } from "../tools/go-trace.js";
 import { ensurePprofTarget, fetchPprofText, resolvePprofEndpoint } from "../tools/go-pprof.js";
 import { parseGoroutineDump } from "../parsers/go/goroutine.js";
-import type { GoProfile, GoroutineDump, OffCpuProfile, PerfTarget, TraceSummary } from "../types/index.js";
+import type {
+  BenchmarkResult,
+  GoProfile,
+  GoroutineDump,
+  OffCpuProfile,
+  PerfTarget,
+  TraceSummary,
+} from "../types/index.js";
 
 /** Options for GoTraceProfiler */
 export interface GoTraceProfilerOptions {
   config?: Partial<PerfConfig>;
+  runner?: ExternalCommandRunner;
 }
 
 /** Options for trace collection */
@@ -31,9 +41,11 @@ export interface GoTraceOptions {
 /** Go execution-trace analysis backed by runtime/trace */
 export class GoTraceProfiler {
   private readonly config: Partial<PerfConfig>;
+  private readonly runner: ExternalCommandRunner | undefined;
 
   constructor(options: GoTraceProfilerOptions = {}) {
     this.config = options.config ?? {};
+    this.runner = options.runner;
   }
 
   private endpointFor(target: PerfTarget, explicit?: string): string {
@@ -149,5 +161,20 @@ export class GoTraceProfiler {
       profileFile: file,
       foldedStacks: [],
     }));
+  }
+
+  /** Parse go test benchmark rows into a BenchmarkResult */
+  async benchStat(
+    command: string[],
+    options: { benchTime?: string; timeout?: number } = {},
+  ): Promise<BenchmarkResult> {
+    const packages = command.length === 0 ? ["./..."] : command;
+    const { stdout } = await runGoBenchStat(packages, {
+      ...(options.benchTime === undefined ? {} : { benchTime: options.benchTime }),
+      timeout: options.timeout ?? this.timeoutFor(),
+      ...(this.config.toolPaths === undefined ? {} : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
+    return parseGoBench(stdout);
   }
 }

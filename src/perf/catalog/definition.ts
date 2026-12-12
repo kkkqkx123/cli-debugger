@@ -60,6 +60,66 @@ export type PerfRequirement =
 /** Support level used by docs and capability listings */
 export type PerfMaturity = "stable" | "experimental" | "external";
 
+/**
+ * Controlled result-kind vocabulary.
+ *
+ * `PerfCapability.outputKind` stays a string for backward compatibility;
+ * the catalog test asserts every value is present in this list so new
+ * capabilities cannot quietly invent a new result shape.
+ */
+export const PERF_RESULT_KINDS = [
+  "BaselineResult",
+  "BenchmarkResult",
+  "C2cProfile",
+  "CallProfile",
+  "CheckupReport",
+  "CommandResult",
+  "ContinuousPushResult",
+  "CpuDiffResult",
+  "CpuProfile",
+  "CpuProfileResult",
+  "DiagnoseReport",
+  "DoctorReport",
+  "DotnetCounters",
+  "EventLoopDelay",
+  "GcAnalysisResult",
+  "GcStats",
+  "GoProfile",
+  "GoProfile[]",
+  "GoroutineDump",
+  "HangAnalysisResult",
+  "HeapDiffResult",
+  "HeapSummary",
+  "HistogramResult",
+  "IoProfileResult",
+  "JfrAnalysisResult",
+  "JvmInfo",
+  "LockAnalysisResult",
+  "LockProfile",
+  "MemoryProfile",
+  "MemoryProfileResult",
+  "MemoryTrace",
+  "NativeMemory",
+  "NativeMemoryCheckResult",
+  "NodeCpuProfile",
+  "NodeDiagnosticReport",
+  "OffCpuProfile",
+  "PerfArtifact",
+  "PerfStat",
+  "ProfilerOutput",
+  "PyStackTrace[]",
+  "SymbolQuality",
+  "SymbolizedProfile",
+  "SyscallSummary",
+  "SystemSnapshot",
+  "ThreadDump",
+  "TraceAnalysisResult",
+  "string[]",
+] as const;
+
+/** Result kind used by the catalog and recipe table */
+export type PerfResultKind = (typeof PERF_RESULT_KINDS)[number];
+
 /** A capability-specific option beyond the shared target flags */
 export interface PerfCapabilityOption {
   flag: string;

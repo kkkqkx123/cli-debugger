@@ -54,6 +54,12 @@ export const DEFAULT_TOOLS: CommandToolDefinition[] = [
   { name: "bpftrace", platforms: ["linux"], overhead: "high" },
   { name: "go-pprof", executable: "go", overhead: "low" },
   { name: "py-spy", overhead: "medium" },
+  {
+    name: "viztracer",
+    platforms: ["linux", "darwin", "win32"],
+    overhead: "medium",
+    suggestions: ["Install viztracer with pip install viztracer."],
+  },
   { name: "node-prof", executable: "node", overhead: "medium" },
   { name: "node-report", executable: "node", overhead: "medium" },
   {
@@ -122,6 +128,10 @@ export const DEFAULT_TOOLS: CommandToolDefinition[] = [
     overhead: "medium",
     suggestions: ["Install phpspy and grant CAP_SYS_PTRACE for attach."],
   },
+  { name: "addr2line", platforms: ["linux"], overhead: "low" },
+  { name: "llvm-symbolizer", overhead: "low" },
+  { name: "eu-addr2line", platforms: ["linux"], overhead: "low" },
+  { name: "debuginfod-find", platforms: ["linux"], overhead: "low" },
 ];
 
 for (const definition of DEFAULT_TOOLS) {

@@ -241,6 +241,22 @@ export class RubyProfiler {
     return { ...profile, tool: "ruby-prof" };
   }
 
+  /** Call profile through the ruby-prof callgrind printer */
+  async callgrind(
+    command: string[],
+    options: { outputFile?: string; timeout?: number } = {},
+  ): Promise<CallProfile> {
+    const { file } = await runRubyProf(command, {
+      ...this.toolOptions(),
+      printer: "callgrind",
+      ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    });
+    const content = await readArtifactText(this.runner, file);
+    const profile = parseCachegrindFile(content, { timeUnit: "us" });
+    return { ...profile, tool: "ruby-prof" };
+  }
+
   /** Dispatch a launch-wrapped instrumentation run */
   async instrument(
     command: string[],

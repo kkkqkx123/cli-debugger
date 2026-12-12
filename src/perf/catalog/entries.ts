@@ -418,6 +418,23 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     example: "dap perf run go.bench --command ./... --bench-time 10s",
     implemented: true,
   },
+  {
+    name: "go.benchstat",
+    group: "language",
+    description: "Go benchmark statistics with benchstat fallback",
+    runtimes: ["go"],
+    outputKind: "BenchmarkResult",
+    options: [
+      { flag: "--command", value: "<command...>", description: "Package pattern wrapped into go test" },
+      { flag: "--bench-time", value: "<time>", description: "Benchmark time, e.g. 10s" },
+    ],
+    example: "dap perf run go.benchstat --command ./... --bench-time 10s",
+    implemented: true,
+    platforms: ["linux", "darwin", "win32"],
+    requires: ["go-toolchain"],
+    maturity: "stable",
+    fallback: "go.bench",
+  },
 
   // ─── Python ─────────────────────────────────────────────────────────────
   {
@@ -544,6 +561,23 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     outputKind: "PerfArtifact",
     example: "dap perf run node.snapshot --pid 3421",
     implemented: true,
+  },
+  {
+    name: "node.prof",
+    group: "language",
+    description: "V8 --prof report (node --prof-process)",
+    runtimes: ["js"],
+    outputKind: "CpuProfile",
+    options: [
+      { flag: "--command", value: "<command...>", description: "Script to run under node --prof" },
+      { flag: "--file", value: "<path>", description: "Existing node --prof-process text" },
+    ],
+    example: "dap perf run node.prof --command app.js",
+    implemented: true,
+    platforms: ["linux", "darwin", "win32"],
+    requires: ["node"],
+    maturity: "stable",
+    fallback: "node.cpu",
   },
 
   // ─── Rust ───────────────────────────────────────────────────────────────
@@ -694,6 +728,23 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     ],
     example: "dap perf run ruby.instrument --command ruby app.rb --tool stackprof",
     implemented: true,
+  },
+  {
+    name: "ruby.callgrind",
+    group: "language",
+    description: "Ruby call profile (ruby-prof callgrind)",
+    runtimes: ["ruby"],
+    outputKind: "CallProfile",
+    options: [
+      { flag: "--command", value: "<command...>", description: "Command to wrap" },
+      { flag: "--out", value: "<path>", description: "Callgrind output file" },
+    ],
+    example: "dap perf run ruby.callgrind --command ruby app.rb",
+    implemented: true,
+    platforms: ["linux", "darwin"],
+    requires: ["ruby"],
+    maturity: "stable",
+    fallback: "ruby.cpu",
   },
 
   // ─── PHP ────────────────────────────────────────────────────────────────
@@ -856,6 +907,50 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     outputKind: "string[]",
     example: "dap perf run native.gdbstack --pid 3421",
     implemented: true,
+  },
+  {
+    name: "benchmark.compare",
+    group: "tool",
+    description: "Compare two benchmark result documents",
+    runtimes: "all",
+    outputKind: "BenchmarkResult",
+    options: [
+      { flag: "--baseline-file", value: "<path>", description: "Baseline BenchmarkResult or JMH JSON" },
+      { flag: "--file", value: "<path>", description: "Current BenchmarkResult or JMH JSON" },
+      TOP,
+    ],
+    example: "dap perf run benchmark.compare --baseline-file base.json --file current.json",
+    implemented: true,
+  },
+  {
+    name: "profile.diff",
+    group: "tool",
+    description: "Diff two CPU profiles or folded-stacks snapshots",
+    runtimes: "all",
+    outputKind: "CpuDiffResult",
+    options: [
+      { flag: "--baseline-file", value: "<path>", description: "Baseline CpuProfile JSON or folded stacks" },
+      { flag: "--file", value: "<path>", description: "Current CpuProfile JSON or folded stacks" },
+      TOP,
+    ],
+    example: "dap perf run profile.diff --baseline-file base.json --file current.folded",
+    implemented: true,
+    fallback: "cpu.profile",
+  },
+  {
+    name: "symbolize",
+    group: "tool",
+    description: "Symbolize folded-stack addresses with addr2line or debuginfod",
+    runtimes: "all",
+    outputKind: "SymbolizedProfile",
+    options: [
+      { flag: "--folded", value: "<path>", description: "Folded-stacks input file" },
+      { flag: "--binary", value: "<path>", description: "Explicit unstripped binary" },
+      { flag: "--debuginfod-url", value: "<url>", description: "debuginfod server URL" },
+    ],
+    example: "dap perf run symbolize --folded cpu.folded --binary ./app",
+    implemented: true,
+    fallback: "cpu.profile",
   },
   {
     name: "flame.render",

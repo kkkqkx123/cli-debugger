@@ -6,6 +6,7 @@ export * from "./checkup/index.js";
 export * from "./rules.js";
 export * from "./cpu-profile.js";
 export * from "./cpu-diff.js";
+export * from "./benchmark-compare.js";
 export * from "./heap-diff.js";
 export * from "./memory-profile.js";
 export * from "./gc-analysis.js";

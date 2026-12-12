@@ -18,6 +18,7 @@ export const OVERHEAD_LEVELS: Record<string, PerfOverhead> = {
   "go-pprof": "low",
   jcmd: "medium",
   "py-spy": "medium",
+  viztracer: "medium",
   perf: "medium",
   "async-profiler": "medium",
   "node-prof": "medium",

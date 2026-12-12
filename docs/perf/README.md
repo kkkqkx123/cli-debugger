@@ -21,6 +21,21 @@
 | `native.gperftools` | gperftools `pprof` + 已有 `.heap` | `MemoryProfile` |
 | `python.viztracer` | viztracer | `PerfArtifact` |
 
+## P1 高频工具第一批
+
+P1 按 `plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md` 分阶段落地。
+第一批以复用既有解析器与结果类型为主，配方表 `src/perf/recipes.ts` 与
+`dispatch`、catalog、工具定义由一致性单测共同守护。
+
+| 能力 | 工具 | 结果 |
+| --- | --- | --- |
+| `benchmark.compare` | 读取两份 BenchmarkResult / JMH JSON | `BenchmarkResult` |
+| `profile.diff` | 读取两份 CpuProfile JSON 或 folded stacks | `CpuDiffResult` |
+| `symbolize` | addr2line / llvm-symbolizer / debuginfod | `SymbolizedProfile` |
+| `go.benchstat` | `go test -bench -benchmem` | `BenchmarkResult` |
+| `node.prof` | `node --prof` + `node --prof-process` | `CpuProfile` |
+| `ruby.callgrind` | ruby-prof callgrind printer | `CallProfile` |
+
 ## 安全与运维
 
 高风险采集需同时满足配置开关与命令行确认。JMX 口令只接受环境变量与命令行，不进入配置文件、日志与报告。部署、环境变量、退出码与远端可达性约定见 `../guides/deployment.md`。

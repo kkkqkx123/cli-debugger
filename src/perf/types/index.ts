@@ -11,3 +11,4 @@ export * from "./jvm.js";
 export * from "./profile.js";
 export * from "./lang.js";
 export * from "./result.js";
+export * from "./benchmark.js";

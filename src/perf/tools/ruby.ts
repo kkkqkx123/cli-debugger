@@ -268,7 +268,7 @@ export async function runStackProf(
 export async function runRubyProf(
   command: string[],
   options: RubyToolOptions & {
-    printer?: "callgrind";
+    printer?: "call_tree" | "callgrind";
     outputFile?: string;
   } = {},
 ): Promise<{ file: string }> {
@@ -290,7 +290,7 @@ export async function runRubyProf(
   }
   const result = await runner.run(
     executable,
-    ["--printer=call_tree", `--file=${dir}`, ...command],
+    [`--printer=${options.printer ?? "call_tree"}`, `--file=${dir}`, ...command],
     {
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
       rawArgs: true,
@@ -316,7 +316,7 @@ export async function runRubyProf(
     throw new PerfError(
       PerfErrorCode.OutputParseError,
       "ruby-prof produced no callgrind output",
-      ["Check the ruby-prof version supports the call_tree printer."],
+      ["Check the ruby-prof version supports the requested printer."],
     );
   }
   const source = path.posix.join(dir, artifact);
