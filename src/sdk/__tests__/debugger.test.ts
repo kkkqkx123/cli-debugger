@@ -153,6 +153,15 @@ describe("Debugger", () => {
       await dbg.disconnect();
       expect(dbg.isConnected).toBe(false);
     });
+
+    it("should dispose via Symbol.asyncDispose like terminate", async () => {
+      dbg = new Debugger(config);
+      await dbg.connect();
+      const spy = vi.spyOn(dbg, "disconnect");
+      await dbg[Symbol.asyncDispose]();
+      expect(spy).toHaveBeenCalledWith({ terminateTarget: true });
+      expect(dbg.isConnected).toBe(false);
+    });
   });
 
   describe("execution control", () => {
@@ -261,6 +270,17 @@ describe("Debugger", () => {
     it("should watch a variable", async () => {
       const callback = vi.fn();
       const watch = await dbg.watchVariable("count", callback, { interval: 50, timeout: 200 });
+      expect(watch.active).toBe(true);
+      watch.cancel();
+      expect(watch.active).toBe(false);
+    });
+
+    it("should watch a variable using intervalMs/timeoutMs", async () => {
+      const callback = vi.fn();
+      const watch = await dbg.watchVariable("count", callback, {
+        intervalMs: 50,
+        timeoutMs: 200,
+      });
       expect(watch.active).toBe(true);
       watch.cancel();
       expect(watch.active).toBe(false);

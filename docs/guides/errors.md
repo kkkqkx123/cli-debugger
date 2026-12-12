@@ -126,6 +126,17 @@ class PerfError extends Error {
 
 `allowDestructive` 门控拒绝（`dump`、`histo --live` 缺少 `--yes`）属于输入校验，以输入错误而非 PerfError 形式报告。
 
+## SDK 层错误来源
+
+SDK 门面层的输入与状态校验统一使用结构化错误（原先部分位置抛裸 `Error`，已替换为错误工厂；`message` 保持不变，依赖消息正则的调用方不受影响）：
+
+| 场景 | 错误形态 | 位置 |
+| --- | --- | --- |
+| 无活动会话 / 无可用线程（`dbg.query.*`） | `APIError`（command, 3001 ResourceNotFound） | `src/sdk/query/index.ts` |
+| launch/attach 参数校验失败（缺 program、协议检测失败、远端 host、pid 非法等） | `APIError`（input, 3002 InvalidInput） | `src/sdk/launch.ts` |
+| perf watch 信号列表为空或未知名 | `PerfError`（`perf.invalid_input`） | `src/perf/watch.ts` |
+| `waitForStop` 无会话 / 协议不支持求值 | `APIError`（command, 3001/3003） | `src/sdk/debugger.ts` |
+
 ## AssertionError（SDK 断言）
 
 ```typescript

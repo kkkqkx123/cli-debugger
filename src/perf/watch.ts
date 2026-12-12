@@ -13,6 +13,7 @@ import { SystemProbe } from "./analysis/system.js";
 import { GcMonitor } from "./analysis/gc.js";
 import type { TimelinePoint } from "./diagnostics/diagnose.js";
 import type { Degradation } from "./types/index.js";
+import { PerfError, PerfErrorCode } from "./errors.js";
 
 /** Alert trigger */
 export interface WatchAlert {
@@ -80,11 +81,14 @@ export const SUPPORTED_WATCH_SIGNALS: readonly string[] = Object.keys(SIGNAL_ALI
 export function normalizeWatchSignals(signals: unknown): string[] {
   const list = Array.isArray(signals) ? signals.map((entry) => String(entry).trim().toLowerCase()).filter((entry) => entry !== "") : ["cpu", "rss", "threads"];
   if (list.length === 0) {
-    throw new Error("Watch signals cannot be empty");
+    throw new PerfError(PerfErrorCode.InvalidInput, "Watch signals cannot be empty");
   }
   for (const entry of list) {
     if (!(entry in SIGNAL_ALIASES)) {
-      throw new Error(`Unsupported watch signal '${entry}'. Use one of: ${SUPPORTED_WATCH_SIGNALS.join(", ")}.`);
+      throw new PerfError(
+        PerfErrorCode.InvalidInput,
+        `Unsupported watch signal '${entry}'. Use one of: ${SUPPORTED_WATCH_SIGNALS.join(", ")}.`,
+      );
     }
   }
   return list;

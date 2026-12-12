@@ -79,7 +79,16 @@ export interface DaemonConnectOptions {
 
 /** Options for variable/expression watching */
 export interface WatchOptions {
+  /** Poll interval in milliseconds (default: 200 for variables, 500 for expressions) */
+  intervalMs?: number;
+  /**
+   * Watch expiry timeout in milliseconds; <= 0 keeps the watch alive
+   * indefinitely (default: 30000)
+   */
+  timeoutMs?: number;
+  /** @deprecated Use `intervalMs`. Milliseconds; kept for backward compatibility. */
   interval?: number;
+  /** @deprecated Use `timeoutMs`. Milliseconds; kept for backward compatibility. */
   timeout?: number;
   threadId?: string;
   frameIndex?: number;
@@ -175,10 +184,15 @@ export interface DataBreakpointOptions {
  * High-level debugger client for programmatic debugging.
  *
  * Features:
- * - Chainable API: `Debugger.connect().breakpoint().continue()`
+ * - Async facade: mutation commands (`breakpoint`, `continue`, `step*`) are
+ *   awaited and return their result (breakpoint ID / auto-context)
+ * - Synchronous chainables: context setters and event subscriptions return
+ *   `this` (`useThread`, `useFrame`, `on`, `off`, `once`, `setSourceContextLines`)
  * - Event-driven: subscribe to breakpoint, output, thread, state events
  * - Auto-context: mutation commands return full context
  * - Query module: rich data inspection with filtering
+ * - Explicit resource management: `await using dbg = ...` disposes the
+ *   session (and any SDK-managed target) via `Symbol.asyncDispose`
  */
 export class Debugger {
   private manager: SessionManager;
@@ -544,6 +558,17 @@ export class Debugger {
    * Stop the SDK-managed target (if any) and close the session.
    */
   async terminate(): Promise<void> {
+    await this.disconnect({ terminateTarget: true });
+  }
+
+  /**
+   * Async disposable support (TC39 explicit resource management).
+   *
+   * Allows `await using dbg = await Debugger.launch(...)` so the session and
+   * any SDK-managed target are always torn down when the scope exits,
+   * matching {@link terminate}.
+   */
+  async [Symbol.asyncDispose](): Promise<void> {
     await this.disconnect({ terminateTarget: true });
   }
 
@@ -1981,7 +2006,10 @@ export class Debugger {
           }
         }
       },
-      { interval: options?.interval ?? 200, timeout: options?.timeout ?? 30000 },
+      {
+        interval: options?.intervalMs ?? options?.interval ?? 200,
+        timeout: options?.timeoutMs ?? options?.timeout ?? 30000,
+      },
     );
   }
 
@@ -2023,7 +2051,10 @@ export class Debugger {
           callback(result, old);
         }
       },
-      { interval: options?.interval ?? 500, timeout: options?.timeout ?? 30000 },
+      {
+        interval: options?.intervalMs ?? options?.interval ?? 500,
+        timeout: options?.timeoutMs ?? options?.timeout ?? 30000,
+      },
     );
   }
 

@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -415,6 +416,40 @@ class InvokeAndSugarTests(unittest.TestCase):
                 fake.last_request()["params"],
                 {"method": "setBreakpoint", "args": ["app.py:10", "i > 5"]},
             )
+            # TS parity: setBreakpoint(location, condition?, type?, hitCount?)
+            client.set_breakpoint(
+                "app.py:10", condition="i > 5", bp_type="line", hit_count=3, session_id="s1"
+            )
+            self.assertEqual(
+                fake.last_request()["params"],
+                {"method": "setBreakpoint", "args": ["app.py:10", "i > 5", "line", 3]},
+            )
+            client.set_breakpoint("app.py:10", hit_count=2, session_id="s1")
+            self.assertEqual(
+                fake.last_request()["params"],
+                {"method": "setBreakpoint", "args": ["app.py:10", "line", 2]},
+            )
+        finally:
+            client.close()
+            fake.close()
+
+    def test_set_breakpoint_trailing_args_omitted(self):
+        fake, client = make_client(
+            lambda req: fake.respond(req["id"], result="bp-1")
+        )
+        try:
+            # bp_type given without hit_count keeps position alignment
+            client.set_breakpoint("app.py:10", bp_type="method-entry", session_id="s1")
+            self.assertEqual(
+                fake.last_request()["params"],
+                {"method": "setBreakpoint", "args": ["app.py:10", "method-entry"]},
+            )
+            # condition without bp_type/hit_count keeps the legacy 2-arg form
+            client.set_breakpoint("app.py:10", condition="x != None", session_id="s1")
+            self.assertEqual(
+                fake.last_request()["params"],
+                {"method": "setBreakpoint", "args": ["app.py:10", "x != None"]},
+            )
         finally:
             client.close()
             fake.close()
@@ -552,6 +587,39 @@ class ConnectionLifecycleTests(unittest.TestCase):
             self.assertTrue(client.is_closed)
         finally:
             fake.close()
+
+
+class ClientConnectTests(unittest.TestCase):
+    def test_connect_timeout_ms_overrides_seconds(self):
+        """connect_timeout_ms (milliseconds) takes precedence over connect_timeout (seconds)."""
+        with mock.patch(
+            "cli_debugger_daemon.client.connect_socket"
+        ) as mock_connect, mock.patch(
+            "cli_debugger_daemon.client.read_token", return_value=None
+        ), mock.patch.object(DaemonClient, "_handshake", return_value=None):
+            mock_connect.return_value = socket.socket()
+            client = DaemonClient.connect(
+                "/tmp/cli-debugger-test.sock",
+                connect_timeout=2.0,
+                connect_timeout_ms=1500,
+            )
+        try:
+            self.assertEqual(mock_connect.call_args.kwargs.get("timeout"), 1.5)
+        finally:
+            client.close()
+
+    def test_connect_timeout_default_is_five_seconds(self):
+        with mock.patch(
+            "cli_debugger_daemon.client.connect_socket"
+        ) as mock_connect, mock.patch(
+            "cli_debugger_daemon.client.read_token", return_value=None
+        ), mock.patch.object(DaemonClient, "_handshake", return_value=None):
+            mock_connect.return_value = socket.socket()
+            client = DaemonClient.connect("/tmp/cli-debugger-test.sock")
+        try:
+            self.assertEqual(mock_connect.call_args.kwargs.get("timeout"), 5.0)
+        finally:
+            client.close()
 
 
 if __name__ == "__main__":

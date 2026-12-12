@@ -17,6 +17,7 @@ import type { SourceMap } from "../types/config.js";
 import { launchTarget } from "../daemon/launch.js";
 import type { TargetController } from "../daemon/backend.js";
 import { detectProtocol } from "./config/presets.js";
+import { inputError, ErrorCodes } from "../protocol/errors.js";
 
 /** Options for starting a debug target from the SDK */
 export interface LaunchOptions {
@@ -74,7 +75,8 @@ export function resolveLaunchProtocol(options: LaunchOptions): string {
   }
   const detected = detectProtocol(options.program);
   if (detected === undefined) {
-    throw new Error(
+    throw inputError(
+      ErrorCodes.InvalidInput,
       `Cannot detect a debug protocol for '${options.program}'. Pass protocol explicitly.`,
     );
   }
@@ -89,12 +91,13 @@ export function resolveLaunchProtocol(options: LaunchOptions): string {
 export function normalizeLaunchConfig(options: LaunchOptions): DebugConfig {
   const program = options.program;
   if (typeof program !== "string" || program.length === 0) {
-    throw new Error("Launch requires a non-empty 'program' option");
+    throw inputError(ErrorCodes.InvalidInput, "Launch requires a non-empty 'program' option");
   }
 
   const protocol = resolveLaunchProtocol(options);
   if (options.host !== undefined && !isLoopbackHost(options.host) && options.launchCommand === undefined) {
-    throw new Error(
+    throw inputError(
+      ErrorCodes.InvalidInput,
       `Launch with a remote host '${options.host}' is not supported; start the target on the remote host and use attach, or connect via port forwarding to a loopback address`,
     );
   }
@@ -127,7 +130,7 @@ export function normalizeLaunchConfig(options: LaunchOptions): DebugConfig {
 export function normalizeAttachConfig(options: AttachOptions): DebugConfig {
   const protocol = options.protocol;
   if (protocol === undefined || protocol.length === 0) {
-    throw new Error("Attach requires a protocol");
+    throw inputError(ErrorCodes.InvalidInput, "Attach requires a protocol");
   }
 
   const config: Record<string, unknown> = {
@@ -141,10 +144,11 @@ export function normalizeAttachConfig(options: AttachOptions): DebugConfig {
 
   if (options.pid !== undefined) {
     if (!Number.isInteger(options.pid) || options.pid <= 0) {
-      throw new Error("Attach pid must be a positive integer");
+      throw inputError(ErrorCodes.InvalidInput, "Attach pid must be a positive integer");
     }
     if (protocol !== "lldb") {
-      throw new Error(
+      throw inputError(
+        ErrorCodes.InvalidInput,
         `PID attach is only supported by lldb; for '${protocol}' start the debugger manually and connect via host/port`,
       );
     }
@@ -152,7 +156,7 @@ export function normalizeAttachConfig(options: AttachOptions): DebugConfig {
   }
 
   if (protocol === "lldb" && typeof config["target"] !== "string") {
-    throw new Error("LLDB attach requires a 'target' executable path");
+    throw inputError(ErrorCodes.InvalidInput, "LLDB attach requires a 'target' executable path");
   }
 
   return DebugConfigSchema.parse(config);

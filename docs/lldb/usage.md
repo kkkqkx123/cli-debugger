@@ -185,24 +185,27 @@ const client = await createClient({
 });
 ```
 
-## DSL 使用
+## 编程 API 使用（SDK）
+
+> 注：早期文档中的 `DebugDSL` 模块已移除，请改用 `Debugger` 门面。
 
 ```typescript
-import { DebugDSL } from 'cli-debugger';
+import { Debugger } from 'cli-debugger';
 
-const dsl = new DebugDSL({
+const dbg = await Debugger.launch({
   protocol: 'lldb',
-  target: '/path/to/myapp',
+  program: '/path/to/myapp',
 });
 
-await dsl.run(async (debug) => {
-  await debug
-    .thread('main')
-    .suspend()
-    .breakpointAt('main.c', 42)
-    .inspectVariables()
-    .resume();
-});
+await dbg.breakpoint('main.c:42');
+const stop = await dbg.waitForStop({ timeout: 30000 });
+if (stop) {
+  console.log(stop.type, stop.location);
+  const locals = await dbg.locals();
+  console.log(dbg.format.variables(locals));
+}
+
+await dbg.terminate();
 ```
 
 ## 支持的语言

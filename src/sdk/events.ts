@@ -93,6 +93,12 @@ export interface SdkEventMap {
   pause: (event: StopEvent) => void;
   stopped: (event: StopEvent) => void;
   terminated: (event: TerminatedEvent) => void;
+  /** JVM VM death (JDWP VM_DEATH) */
+  vm_death: (event: TerminatedEvent) => void;
+  /** Target process exited */
+  exited: (event: TerminatedEvent) => void;
+  /** Wildcard: receives every dispatched event */
+  "*": (event: DebugEvent) => void;
 }
 
 /** Options for waiting on the next stop event */

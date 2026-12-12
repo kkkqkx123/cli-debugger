@@ -3,7 +3,12 @@
  */
 
 export { PerfClient, createPerfClient } from "./client.js";
-export type { PerfClientOptions, SavePerfRunInput, PerfGateThresholds } from "./client.js";
+export type {
+  PerfClientOptions,
+  SavePerfRunInput,
+  PerfGateThresholds,
+  PerfCapabilityName,
+} from "./client.js";
 export {
   resolvePerfTarget,
   runnerForTarget,

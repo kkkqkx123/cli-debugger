@@ -138,6 +138,30 @@ describe("DebuggerEventEmitter", () => {
       emitter.stopPolling();
     });
 
+    it("should dispatch vm_death events to typed handlers", async () => {
+      const handler = vi.fn();
+      emitter.on("vm_death", handler);
+
+      const event = makeEvent({ type: "vm_death" });
+      (client.waitForEvent as ReturnType<typeof vi.fn>).mockResolvedValue(event);
+
+      emitter.startPolling(client);
+      await vi.waitFor(() => expect(handler).toHaveBeenCalledWith(event), { timeout: 1000 });
+      emitter.stopPolling();
+    });
+
+    it("should dispatch exited events to typed handlers", async () => {
+      const handler = vi.fn();
+      emitter.on("exited", handler);
+
+      const event = makeEvent({ type: "exited" });
+      (client.waitForEvent as ReturnType<typeof vi.fn>).mockResolvedValue(event);
+
+      emitter.startPolling(client);
+      await vi.waitFor(() => expect(handler).toHaveBeenCalledWith(event), { timeout: 1000 });
+      emitter.stopPolling();
+    });
+
     it("should handle null events (timeout) gracefully", async () => {
       const handler = vi.fn();
       emitter.on("breakpoint", handler);

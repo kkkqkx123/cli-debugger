@@ -27,21 +27,21 @@ async function main() {
   // 1. Watch a variable — callback fires on every poll tick
   const varWatch = await dbg.watchVariable(
     "counter",
-    (oldVal, newVal) => {
+    (newVal, oldVal) => {
       console.log(`counter changed: ${oldVal} → ${newVal}`);
     },
-    { interval: 500, timeout: 60000 },
+    { intervalMs: 500, timeoutMs: 60000 },
   );
 
   // 2. Watch an expression
   const exprWatch = await dbg.watchExpression(
     "counter > 100",
-    (oldVal, newVal) => {
-      if (newVal === true) {
+    (result, _oldResult) => {
+      if (result.value === true) {
         console.log("⚠ counter exceeded 100!");
       }
     },
-    { interval: 500, timeout: 60000 },
+    { intervalMs: 500, timeoutMs: 60000 },
   );
 
   // 3. Cancel the expression watch after 30s

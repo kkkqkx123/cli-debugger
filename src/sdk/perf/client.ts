@@ -78,6 +78,7 @@ import type { TraceAnalysisComposeOptions } from "../../perf/compose/trace-analy
 import { resolvePerfTarget, runnerForTarget } from "./target.js";
 import type { PerfTargetInput } from "./target.js";
 import { PerfEventEmitter } from "./events.js";
+import type { PerfEventMap } from "./events.js";
 import { createPerfQuery } from "./query.js";
 import type { PerfQueryModule } from "./query.js";
 import { createPerfFormat } from "./format.js";
@@ -102,6 +103,98 @@ export interface SavePerfRunInput extends Omit<SaveRunInput, "target"> {
 
 /** Threshold input for gate checks */
 export type PerfGateThresholds = Partial<Record<GateMetricName, string>>;
+
+/**
+ * Canonical perf capability names, mirroring `PERF_CAPABILITIES` in
+ * `src/perf/catalog/entries.ts`. Extend this union when a capability is
+ * added to the catalog; unknown names stay valid at runtime via the
+ * `(string & {})` escape hatch in `PerfClient.run`, they only lose
+ * editor autocomplete.
+ */
+export type PerfCapabilityName =
+  // CPU
+  | "cpu.profile"
+  | "cpu.stat"
+  | "cpu.offcpu"
+  | "cpu.c2c"
+  | "cpu.async"
+  // Memory
+  | "mem.heap"
+  | "mem.histo"
+  | "mem.dump"
+  | "mem.diff"
+  | "mem.profile"
+  // Threads / GC / traces / IO / system
+  | "thread.dump"
+  | "thread.hang"
+  | "thread.lock"
+  | "gc.sample"
+  | "gc.jfr"
+  | "trace.run"
+  | "io.profile"
+  | "syscall.summary"
+  | "system.snapshot"
+  // JVM diagnostics
+  | "vm.jinfo"
+  | "vm.nmt"
+  | "vm.jattach"
+  // Compose workflows
+  | "doctor"
+  | "checkup"
+  | "baseline"
+  | "diagnose"
+  // Go
+  | "go.cpu"
+  | "go.heap"
+  | "go.goroutine"
+  | "go.block"
+  | "go.mutex"
+  | "go.trace"
+  | "go.bench"
+  // Python
+  | "python.dump"
+  | "python.record"
+  | "python.instrument"
+  | "python.scalene"
+  | "python.line"
+  // Node.js
+  | "node.cpu"
+  | "node.heap"
+  | "node.gc"
+  | "node.report"
+  | "node.loop"
+  | "node.snapshot"
+  // Rust
+  | "rust.cpu"
+  | "rust.heap"
+  | "rust.flame"
+  | "rust.bench"
+  // .NET
+  | "dotnet.cpu"
+  | "dotnet.heap"
+  | "dotnet.gc"
+  | "dotnet.threads"
+  | "dotnet.counters"
+  | "dotnet.dump"
+  // Ruby
+  | "ruby.cpu"
+  | "ruby.dump"
+  | "ruby.memory"
+  | "ruby.instrument"
+  // PHP
+  | "php.cpu"
+  | "php.dump"
+  | "php.memory"
+  | "php.xdebug"
+  // Native
+  | "native.cachegrind"
+  | "native.helgrind"
+  | "native.symbols"
+  | "native.gdbstack"
+  // Output tooling
+  | "flame.render"
+  | "speedscope.convert"
+  | "push.continuous";
 
 /** Standalone performance client */
 export class PerfClient {
@@ -171,6 +264,30 @@ export class PerfClient {
       this.assertInstance = createPerfAssert(this);
     }
     return this.assertInstance;
+  }
+
+  /** Subscribe to a perf event (forwards to {@link events}) */
+  on<K extends keyof PerfEventMap>(event: K, handler: PerfEventMap[K]): this;
+  on(event: string | symbol, handler: (...args: unknown[]) => void): this;
+  on(event: string | symbol, handler: (...args: unknown[]) => void): this {
+    this.events.on(event, handler);
+    return this;
+  }
+
+  /** Unsubscribe from a perf event (forwards to {@link events}) */
+  off<K extends keyof PerfEventMap>(event: K, handler: PerfEventMap[K]): this;
+  off(event: string | symbol, handler: (...args: unknown[]) => void): this;
+  off(event: string | symbol, handler: (...args: unknown[]) => void): this {
+    this.events.off(event, handler);
+    return this;
+  }
+
+  /** Subscribe once to a perf event (forwards to {@link events}) */
+  once<K extends keyof PerfEventMap>(event: K, handler: PerfEventMap[K]): this;
+  once(event: string | symbol, handler: (...args: unknown[]) => void): this;
+  once(event: string | symbol, handler: (...args: unknown[]) => void): this {
+    this.events.once(event, handler);
+    return this;
   }
 
   /**
@@ -264,9 +381,14 @@ export class PerfClient {
    * Execute one canonical capability by name, mirroring `dap perf run`.
    * Resolves the target when the capability needs one, then dispatches through
    * the shared perf dispatcher. Events flow through runProfile.
+   *
+   * `capabilityName` accepts any string; known names (see
+   * {@link PerfCapabilityName}) get editor autocomplete. Because capability
+   * result types are heterogeneous, prefer the typed compose methods
+   * (`checkup`, `cpuProfile`, ...) when a fixed result type matters.
    */
   async run(
-    capabilityName: string,
+    capabilityName: PerfCapabilityName | (string & {}),
     target?: PerfTargetInput,
     options: DispatchOptions = {},
   ): Promise<unknown> {

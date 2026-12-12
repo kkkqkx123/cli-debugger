@@ -7,7 +7,7 @@
  *
  * @example
  * ```ts
- * import { createFormat } from 'cli-debugger/format';
+ * import { createFormat } from 'cli-debugger/sdk/format';
  *
  * const format = createFormat();
  * console.log(format.variables(locals));

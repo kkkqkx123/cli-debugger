@@ -18,6 +18,7 @@ import type { ExpandedVariable } from "../../protocol/extended.js";
 import { readFile } from "node:fs/promises";
 import { mapRemotePathToLocal } from "../../types/config.js";
 import type { SourceMap } from "../../types/config.js";
+import { commandError, ErrorCodes } from "../../protocol/errors.js";
 
 // ─── Query Types ─────────────────────────────────────────────────────────────
 
@@ -152,7 +153,7 @@ export function createQuery(
   function requireClient(): DebugProtocol {
     const client = getClient();
     if (!client) {
-      throw new Error("No active debug session");
+      throw commandError(ErrorCodes.ResourceNotFound, "No active debug session");
     }
     return client;
   }
@@ -165,7 +166,7 @@ export function createQuery(
     const threads = await requireClient().threads();
     const firstThread = threads[0];
     if (firstThread === undefined) {
-      throw new Error("No threads available");
+      throw commandError(ErrorCodes.ResourceNotFound, "No threads available");
     }
     return firstThread.id;
   }

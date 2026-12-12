@@ -97,13 +97,26 @@ class DaemonClient:
         socket_path: Optional[str] = None,
         request_timeout_ms: int = 30000,
         connect_timeout: float = 5.0,
+        connect_timeout_ms: Optional[int] = None,
     ) -> "DaemonClient":
         """Connect to a running daemon and perform the hello handshake.
 
         The authentication token is read from the token file next to the
         endpoint when present (see ``read_token``).
+
+        Args:
+            socket_path: Daemon endpoint; resolved via ``resolve_socket_path``
+                when omitted.
+            request_timeout_ms: Per-request timeout in milliseconds.
+            connect_timeout: Deprecated socket connect timeout in SECONDS;
+                kept for backward compatibility. Prefer ``connect_timeout_ms``.
+                Ignored when both are given.
+            connect_timeout_ms: Socket connect timeout in milliseconds
+                (default: 5000).
         """
         path = resolve_socket_path(socket_path)
+        if connect_timeout_ms is not None:
+            connect_timeout = connect_timeout_ms / 1000.0
         sock = connect_socket(path, timeout=connect_timeout)
         try:
             client = cls(sock, request_timeout_ms=request_timeout_ms)
@@ -460,9 +473,29 @@ class DaemonClient:
         self,
         location: str,
         condition: Optional[str] = None,
+        bp_type: Optional[str] = None,
+        hit_count: Optional[int] = None,
         session_id: Optional[str] = None,
     ) -> Any:
-        args = [location] if condition is None else [location, condition]
+        """Create a breakpoint, mirroring the TS ``setBreakpoint`` signature
+        (``setBreakpoint(location, condition?, type?, hitCount?)``).
+
+        ``hit_count`` maps to the exact-nth-hit condition ``=<n>``; ``bp_type``
+        uses the TS breakpoint type names (``"line"``, ``"method-entry"``,
+        ``"exception"``, ...). Trailing unset arguments are omitted so
+        protocols without type/hit-count support keep receiving the short
+        call form; ``hit_count`` without ``bp_type`` falls back to
+        ``bp_type="line"`` so positional arguments stay aligned.
+        """
+        if hit_count is not None and bp_type is None:
+            bp_type = "line"
+        args: List[Any] = [location]
+        if condition is not None:
+            args.append(condition)
+        if bp_type is not None:
+            args.append(bp_type)
+        if hit_count is not None:
+            args.append(hit_count)
         return self.invoke("setBreakpoint", args=args, session_id=session_id)
 
     def remove_breakpoint(
