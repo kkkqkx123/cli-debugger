@@ -15,6 +15,19 @@ function fakeDebugger() {
 }
 
 describe("DebuggerGroup", () => {
+  it("accepts an initial member list in the constructor", () => {
+    const a = fakeDebugger();
+    const b = fakeDebugger();
+    const group = new DebuggerGroup([
+      { name: "a", debugger: a as unknown as Debugger },
+      { name: "b", debugger: b as unknown as Debugger },
+    ]);
+    expect(group.size).toBe(2);
+    expect(group.names()).toEqual(["a", "b"]);
+    expect(group.get("a")).toBe(a);
+    expect(group.get("b")).toBe(b);
+  });
+
   it("tracks membership and name lookups", () => {
     const a = fakeDebugger();
     const b = fakeDebugger();
