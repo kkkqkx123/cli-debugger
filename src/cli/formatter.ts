@@ -513,8 +513,10 @@ export function writeMessage(msg: string, mode: OutputMode): void {
 export interface WriteErrorDetail {
   /** ErrorType of an APIError (e.g. "input", "connection") */
   type?: string;
-  /** Numeric APIError code or daemon-style string code */
-  code?: number | string;
+  /** String APIError code or daemon-style string code */
+  code?: string;
+  /** @deprecated Numeric APIError legacy code (JSON `errorCode` for compat) */
+  numericCode?: number;
 }
 
 /** Exit codes per ErrorType for scripted/CI usage */
@@ -529,16 +531,20 @@ const ERROR_EXIT_CODES: Record<ErrorType, number> = {
 /** Exit code used when the error shape carries no ErrorType */
 const DEFAULT_ERROR_EXIT_CODE = 1;
 
-/**
- * Write an error to stderr, keeping stdout clean for result piping.
- * JSON mode emits `{type:"error", errorType?, errorCode?, message}`.
- */
+  /**
+   * Write an error to stderr, keeping stdout clean for result piping.
+   * JSON mode emits `{type:"error", errorType?, errorCode?, code?, message}`:
+   * `errorCode` keeps the numeric legacy code for APIErrors (script
+   * compatibility) and `code` carries the string form.
+   */
 export function writeError(msg: string, mode: OutputMode, detail?: WriteErrorDetail): void {
   process.exitCode = 1;
   if (mode === "json") {
     const payload: Record<string, unknown> = { type: "error", message: msg };
     if (detail?.type !== undefined) payload["errorType"] = detail.type;
-    if (detail?.code !== undefined) payload["errorCode"] = detail.code;
+    if (detail?.code !== undefined) payload["code"] = detail.code;
+    if (detail?.numericCode !== undefined) payload["errorCode"] = detail.numericCode;
+    else if (detail?.code !== undefined) payload["errorCode"] = detail.code;
     process.stderr.write(JSON.stringify(payload) + "\n");
   } else if (detail) {
     const tag = `[${detail.type ?? "error"}:${detail.code ?? "?"}]`;
@@ -569,7 +575,7 @@ export function writeCliError(err: unknown, mode: OutputMode, prefix?: string): 
   let exitCode = DEFAULT_ERROR_EXIT_CODE;
 
   if (err instanceof APIError) {
-    detail = { type: err.type, code: err.code };
+    detail = { type: err.type, code: err.code, numericCode: err.numericCode };
     exitCode = ERROR_EXIT_CODES[err.type] ?? DEFAULT_ERROR_EXIT_CODE;
   } else if (isPerfErrorLike(err)) {
     detail = { type: err.type, code: err.code };

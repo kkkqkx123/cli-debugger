@@ -67,7 +67,7 @@ describe('handshake', () => {
     vi.advanceTimersByTime(150);
     await expect(handshakePromise).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.ConnectionTimeout,
+      numericCode: ErrorCodes.ConnectionTimeout,
       message: 'Handshake timeout',
     });
   });
@@ -77,7 +77,7 @@ describe('handshake', () => {
     (mockSocket as any)._emit('data', Buffer.from('Invalid-Handshake', 'utf8'));
     await expect(handshakePromise).rejects.toMatchObject({
       type: ErrorType.ProtocolError,
-      code: ErrorCodes.HandshakeFailed,
+      numericCode: ErrorCodes.HandshakeFailed,
     });
   });
 
@@ -87,7 +87,7 @@ describe('handshake', () => {
     (mockSocket as any)._emit('error', err);
     await expect(handshakePromise).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.HandshakeFailed,
+      numericCode: ErrorCodes.HandshakeFailed,
       cause: err,
     });
   });
@@ -97,7 +97,7 @@ describe('handshake', () => {
     (mockSocket as any)._emit('close');
     await expect(handshakePromise).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.ConnectionClosed,
+      numericCode: ErrorCodes.ConnectionClosed,
       message: 'Connection closed during handshake',
     });
   });
@@ -111,7 +111,7 @@ describe('handshake', () => {
     const handshakePromise = performHandshake(mockSocket, 5000);
     await expect(handshakePromise).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.HandshakeFailed,
+      numericCode: ErrorCodes.HandshakeFailed,
       message: 'Failed to send handshake',
       cause: err,
     });

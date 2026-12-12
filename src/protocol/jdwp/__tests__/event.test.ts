@@ -361,7 +361,7 @@ describe('event', () => {
       ]);
       const event = parseEvent(data, mockExecutor.idSizes);
       expect(event).not.toBeNull();
-      expect(event?.type).toBe('thread_start');
+      expect(event?.type).toBe('threadStart');
       expect(event?.threadId).toBe('1');
     });
 
@@ -375,7 +375,7 @@ describe('event', () => {
       ]);
       const event = parseEvent(data, mockExecutor.idSizes);
       expect(event).not.toBeNull();
-      expect(event?.type).toBe('thread_death');
+      expect(event?.type).toBe('threadDeath');
       expect(event?.threadId).toBe('1');
     });
   });

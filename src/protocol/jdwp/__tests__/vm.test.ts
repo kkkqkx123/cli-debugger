@@ -68,7 +68,7 @@ describe('vm', () => {
       });
       await expect(getVersion(mockExecutor)).rejects.toMatchObject({
         type: ErrorType.ProtocolError,
-        code: ErrorCodes.ProtocolError,
+        numericCode: ErrorCodes.ProtocolError,
       });
     });
   });
@@ -98,7 +98,7 @@ describe('vm', () => {
       });
       await expect(getIDSizes(mockExecutor)).rejects.toMatchObject({
         type: ErrorType.ProtocolError,
-        code: ErrorCodes.DecodeError,
+        numericCode: ErrorCodes.DecodeError,
       });
     });
   });

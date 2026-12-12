@@ -338,6 +338,8 @@ export function supportsFeature(client: BaseDAPClient, feature: string): boolean
   const featureNameToDAP: Record<string, string> = {
     eval: "evaluate",
     symbolInfo: "", // DAP doesn't support symbol query natively
+    // DAP models both stepBack and reverseContinue behind supportsStepBack
+    reverse: "supportsStepBack",
   };
 
   // Features that are always supported by BaseDAPClient

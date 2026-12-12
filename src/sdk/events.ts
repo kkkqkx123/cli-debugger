@@ -10,6 +10,7 @@ import { EventEmitter } from "node:events";
 import type { DebugProtocol } from "../protocol/base.js";
 import type { DebugEvent } from "../types/debug.js";
 import { STOP_EVENT_TYPES } from "../daemon/eventBuffer.js";
+import { DEFAULT_STOP_WAIT_TIMEOUT_MS } from "./constants.js";
 
 // ─── Event Types ─────────────────────────────────────────────────────────────
 
@@ -74,7 +75,7 @@ export interface StopEvent {
 
 /** A strongly typed termination event */
 export interface TerminatedEvent {
-  type: "terminated" | "vm_death" | "exited";
+  type: "terminated" | "vmDeath" | "exited";
   threadId?: string;
   exitCode?: number;
   timestamp: Date;
@@ -94,7 +95,7 @@ export interface SdkEventMap {
   stopped: (event: StopEvent) => void;
   terminated: (event: TerminatedEvent) => void;
   /** JVM VM death (JDWP VM_DEATH) */
-  vm_death: (event: TerminatedEvent) => void;
+  vmDeath: (event: TerminatedEvent) => void;
   /** Target process exited */
   exited: (event: TerminatedEvent) => void;
   /** Wildcard: receives every dispatched event */
@@ -104,6 +105,8 @@ export interface SdkEventMap {
 /** Options for waiting on the next stop event */
 export interface WaitForStopOptions {
   /** Maximum wait in milliseconds (default: 30000; <= 0 waits forever) */
+  timeoutMs?: number;
+  /** @deprecated Use `timeoutMs`. Milliseconds; kept for backward compatibility. */
   timeout?: number;
   /**
    * "new" only waits for a stop after the call (default).
@@ -231,7 +234,7 @@ export class DebuggerEventEmitter extends EventEmitter {
     }
 
     const baseline = options.baseline ?? this.stopSequence;
-    const timeout = options.timeout ?? 30000;
+    const timeout = options.timeoutMs ?? options.timeout ?? DEFAULT_STOP_WAIT_TIMEOUT_MS;
 
     // With an explicit baseline (captured before a resume operation) a stop
     // dispatched between that operation and this call still counts as new.
@@ -333,6 +336,12 @@ export class DebuggerEventEmitter extends EventEmitter {
 
     // Emit type-specific event
     this.emit(raw.type, raw);
+    // Deprecated legacy name compat: JDWP used snake_case "vm_death" before
+    // the camelCase rename. Keep emitting the old key so listeners on it keep
+    // working until the removal version.
+    if (raw.type === "vmDeath" && this.listenerCount("vm_death") > 0) {
+      this.emit("vm_death", raw);
+    }
     // Emit wildcard event
     this.emit("*", raw);
   }

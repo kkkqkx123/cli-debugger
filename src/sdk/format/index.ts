@@ -38,9 +38,11 @@ export interface FormatOptions {
   maxArrayPreview?: number;
   /** Indentation level (default: 0) */
   indent?: number;
-  /** Maximum rows rendered by list and table methods */
+  /** Maximum rows rendered by list and table methods
+   * @deprecated Use `maxRows` (preferred; applies to list and table). Removed in the next major version.
+   */
   limit?: number;
-  /** Alias for limit on table output */
+  /** Maximum rows rendered by list and table methods */
   maxRows?: number;
   /** Case-sensitive substring filter matched against rendered content */
   pattern?: string;
@@ -225,7 +227,7 @@ export function createFormat() {
           matchesPattern(v.type, pattern) ||
           matchesPattern(String(v.value), pattern),
         );
-      const limit = normalizeLimit(opts.limit, filtered.length);
+      const limit = normalizeLimit(opts.maxRows ?? opts.limit, filtered.length);
       const display = filtered.slice(0, Math.min(filtered.length, limit));
       if (display.length === 0) {
         if (pattern !== undefined && pattern !== "") {
@@ -255,7 +257,7 @@ export function createFormat() {
           matchesPattern(f.method, pattern) ||
           matchesPattern(`${f.location}:${f.line}`, pattern),
         );
-      const limit = normalizeLimit(opts.limit, filtered.length);
+      const limit = normalizeLimit(opts.maxRows ?? opts.limit, filtered.length);
       const display = filtered.slice(0, Math.min(filtered.length, limit));
       if (display.length === 0) {
         if (pattern !== undefined && pattern !== "") {
@@ -290,7 +292,7 @@ export function createFormat() {
       const filtered = pattern === undefined || pattern === ""
         ? threads
         : threads.filter((t) => matchesPattern(t.id, pattern) || matchesPattern(t.name, pattern) || matchesPattern(t.state, pattern));
-      const limit = normalizeLimit(opts.limit, filtered.length);
+      const limit = normalizeLimit(opts.maxRows ?? opts.limit, filtered.length);
       const display = filtered.slice(0, Math.min(filtered.length, limit));
       if (display.length === 0) {
         if (pattern !== undefined && pattern !== "") {
@@ -332,7 +334,7 @@ export function createFormat() {
           matchesPattern(bp.location, pattern) ||
           matchesPattern(bp.condition ?? "", pattern),
         );
-      const limit = normalizeLimit(opts.limit, filtered.length);
+      const limit = normalizeLimit(opts.maxRows ?? opts.limit, filtered.length);
       const display = filtered.slice(0, Math.min(filtered.length, limit));
       if (display.length === 0) {
         if (pattern !== undefined && pattern !== "") {

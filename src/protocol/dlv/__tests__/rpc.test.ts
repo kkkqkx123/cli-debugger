@@ -144,7 +144,7 @@ describe("lifecycle", () => {
     socket.emit("error", new Error("ECONNREFUSED"));
     await expect(promise).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.ConnectionFailed,
+      numericCode: ErrorCodes.ConnectionFailed,
       message: "Failed to connect to 127.0.0.1:2345",
     });
     // The queued connect callback must not flip the flag after a failure.
@@ -159,7 +159,7 @@ describe("lifecycle", () => {
     socket.emit("timeout");
     await expect(promise).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.ConnectionTimeout,
+      numericCode: ErrorCodes.ConnectionTimeout,
       message: "Connection to 127.0.0.1:2345 timed out",
     });
     expect(socket.destroyed).toBe(true);
@@ -172,7 +172,7 @@ describe("lifecycle", () => {
     socket.emit("close");
     await expect(pending).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.ConnectionClosed,
+      numericCode: ErrorCodes.ConnectionClosed,
       message: "Connection closed",
     });
     expect(client.isConnected()).toBe(false);
@@ -184,7 +184,7 @@ describe("lifecycle", () => {
     const pending = client.call("State");
     const pendingPromise = expect(pending).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.ConnectionClosed,
+      numericCode: ErrorCodes.ConnectionClosed,
       message: "Connection closed",
     });
     await client.close();
@@ -203,7 +203,7 @@ describe("call", () => {
   it("throws ConnectionClosed when not connected", async () => {
     await expect(client.call("State")).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.ConnectionClosed,
+      numericCode: ErrorCodes.ConnectionClosed,
       message: "Not connected",
     });
   });
@@ -237,7 +237,7 @@ describe("call", () => {
     const pending = client.call("Slow");
     const assertion = expect(pending).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.Timeout,
+      numericCode: ErrorCodes.Timeout,
       message: "Request Slow timed out",
     });
     vi.advanceTimersByTime(1000);
@@ -250,7 +250,7 @@ describe("call", () => {
     socket.writeError = new Error("EPIPE");
     await expect(client.call("Broken")).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.ConnectionClosed,
+      numericCode: ErrorCodes.ConnectionClosed,
       message: "Failed to send request: Broken",
     });
   });
@@ -295,7 +295,7 @@ describe("response parsing", () => {
     socket.emit("data", Buffer.from("not json at all\n"));
     await expect(pending).rejects.toMatchObject({
       type: ErrorType.ProtocolError,
-      code: ErrorCodes.DecodeError,
+      numericCode: ErrorCodes.DecodeError,
       message: "Invalid JSON response from server",
     });
   });
@@ -315,35 +315,35 @@ describe("rpc error mapping", () => {
   it.each([
     [
       { code: 1, message: "boom" },
-      { type: ErrorType.CommandError, code: ErrorCodes.InternalError, message: "boom" },
+      { type: ErrorType.CommandError, numericCode: ErrorCodes.InternalError, message: "boom" },
     ],
     [
       { code: 2, message: "bad param" },
-      { type: ErrorType.InputError, code: ErrorCodes.InvalidInput, message: "bad param" },
+      { type: ErrorType.InputError, numericCode: ErrorCodes.InvalidInput, message: "bad param" },
     ],
     [
       { code: 3, message: "nope" },
-      { type: ErrorType.CommandError, code: ErrorCodes.NotFound, message: "nope" },
+      { type: ErrorType.CommandError, numericCode: ErrorCodes.NotFound, message: "nope" },
     ],
     [
       { code: 4, message: "unreadable" },
-      { type: ErrorType.CommandError, code: ErrorCodes.NotReadable, message: "unreadable" },
+      { type: ErrorType.CommandError, numericCode: ErrorCodes.NotReadable, message: "unreadable" },
     ],
     [
       { code: 5, message: "unsupported" },
-      { type: ErrorType.CommandError, code: ErrorCodes.NotSupported, message: "unsupported" },
+      { type: ErrorType.CommandError, numericCode: ErrorCodes.NotSupported, message: "unsupported" },
     ],
     [
-      { code: 5001, message: "process exited" },
-      { type: ErrorType.CommandError, code: ErrorCodes.InternalError, message: "process exited" },
+      { numericCode: 5001, message: "process exited" },
+      { type: ErrorType.CommandError, numericCode: ErrorCodes.InternalError, message: "process exited" },
     ],
     [
-      { code: 4242, message: "unknown" },
-      { type: ErrorType.CommandError, code: ErrorCodes.InternalError, message: "unknown" },
+      { numericCode: 4242, message: "unknown" },
+      { type: ErrorType.CommandError, numericCode: ErrorCodes.InternalError, message: "unknown" },
     ],
     [
       { message: "no code" },
-      { type: ErrorType.CommandError, code: ErrorCodes.InternalError, message: "no code" },
+      { type: ErrorType.CommandError, numericCode: ErrorCodes.InternalError, message: "no code" },
     ],
   ])("maps error %j to the expected APIError", async (rpcError, expected) => {
     const pending = client.call("Whatever");
@@ -356,7 +356,7 @@ describe("rpc error mapping", () => {
     replyError(latestSocket(), 1, "plain string error");
     await expect(pending).rejects.toMatchObject({
       type: ErrorType.CommandError,
-      code: ErrorCodes.InternalError,
+      numericCode: ErrorCodes.InternalError,
       message: "plain string error",
     });
   });
@@ -365,7 +365,7 @@ describe("rpc error mapping", () => {
     const pending = client.call("Whatever");
     replyError(latestSocket(), 1, { code: 3 });
     await expect(pending).rejects.toMatchObject({
-      code: ErrorCodes.NotFound,
+      numericCode: ErrorCodes.NotFound,
       message: "Delve error (code: 3)",
     });
   });

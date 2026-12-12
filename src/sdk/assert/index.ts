@@ -10,7 +10,7 @@
  * import { createAssert } from 'cli-debugger/sdk/assert';
  *
  * const assert = createAssert(dbg);
- * await assert.hitBreakpoint('bp-1', { timeout: 10000 });
+ * await assert.hitBreakpoint('bp-1', { timeoutMs: 10000 });
  * await assert.variable('count', 42);
  * await assert.topFrame('App.main');
  * ```
@@ -23,6 +23,8 @@ import type { Debugger } from "../debugger.js";
 /** Options for assertion methods */
 export interface AssertOptions {
   /** Maximum time to wait in milliseconds (default: 5000) */
+  timeoutMs?: number;
+  /** @deprecated Use `timeoutMs`. Milliseconds; kept for backward compatibility. */
   timeout?: number;
   /** Thread ID to scope the assertion */
   threadId?: string;
@@ -39,6 +41,8 @@ export interface EvalAssertOptions extends AssertOptions {
 /** Options for topFrame assertion */
 export interface TopFrameOptions {
   /** Maximum time to wait in milliseconds (default: 5000) */
+  timeoutMs?: number;
+  /** @deprecated Use `timeoutMs`. Milliseconds; kept for backward compatibility. */
   timeout?: number;
   /** Thread ID to check */
   threadId?: string;
@@ -301,7 +305,7 @@ class AssertEngine {
     times?: number,
     options?: AssertOptions,
   ): Promise<void> {
-    const timeout = options?.timeout ?? this.getDefaultTimeout();
+    const timeout = options?.timeoutMs ?? options?.timeoutMs ?? options?.timeout ?? this.getDefaultTimeout();
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -345,7 +349,7 @@ class AssertEngine {
     location: string,
     options?: AssertOptions,
   ): Promise<void> {
-    const timeout = options?.timeout ?? this.getDefaultTimeout();
+    const timeout = options?.timeoutMs ?? options?.timeout ?? this.getDefaultTimeout();
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -369,7 +373,7 @@ class AssertEngine {
     n: number,
     options?: AssertOptions,
   ): Promise<void> {
-    const timeout = options?.timeout ?? this.getDefaultTimeout();
+    const timeout = options?.timeoutMs ?? options?.timeout ?? this.getDefaultTimeout();
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -392,7 +396,7 @@ class AssertEngine {
     expected: unknown,
     options?: AssertOptions,
   ): Promise<void> {
-    const timeout = options?.timeout ?? this.getDefaultTimeout();
+    const timeout = options?.timeoutMs ?? options?.timeout ?? this.getDefaultTimeout();
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -418,7 +422,7 @@ class AssertEngine {
     expected: unknown,
     options?: AssertOptions,
   ): Promise<void> {
-    const timeout = options?.timeout ?? this.getDefaultTimeout();
+    const timeout = options?.timeoutMs ?? options?.timeout ?? this.getDefaultTimeout();
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -446,7 +450,7 @@ class AssertEngine {
     msg?: string,
     options?: AssertOptions,
   ): Promise<void> {
-    const timeout = options?.timeout ?? this.getDefaultTimeout();
+    const timeout = options?.timeoutMs ?? options?.timeout ?? this.getDefaultTimeout();
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -472,7 +476,7 @@ class AssertEngine {
     type: string,
     options?: AssertOptions,
   ): Promise<void> {
-    const timeout = options?.timeout ?? this.getDefaultTimeout();
+    const timeout = options?.timeoutMs ?? options?.timeout ?? this.getDefaultTimeout();
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -500,7 +504,7 @@ class AssertEngine {
     expected: unknown,
     options?: EvalAssertOptions,
   ): Promise<void> {
-    const timeout = options?.timeout ?? this.getDefaultTimeout();
+    const timeout = options?.timeoutMs ?? options?.timeout ?? this.getDefaultTimeout();
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -563,7 +567,7 @@ class AssertEngine {
   // ─── Execution State Assertions ───
 
   async paused(options?: AssertOptions): Promise<void> {
-    const timeout = options?.timeout ?? this.getDefaultTimeout();
+    const timeout = options?.timeoutMs ?? options?.timeout ?? this.getDefaultTimeout();
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -580,7 +584,7 @@ class AssertEngine {
   }
 
   async running(options?: AssertOptions): Promise<void> {
-    const timeout = options?.timeout ?? this.getDefaultTimeout();
+    const timeout = options?.timeoutMs ?? options?.timeout ?? this.getDefaultTimeout();
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -597,7 +601,7 @@ class AssertEngine {
   }
 
   async threadCount(n: number, options?: AssertOptions): Promise<void> {
-    const timeout = options?.timeout ?? this.getDefaultTimeout();
+    const timeout = options?.timeoutMs ?? options?.timeout ?? this.getDefaultTimeout();
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -614,7 +618,7 @@ class AssertEngine {
   }
 
   async stackDepth(n: number, options?: AssertOptions): Promise<void> {
-    const timeout = options?.timeout ?? this.getDefaultTimeout();
+    const timeout = options?.timeoutMs ?? options?.timeout ?? this.getDefaultTimeout();
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -634,7 +638,7 @@ class AssertEngine {
     method: string,
     options?: TopFrameOptions,
   ): Promise<void> {
-    const timeout = options?.timeout ?? this.getDefaultTimeout();
+    const timeout = options?.timeoutMs ?? options?.timeout ?? this.getDefaultTimeout();
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {

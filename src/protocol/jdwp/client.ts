@@ -1436,7 +1436,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
         }
       } catch (err) {
         // If timeout, just return null
-        if (err instanceof APIError && err.code === ErrorCodes.Timeout) {
+        if (err instanceof APIError && err.code === "debugger.timeout") {
           return null;
         }
         throw err;

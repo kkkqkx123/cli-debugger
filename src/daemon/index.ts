@@ -16,6 +16,7 @@ export { DaemonServer } from "./server.js";
 export type { DaemonServerOptions } from "./server.js";
 
 export { DaemonClient, DaemonError } from "./client.js";
+export type { AwaitStopOptions } from "./client.js";
 
 export { spawnDaemon, resolveDaemonLogPath } from "./autostart.js";
 export type { DaemonStartResult, SpawnDaemonOptions } from "./autostart.js";

@@ -818,7 +818,7 @@ describe("BaseDAPClient", () => {
       await client.connect();
       await expect(client.stack("not-a-thread")).rejects.toMatchObject({
         type: ErrorType.InputError,
-        code: ErrorCodes.InvalidThreadId,
+        numericCode: ErrorCodes.InvalidThreadId,
       });
     });
 

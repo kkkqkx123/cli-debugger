@@ -125,3 +125,21 @@ export async function stepOut(client: BaseDAPClient, threadId: string): Promise<
     () => undefined,
   );
 }
+
+export async function reverseContinue(client: BaseDAPClient, threadId: string): Promise<void> {
+  const dapThreadId = client.toDAPThreadId(threadId);
+  // Reverse step responses may be deferred as well; the subsequent stopped
+  // event is what the caller actually waits for.
+  await client.sendDAPRequest("reverseContinue", { threadId: dapThreadId }).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
+export async function stepBack(client: BaseDAPClient, threadId: string): Promise<void> {
+  const dapThreadId = client.toDAPThreadId(threadId);
+  await client.sendDAPRequest("stepBack", { threadId: dapThreadId }).then(
+    () => undefined,
+    () => undefined,
+  );
+}

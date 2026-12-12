@@ -46,9 +46,47 @@ export interface Variable {
   objectId?: string;
 }
 
+/**
+ * Debug event type names.
+ *
+ * Core names are produced by the SDK session layer; protocol passthrough
+ * names (JDWP) use camelCase as well. Consumers must keep a `default` branch:
+ * the union may grow as protocols add passthrough events.
+ */
+export type DebugEventType =
+  // Core event names
+  | "breakpoint"
+  | "output"
+  | "thread"
+  | "state"
+  | "error"
+  | "exception"
+  | "step"
+  | "pause"
+  | "stopped"
+  | "terminated"
+  | "vmDeath"
+  | "exited"
+  // DAP stop-state passthrough names (legacy kebab-case, kept as-is)
+  | "thread-stopped"
+  | "thread-suspended"
+  // JDWP passthrough names (camelCase)
+  | "threadStart"
+  | "threadDeath"
+  | "classPrepare"
+  | "classUnload"
+  | "classLoad"
+  | "fieldAccess"
+  | "fieldModification"
+  | "vmStart"
+  | "methodEntry"
+  | "methodExit"
+  // Fallback for unrecognized protocol event kinds (kind in data.eventKind)
+  | "unknown";
+
 /** Debug event */
 export interface DebugEvent {
-  type: string;
+  type: DebugEventType;
   threadId: string;
   location: string;
   timestamp: Date;

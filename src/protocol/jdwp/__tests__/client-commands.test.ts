@@ -395,7 +395,7 @@ describe("JDWPClient event pipeline", () => {
     setTimeout(() => serverSocket!.write(packet), 50);
     const evt = await pending;
     expect(evt).not.toBeNull();
-    expect(evt?.type).toBe("thread_start");
+    expect(evt?.type).toBe("threadStart");
     expect(evt?.threadId).toBe("4096");
     await client.close();
   });
@@ -408,7 +408,7 @@ describe("JDWPClient event pipeline", () => {
     await new Promise((r) => setTimeout(r, 100));
     const events = client.drainEvents();
     expect(events).toHaveLength(1);
-    expect(events[0]?.type).toBe("thread_death");
+    expect(events[0]?.type).toBe("threadDeath");
     // Queue is emptied after draining
     expect(client.drainEvents()).toHaveLength(0);
     await client.close();
@@ -432,7 +432,7 @@ describe("JDWPClient event pipeline", () => {
       makeCommandPacket(9, 64, 100, compositeEventPayload(7 /* ThreadDeath */, 44, THREAD_B)),
     );
     await new Promise((r) => setTimeout(r, 100));
-    expect(received).toEqual(["thread_death"]);
+    expect(received).toEqual(["threadDeath"]);
     // Consumer mode: events never enter the queue drained by drainEvents()
     expect(client.drainEvents()).toHaveLength(0);
     client.setEventHandler(null);

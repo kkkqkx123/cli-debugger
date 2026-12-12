@@ -160,7 +160,7 @@ describe("lifecycle", () => {
     latestSocket().emit("error", new Error("ECONNREFUSED"));
     await expect(promise).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.ConnectionFailed,
+      numericCode: ErrorCodes.ConnectionFailed,
       message: "Failed to connect to DAP server at 127.0.0.1:4711",
     });
     // The queued connect callback must not flip the flag after a failure.
@@ -174,7 +174,7 @@ describe("lifecycle", () => {
     socket.emit("timeout");
     await expect(promise).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.ConnectionTimeout,
+      numericCode: ErrorCodes.ConnectionTimeout,
     });
     expect(socket.destroyed).toBe(true);
   });
@@ -185,7 +185,7 @@ describe("lifecycle", () => {
     const pending = transport.sendRequest("threads");
     const assertion = expect(pending).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.ConnectionClosed,
+      numericCode: ErrorCodes.ConnectionClosed,
       message: "Connection closed",
     });
     socket.emit("close");
@@ -212,7 +212,7 @@ describe("sendRequest", () => {
   it("throws ConnectionClosed when not connected", async () => {
     await expect(transport.sendRequest("threads")).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.ConnectionClosed,
+      numericCode: ErrorCodes.ConnectionClosed,
       message: "Not connected to DAP server",
     });
   });
@@ -252,7 +252,7 @@ describe("sendRequest", () => {
     socket.emit("data", frame(response(1, false)));
     await expect(pending).rejects.toMatchObject({
       type: ErrorType.CommandError,
-      code: ErrorCodes.ProtocolError,
+      numericCode: ErrorCodes.ProtocolError,
       message: "adapter failed",
     });
   });
@@ -263,7 +263,7 @@ describe("sendRequest", () => {
     const pending = transport.sendRequest("threads");
     const assertion = expect(pending).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.Timeout,
+      numericCode: ErrorCodes.Timeout,
       message: "DAP request 'threads' timed out after 1000ms",
     });
     vi.advanceTimersByTime(1000);
@@ -276,7 +276,7 @@ describe("sendRequest", () => {
     socket.writeError = new Error("EPIPE");
     await expect(transport.sendRequest("threads")).rejects.toMatchObject({
       type: ErrorType.ConnectionError,
-      code: ErrorCodes.ConnectionClosed,
+      numericCode: ErrorCodes.ConnectionClosed,
       message: "Failed to send DAP request: EPIPE",
     });
   });

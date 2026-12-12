@@ -232,12 +232,11 @@ function registerAwaitCommand(parent: Command, asAlias: boolean): void {
 
         // Daemon mode: server-side await with sequence watermark
         if (context.daemonMode && context.daemonClient) {
-          const hit = (await context.daemonClient.awaitStop(
+          const hit = (await context.daemonClient.awaitStop({
             timeoutMs,
-            context.sessionManager.getCurrentSessionId(),
-            undefined,
-            options?.all ? "all" : "new",
-          )) as {
+            sessionId: context.sessionManager.getCurrentSessionId(),
+            mode: options?.all ? "all" : "new",
+          })) as {
             seq: number;
             event: { type: string; threadId: string; location: string };
           } | null;
@@ -247,7 +246,7 @@ function registerAwaitCommand(parent: Command, asAlias: boolean): void {
             return;
           }
           writeResult("Stop event", hit.event.type, context.outputMode);
-          if (hit.event.type === "terminated" || hit.event.type === "vm_death") {
+          if (hit.event.type === "terminated" || hit.event.type === "vmDeath") {
             return;
           }
           await context.emitAutoContext(hit.event.threadId);
@@ -262,7 +261,7 @@ function registerAwaitCommand(parent: Command, asAlias: boolean): void {
           const event = await client.waitForEvent(remaining);
           if (event && STOP_EVENT_TYPES.includes(event.type)) {
             writeResult("Stop event", event.type, context.outputMode);
-            if (event.type === "terminated" || event.type === "vm_death") {
+            if (event.type === "terminated" || event.type === "vmDeath") {
               return;
             }
             await context.emitAutoContext(event.threadId);

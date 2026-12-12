@@ -127,12 +127,12 @@ function registerContinue(parent: Command, groupName: string, asAlias: boolean):
           let hitThreadId: string | undefined;
           try {
             if (context.daemonMode && context.daemonClient) {
-              const hit = (await context.daemonClient.awaitStop(
+              const hit = (await context.daemonClient.awaitStop({
                 timeoutMs,
-                sid,
-                baselineSeq,
-                baselineSeq === undefined ? "new" : "since",
-              )) as {
+                sessionId: sid,
+                afterSeq: baselineSeq,
+                mode: baselineSeq === undefined ? "new" : "since",
+              })) as {
                 event: { threadId?: string };
               } | null;
               hitThreadId = hit?.event?.threadId;

@@ -12,6 +12,19 @@
 ✅ SDK 无头调试闭环 P0（launch/attach、waitForStop、输出采集、递归变量、断点 hitCount）
 ✅ SDK 无头调试闭环 P1/P2（daemon 统一等待、会话管理、强类型事件、协议元数据、日志点、数据断点、断点续传、多目标编排）
 
+### 协议支持级别
+
+| 协议 | 语言 | 支持级别 |
+| --- | --- | --- |
+| `jdwp` | Java | ✅ 完整支持（有协议级 e2e 场景） |
+| `dlv` | Go | ✅ 完整支持 |
+| `lldb` | C/C++ | ✅ 完整支持 |
+| `debugpy` / `py-debug` | Python | ✅ 完整支持 |
+| `js-debug` | JavaScript / CDP | ✅ 完整支持 |
+| `dotnet` | C# / .NET | ⚠️ 实验性（最小 DAP 封装，仅基础断点/步进/检查，未做协议级 e2e） |
+| `ruby` | Ruby | ⚠️ 实验性（同上） |
+| `php` | PHP | ⚠️ 实验性（同上） |
+
 ## 项目结构
 
 ```

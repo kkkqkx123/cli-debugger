@@ -649,7 +649,10 @@ export class PerfClient {
     });
   }
 
-  /** Render any perf result as Markdown */
+  /**
+   * Render any perf result as Markdown.
+   * @deprecated Use `format.markdown` via {@link PerfClient.format}. Removed in the next major version.
+   */
   renderMarkdown(kind: string, value: unknown, top?: number): string {
     return renderResultMarkdown(kind, value, top === undefined ? {} : { top });
   }

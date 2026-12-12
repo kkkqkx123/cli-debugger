@@ -10,6 +10,8 @@ import { evaluateGate, parseThreshold } from "../../perf/gate/index.js";
 
 /** Options for perf assertions */
 export interface PerfAssertOptions {
+  timeoutMs?: number;
+  /** @deprecated Use `timeoutMs`. Milliseconds; kept for backward compatibility. */
   timeout?: number;
   pollInterval?: number;
 }
@@ -103,7 +105,7 @@ class PerfAssertEngine {
     limitPct: number,
     options: PerfAssertOptions = {},
   ): Promise<void> {
-    const timeout = options.timeout ?? 30_000;
+    const timeout = options.timeoutMs ?? options.timeout ?? 30_000;
     const pollInterval = options.pollInterval ?? 1_000;
     const deadline = Date.now() + timeout;
     let last = 0;
@@ -126,7 +128,7 @@ class PerfAssertEngine {
     target: Parameters<PerfClient["resolve"]>[0],
     options: PerfAssertOptions = {},
   ): Promise<void> {
-    const timeout = options.timeout ?? 30_000;
+    const timeout = options.timeoutMs ?? options.timeout ?? 30_000;
     const pollInterval = options.pollInterval ?? 2_000;
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
@@ -151,7 +153,7 @@ class PerfAssertEngine {
     maxDeltaBytes: number,
     options: PerfAssertOptions = {},
   ): Promise<void> {
-    const timeout = options.timeout ?? 60_000;
+    const timeout = options.timeoutMs ?? options.timeout ?? 60_000;
     const pollInterval = options.pollInterval ?? 5_000;
     const deadline = Date.now() + timeout;
     const first = await this.client.analyzer.heap.summary(await this.client.resolve(target));

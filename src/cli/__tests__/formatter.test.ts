@@ -58,16 +58,17 @@ describe("CLI Formatter", () => {
     });
 
     it("should include structured detail in json mode", () => {
-      writeError("boom", "json", { type: "connection", code: 2001 });
+      writeError("boom", "json", { type: "connection", code: "debugger.connection_failed", numericCode: 2001 });
       const output = stderrWrite.mock.calls.map((c: unknown[]) => String(c[0])).join("");
       expect(output).toContain('"errorType":"connection"');
       expect(output).toContain('"errorCode":2001');
+      expect(output).toContain('"code":"debugger.connection_failed"');
     });
 
     it("should include structured detail in text mode", () => {
-      writeError("boom", "text", { type: "input", code: 3002 });
+      writeError("boom", "text", { type: "input", code: "debugger.invalid_input", numericCode: 3002 });
       const output = stderrWrite.mock.calls.map((c: unknown[]) => String(c[0])).join("");
-      expect(output).toContain("[input:3002]");
+      expect(output).toContain("[input:debugger.invalid_input]");
     });
   });
 
@@ -76,7 +77,7 @@ describe("CLI Formatter", () => {
       writeCliError(new APIError(ErrorType.ConnectionError, ErrorCodes.ConnectionFailed, "no route"), "text");
       const output = stderrWrite.mock.calls.map((c: unknown[]) => String(c[0])).join("");
       expect(output).toContain("no route");
-      expect(output).toContain("[connection:2001]");
+      expect(output).toContain("[connection:debugger.connection_failed]");
       expect(process.exitCode).toBe(2);
     });
 

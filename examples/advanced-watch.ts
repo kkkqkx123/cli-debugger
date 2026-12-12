@@ -46,7 +46,7 @@ async function main() {
 
   // 3. Cancel the expression watch after 30s
   setTimeout(() => {
-    dbg.unwatch(exprWatch);
+    exprWatch.cancel();
     console.log("Expression watch cancelled");
   }, 30000);
 
@@ -55,7 +55,7 @@ async function main() {
 
   // Cleanup on exit
   setTimeout(async () => {
-    dbg.unwatch(varWatch);
+    varWatch.cancel();
     await dbg.disconnect();
     console.log("Done.");
     process.exit(0);

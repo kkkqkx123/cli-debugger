@@ -6,6 +6,7 @@ documented in the repository at ``docs/guides/daemon-ipc-protocol.md``.
 
 from .client import DaemonClient
 from .errors import DaemonAPIError, DaemonError, FrameError
+from .facade import Debugger
 from .protocol import (
     INVOKE_FEATURE_REQUIREMENTS,
     INVOKE_METHOD_SPECS,
@@ -22,6 +23,7 @@ from .transport import (
 
 __all__ = [
     "DaemonClient",
+    "Debugger",
     "DaemonAPIError",
     "DaemonError",
     "FrameError",

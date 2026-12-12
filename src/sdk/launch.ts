@@ -25,12 +25,16 @@ export interface LaunchOptions {
   protocol?: string;
   /** Program, script, class or binary to debug */
   program: string;
-  /** Program arguments */
+  /** Program arguments
+   * @deprecated Use `launchArgs` (same behavior). Removed in the next major version.
+   */
   args?: string[];
   /** Alias for args */
   launchArgs?: string[];
   host?: string;
   port?: number;
+  timeoutMs?: number;
+  /** @deprecated Use `timeoutMs`. Milliseconds; kept for backward compatibility. */
   timeout?: number;
   cwd?: string;
   env?: Record<string, string>;
@@ -56,6 +60,8 @@ export interface AttachOptions {
   protocol?: string;
   host?: string;
   port?: number;
+  timeoutMs?: number;
+  /** @deprecated Use `timeoutMs`. Milliseconds; kept for backward compatibility. */
   timeout?: number;
   /** Remote to local path prefix mapping for source display */
   sourceMap?: SourceMap;
@@ -107,7 +113,7 @@ export function normalizeLaunchConfig(options: LaunchOptions): DebugConfig {
     protocol,
     host: options.host ?? DEFAULT_DEBUG_HOST,
     port: options.port ?? resolveProtocolDefaultPort(protocol),
-    timeout: options.timeout ?? DEFAULT_DEBUG_TIMEOUT,
+    timeout: options.timeoutMs ?? options.timeout ?? DEFAULT_DEBUG_TIMEOUT,
     program,
     launch: true,
   };
@@ -138,7 +144,7 @@ export function normalizeAttachConfig(options: AttachOptions): DebugConfig {
     protocol,
     host: options.host ?? DEFAULT_DEBUG_HOST,
     port: options.port ?? resolveProtocolDefaultPort(protocol),
-    timeout: options.timeout ?? DEFAULT_DEBUG_TIMEOUT,
+    timeout: options.timeoutMs ?? options.timeout ?? DEFAULT_DEBUG_TIMEOUT,
     launch: false,
   };
 

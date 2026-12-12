@@ -18,7 +18,7 @@ import {
   encodeString,
 } from "./codec.js";
 import { PacketReader } from "./reader.js";
-import type { DebugEvent } from "../../types/debug.js";
+import type { DebugEvent, DebugEventType } from "../../types/debug.js";
 import { APIError, ErrorType, ErrorCodes } from "../errors.js";
 
 /**
@@ -353,7 +353,7 @@ export function parseEvent(
   const threadID = reader.readID(idSizes.objectIDSize);
 
   // Determine event type
-  let eventType: string;
+  let eventType: DebugEventType;
   const location = "";
 
   switch (eventKind) {
@@ -387,25 +387,25 @@ export function parseEvent(
       break;
 
     case EventType.ThreadStart:
-      eventType = "thread_start";
+      eventType = "threadStart";
       break;
 
     case EventType.ThreadDeath:
-      eventType = "thread_death";
+      eventType = "threadDeath";
       break;
 
     case EventType.ClassPrepare:
-      eventType = "class_prepare";
+      eventType = "classPrepare";
       break;
 
     case EventType.ClassUnload:
-      eventType = "class_unload";
+      eventType = "classUnload";
       // Read class unload data
       reader.readString(); // class signature
       break;
 
     case EventType.ClassLoad:
-      eventType = "class_load";
+      eventType = "classLoad";
       // Read class load data
       reader.readByte(); // type tag
       reader.readID(idSizes.referenceTypeIDSize); // class type ID
@@ -414,7 +414,7 @@ export function parseEvent(
       break;
 
     case EventType.FieldAccess:
-      eventType = "field_access";
+      eventType = "fieldAccess";
       // Read field access data
       reader.readByte(); // type tag
       reader.readID(idSizes.objectIDSize); // object ID
@@ -424,7 +424,7 @@ export function parseEvent(
       break;
 
     case EventType.FieldModification:
-      eventType = "field_modification";
+      eventType = "fieldModification";
       // Read field modification data
       reader.readByte(); // type tag
       reader.readID(idSizes.objectIDSize); // object ID
@@ -436,15 +436,15 @@ export function parseEvent(
       break;
 
     case EventType.VMStart:
-      eventType = "vm_start";
+      eventType = "vmStart";
       break;
 
     case EventType.VMDeath:
-      eventType = "vm_death";
+      eventType = "vmDeath";
       break;
 
     case EventType.MethodEntry:
-      eventType = "method_entry";
+      eventType = "methodEntry";
       // Read location for method entry
       reader.readByte(); // type tag
       reader.readID(idSizes.referenceTypeIDSize); // classID
@@ -453,7 +453,7 @@ export function parseEvent(
       break;
 
     case EventType.MethodExit:
-      eventType = "method_exit";
+      eventType = "methodExit";
       // Read location for method exit
       reader.readByte(); // type tag
       reader.readID(idSizes.referenceTypeIDSize); // classID
@@ -462,7 +462,8 @@ export function parseEvent(
       break;
 
     default:
-      eventType = `unknown(${eventKind})`;
+      // Unrecognized protocol event kind; the raw kind stays in data.eventKind.
+      eventType = "unknown";
   }
 
   return {

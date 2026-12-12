@@ -19,7 +19,7 @@ export const STOP_EVENT_TYPES: readonly string[] = [
   "thread-stopped",
   "thread-suspended",
   "terminated",
-  "vm_death",
+  "vmDeath",
 ] as const;
 
 /** A buffered event with its monotonic sequence number */

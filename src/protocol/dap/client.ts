@@ -31,6 +31,7 @@ import type {
 } from "../extended.js";
 import type { DAPTransport, DAPEvent } from "./transport.js";
 import { EventChannel } from "../events.js";
+import { commandError, ErrorCodes } from "../errors.js";
 import type { PerfTargetHint } from "../../types/perf.js";
 
 import * as dapSession from "./session.js";
@@ -161,6 +162,25 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
 
   async stepOut(threadId: string): Promise<void> {
     return dapExecution.stepOut(this, threadId);
+  }
+
+  async reverseContinue(threadId: string): Promise<void> {
+    this.requireReverseCapability();
+    return dapExecution.reverseContinue(this, threadId);
+  }
+
+  async stepBack(threadId: string): Promise<void> {
+    this.requireReverseCapability();
+    return dapExecution.stepBack(this, threadId);
+  }
+
+  private requireReverseCapability(): void {
+    if (this.adapterCapabilities["supportsStepBack"] !== true) {
+      throw commandError(
+        ErrorCodes.UnsupportedCommand,
+        "Reverse debugging is not supported by this adapter",
+      );
+    }
   }
 
   // ==================== Breakpoint Management ====================

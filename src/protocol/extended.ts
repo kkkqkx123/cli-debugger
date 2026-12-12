@@ -201,6 +201,18 @@ export interface ExtendedDebugProtocol extends DebugProtocol {
   expandVariable?(objectId: string, depth?: number): Promise<ExpandedVariable[]>;
 
   /**
+   * Reverse execution: continue backwards to the previous stop (optional)
+   * @param threadId - Thread ID for reverse continue
+   */
+  reverseContinue?(threadId: string): Promise<void>;
+
+  /**
+   * Reverse execution: step backwards one line (optional)
+   * @param threadId - Thread ID for step back
+   */
+  stepBack?(threadId: string): Promise<void>;
+
+  /**
    * Check if a feature is supported (optional)
    * @param feature - Feature name
    * @returns True if feature is supported
@@ -220,6 +232,7 @@ export const FeatureNames = {
   TargetMetadata: "targetMetadata",
   ThreadBatchInfo: "threadBatchInfo",
   ExpandVariable: "expandVariable",
+  Reverse: "reverse",
 } as const;
 
 export type FeatureName = typeof FeatureNames[keyof typeof FeatureNames];
@@ -250,6 +263,9 @@ export function hasFeature(protocol: ExtendedDebugProtocol, feature: FeatureName
       return typeof protocol.getThreadBatchInfo === "function";
     case FeatureNames.ExpandVariable:
       return typeof protocol.expandVariable === "function";
+    case FeatureNames.Reverse:
+      return typeof protocol.reverseContinue === "function" ||
+             typeof protocol.stepBack === "function";
     default:
       return false;
   }

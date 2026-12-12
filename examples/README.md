@@ -80,7 +80,7 @@ dbg.on("error", (event) => console.error(event));
 const watch = await dbg.watchVariable("count", (oldVal, newVal) => {
   console.log(`count: ${oldVal} → ${newVal}`);
 });
-dbg.unwatch(watch);
+watch.cancel();
 
 // 断言
 await dbg.assert.variable("count", 5);

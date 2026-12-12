@@ -23,7 +23,7 @@ describe("APIError", () => {
       host: "127.0.0.1",
     });
     expect(err.type).toBe(ErrorType.ConnectionError);
-    expect(err.code).toBe(ErrorCodes.ConnectionFailed);
+    expect(err.numericCode).toBe(ErrorCodes.ConnectionFailed);
     expect(err.message).toBe("boom");
     expect(err.context).toEqual({ host: "127.0.0.1" });
     expect(err.name).toBe("APIError");
@@ -41,7 +41,7 @@ describe("APIError", () => {
     const err = new APIError(ErrorType.InputError, ErrorCodes.InvalidInput, "bad input", { pid: 1 }, cause);
     const text = err.toString();
     expect(text).toContain("[input]");
-    expect(text).toContain(`(${ErrorCodes.InvalidInput})`);
+    expect(text).toContain(`(debugger.invalid_input)`);
     expect(text).toContain("bad input");
     expect(text).toContain('"pid":1');
     expect(text).toContain("root cause");
@@ -49,7 +49,7 @@ describe("APIError", () => {
 
   it("toString omits empty context and missing cause", () => {
     const err = new APIError(ErrorType.CommandError, ErrorCodes.ResourceNotFound, "missing");
-    expect(err.toString()).toBe(`[command] (${ErrorCodes.ResourceNotFound}) missing`);
+    expect(err.toString()).toBe(`[command] (debugger.resource_not_found) missing`);
   });
 
   it("toJSON serializes the full error shape", () => {
@@ -59,7 +59,8 @@ describe("APIError", () => {
     expect(json).toEqual({
       name: "APIError",
       type: "internal",
-      code: ErrorCodes.Timeout,
+      numericCode: ErrorCodes.Timeout,
+      code: "debugger.timeout",
       message: "slow",
       context: { op: "read" },
       cause: "root",
@@ -77,7 +78,7 @@ describe("error factory helpers", () => {
     const cause = new Error("ECONNREFUSED");
     const err = connectionError(ErrorCodes.ConnectionRefused, "refused", { port: 5005 }, cause);
     expect(err.type).toBe(ErrorType.ConnectionError);
-    expect(err.code).toBe(ErrorCodes.ConnectionRefused);
+    expect(err.numericCode).toBe(ErrorCodes.ConnectionRefused);
     expect(err.cause).toBe(cause);
     expect(err.context).toEqual({ port: 5005 });
   });
@@ -190,7 +191,7 @@ describe("handleProtocolError", () => {
     } catch (err) {
       const apiErr = err as APIError;
       expect(apiErr.type).toBe(ErrorType.ConnectionError);
-      expect(apiErr.code).toBe(ErrorCodes.ConnectionClosed);
+      expect(apiErr.numericCode).toBe(ErrorCodes.ConnectionClosed);
       expect(apiErr.message).toBe("threads failed: VM died");
       expect(apiErr.context).toEqual({ host: "h", jdwpErrorCode: JDWPErrorCodes.VM_DEAD });
     }

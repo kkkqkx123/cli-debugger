@@ -11,7 +11,7 @@ import { DaemonCommands } from "../protocol.js";
 import { EventBuffer } from "../eventBuffer.js";
 import { registerProtocol } from "../../protocol/client.js";
 import type { DebugProtocol } from "../../protocol/base.js";
-import type { DebugEvent } from "../../types/debug.js";
+import type { DebugEvent, DebugEventType } from "../../types/debug.js";
 
 interface MockClient extends DebugProtocol {
   enqueue: (event: DebugEvent) => void;
@@ -130,7 +130,7 @@ async function startFixture(capacity = 1000): Promise<{
 }
 
 function makeEvent(type: string, data?: unknown): DebugEvent {
-  return { type, threadId: "1", location: "main.ts:1", timestamp: new Date(), data };
+  return { type: type as DebugEventType, threadId: "1", location: "main.ts:1", timestamp: new Date(), data };
 }
 
 async function waitForEvents(

@@ -10,7 +10,7 @@ import { DaemonClient, DaemonError } from "../client.js";
 import { DaemonCommands } from "../protocol.js";
 import { registerProtocol, clearRegistry } from "../../protocol/client.js";
 import type { DebugProtocol } from "../../protocol/base.js";
-import type { DebugEvent } from "../../types/debug.js";
+import type { DebugEvent, DebugEventType } from "../../types/debug.js";
 
 // ─── Mock protocol client ────────────────────────────────────────────────────
 
@@ -78,7 +78,7 @@ async function startFixture(): Promise<{ server: DaemonServer; daemon: DaemonCli
 const MOCK_CONFIG = { protocol: "mock", host: "127.0.0.1", port: 5005, timeout: 30000 };
 
 function makeEvent(type: string): DebugEvent {
-  return { type, threadId: "1", location: "main.ts:10", timestamp: new Date() };
+  return { type: type as DebugEventType, threadId: "1", location: "main.ts:10", timestamp: new Date() };
 }
 
 afterAll(async () => {

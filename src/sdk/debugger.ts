@@ -19,6 +19,7 @@
  */
 
 import { inputError, commandError, connectionError, internalError, ErrorCodes } from "../protocol/errors.js";
+import { DEFAULT_STOP_WAIT_TIMEOUT_MS } from "./constants.js";
 import { SessionManager } from "../session/manager.js";
 import type { AutoContext } from "../session/manager.js";
 import type { DebugProtocol } from "../protocol/base.js";
@@ -138,6 +139,8 @@ export interface InspectOptions {
 /** Options for continue-to-location */
 export interface ContinueToOptions {
   /** Timeout for the stop wait in milliseconds (default: 30000) */
+  timeoutMs?: number;
+  /** @deprecated Use `timeoutMs`. Milliseconds; kept for backward compatibility. */
   timeout?: number;
   /** Optional breakpoint condition */
   condition?: string;
@@ -176,6 +179,26 @@ export interface SdkSessionInfo {
 export interface DataBreakpointOptions {
   condition?: string;
   hitCount?: number;
+}
+
+/** Options for symbol lookup (preferred over positional arguments) */
+export interface SymbolQueryOptions {
+  threadId?: string;
+  frameIndex?: number;
+  symbolName?: string;
+  fuzzyMatch?: boolean;
+}
+
+/** Options for type information lookup (preferred over positional flags) */
+export interface TypeInfoOptions {
+  includeFields?: boolean;
+  includeTemplateArgs?: boolean;
+}
+
+/** Options for local variable inspection (preferred over positional arguments) */
+export interface LocalsOptions {
+  threadId?: string;
+  frameIndex?: number;
 }
 
 // ─── Debugger Main Class ─────────────────────────────────────────────────────
@@ -643,7 +666,10 @@ export class Debugger {
     return this.requireClient().capabilities();
   }
 
-  /** Alias for {@link protocolCapabilities}. */
+  /**
+   * Alias for {@link protocolCapabilities}.
+   * @deprecated Use `protocolCapabilities()`. Removed in the next major version.
+   */
   async getCapabilities(): Promise<Capabilities> {
     return this.protocolCapabilities();
   }
@@ -734,7 +760,7 @@ export class Debugger {
       return this._events.waitForStop(options);
     }
     const sessionId = this.manager.getCurrentSessionId() ?? undefined;
-    const timeout = options.timeout ?? 30000;
+    const timeout = options.timeoutMs ?? options.timeout ?? DEFAULT_STOP_WAIT_TIMEOUT_MS;
     const effectiveTimeout = timeout > 0 ? timeout : 24 * 60 * 60 * 1000;
 
     if (options.since === "all") {
@@ -795,7 +821,7 @@ export class Debugger {
       return this._events.waitForStop({ since: "all" });
     }
     const strictNew = options.since === "new";
-    const timeout = options.timeout ?? 30000;
+    const timeout = options.timeoutMs ?? options.timeout ?? DEFAULT_STOP_WAIT_TIMEOUT_MS;
     const deadline = timeout > 0 ? Date.now() + timeout : Number.POSITIVE_INFINITY;
     let remaining = timeout;
     let afterSeq: number | undefined =
@@ -847,7 +873,7 @@ export class Debugger {
       this._output.pushEvent(event);
       return;
     }
-    if (event.type === "terminated" || event.type === "vm_death" || event.type === "exited") {
+    if (event.type === "terminated" || event.type === "vmDeath" || event.type === "exited") {
       this._state = "disconnected";
       return;
     }
@@ -1153,7 +1179,10 @@ export class Debugger {
       await this.continue(options?.threadId);
       // The temporary breakpoint must not be filtered even when it shares a
       // location with an active logpoint.
-      return await this.waitForStop({ timeout: options?.timeout ?? 30000, ignoreLogpoints: true });
+      return await this.waitForStop({
+        timeoutMs: options?.timeoutMs ?? options?.timeout ?? DEFAULT_STOP_WAIT_TIMEOUT_MS,
+        ignoreLogpoints: true,
+      });
     } finally {
       await this.removeBreakpoint(breakpointId).catch(() => {});
     }
@@ -1267,6 +1296,7 @@ export class Debugger {
 
   /**
    * Remove a logpoint by handle.
+   * @deprecated Use `handle.cancel()` (same behavior). Removed in the next major version.
    */
   async removeLogpoint(handle: LogpointHandle): Promise<void> {
     await handle.cancel();
@@ -1406,24 +1436,63 @@ export class Debugger {
 
   /**
    * Whether the current protocol advertises reverse debugging support.
-   * Always false until a protocol implements the reverse extension.
+   * Probes `supportsFeature("reverse")` first and falls back to checking for
+   * directly implemented `reverseContinue`/`stepBack` methods, so custom
+   * clients without `supportsFeature` are still detected.
    */
   supportsReverseDebugging(): boolean {
     const client = this.manager.getCurrentClient();
     if (client === undefined) return false;
     const extended = client as ExtendedDebugProtocol;
-    return typeof extended.supportsFeature === "function" &&
-      extended.supportsFeature("reverse");
+    // Prefer the explicit capability probe: DAP subclasses inherit the
+    // reverseContinue/stepBack methods regardless of adapter support, so a
+    // method-presence fallback must only apply when supportsFeature is absent.
+    if (typeof extended.supportsFeature === "function") {
+      return extended.supportsFeature("reverse");
+    }
+    return typeof extended.reverseContinue === "function" ||
+      typeof extended.stepBack === "function";
   }
 
-  /** Reverse debugging is not implemented by any supported protocol yet. */
-  async reverseContinue(): Promise<never> {
-    throw commandError(ErrorCodes.UnsupportedCommand, "Reverse debugging is not supported by this session");
+  /**
+   * Continue execution backwards to the previous stop position.
+   * Requires the session to advertise reverse debugging support
+   * (see {@link supportsReverseDebugging}).
+   * @param threadId - Specific thread (defaults to active thread)
+   * @returns Auto-context with current state
+   * @throws CommandError when the session does not support reverse debugging
+   */
+  async reverseContinue(threadId?: string): Promise<AutoContext> {
+    return this.runReverseStep("reverseContinue", threadId);
   }
 
-  /** Reverse debugging is not implemented by any supported protocol yet. */
-  async stepBack(): Promise<never> {
-    throw commandError(ErrorCodes.UnsupportedCommand, "Reverse debugging is not supported by this session");
+  /**
+   * Step backwards one line.
+   * Requires the session to advertise reverse debugging support
+   * (see {@link supportsReverseDebugging}).
+   * @param threadId - Specific thread (defaults to active thread)
+   * @returns Auto-context with current state
+   * @throws CommandError when the session does not support reverse debugging
+   */
+  async stepBack(threadId?: string): Promise<AutoContext> {
+    return this.runReverseStep("stepBack", threadId);
+  }
+
+  private async runReverseStep(
+    method: "reverseContinue" | "stepBack",
+    threadId?: string,
+  ): Promise<AutoContext> {
+    const client = this.requireClient();
+    const extended = client as ExtendedDebugProtocol;
+    const fn = extended[method];
+    if (!this.supportsReverseDebugging() || typeof fn !== "function") {
+      throw commandError(ErrorCodes.UnsupportedCommand, "Reverse debugging is not supported by this session");
+    }
+    const tid = await this.resolveThreadId(threadId);
+    await this.captureStopWatermark();
+    await fn.call(extended, tid);
+    this._state = "paused";
+    return this.buildAutoContext(tid);
   }
 
   /**
@@ -1478,14 +1547,22 @@ export class Debugger {
 
   /**
    * Get local variables for the current scope.
-   * @param threadId - Thread ID (defaults to active thread)
-   * @param frameIndex - Stack frame index (defaults to active frame)
+   * @param options - Thread and frame selection (defaults to active context)
    */
-  async locals(threadId?: string, frameIndex?: number): Promise<Variable[]> {
+  async locals(options?: LocalsOptions): Promise<Variable[]>;
+  /** @deprecated Use `locals(options)` */
+  async locals(threadId?: string, frameIndex?: number): Promise<Variable[]>;
+  async locals(
+    optionsOrThreadId?: LocalsOptions | string,
+    frameIndex?: number,
+  ): Promise<Variable[]> {
     const client = this.requireClient();
+    const isOptions = typeof optionsOrThreadId === "object";
+    const threadId = isOptions ? optionsOrThreadId.threadId : optionsOrThreadId;
+    const fi = isOptions ? optionsOrThreadId.frameIndex : frameIndex;
     const tid = await this.resolveThreadId(threadId);
-    const fi = frameIndex ?? this.manager.getActiveFrameIndex();
-    return client.locals(tid, fi);
+    const resolvedFrame = fi ?? this.manager.getActiveFrameIndex();
+    return client.locals(tid, resolvedFrame);
   }
 
   /**
@@ -1556,10 +1633,16 @@ export class Debugger {
   /**
    * Get type information for a named type.
    * @param typeName - Type name reported by the target
-   * @param includeFields - Include field layout when true
-   * @param includeTemplateArgs - Include template arguments when true
+   * @param options - Field/template-argument inclusion flags
    */
-  async getTypeInfo(typeName: string, includeFields?: boolean, includeTemplateArgs?: boolean): Promise<TypeInfo> {
+  async getTypeInfo(typeName: string, options?: TypeInfoOptions): Promise<TypeInfo>;
+  /** @deprecated Use `getTypeInfo(typeName, options)` */
+  async getTypeInfo(typeName: string, includeFields?: boolean, includeTemplateArgs?: boolean): Promise<TypeInfo>;
+  async getTypeInfo(
+    typeName: string,
+    optionsOrIncludeFields?: TypeInfoOptions | boolean,
+    includeTemplateArgs?: boolean,
+  ): Promise<TypeInfo> {
     const client = this.requireExtendedClient();
     if (typeof client.getTypeInfo !== "function") {
       throw commandError(
@@ -1567,17 +1650,25 @@ export class Debugger {
         `Type information is not supported by the '${this._config.protocol}' protocol`,
       );
     }
-    return client.getTypeInfo(typeName, includeFields, includeTemplateArgs);
+    const isOptions = typeof optionsOrIncludeFields === "object";
+    const includeFields = isOptions ? optionsOrIncludeFields.includeFields : optionsOrIncludeFields;
+    const templateArgs = isOptions ? optionsOrIncludeFields.includeTemplateArgs : includeTemplateArgs;
+    return client.getTypeInfo(typeName, includeFields, templateArgs);
   }
 
   /**
    * Get symbol information for the current context.
-   * @param threadId - Thread ID (defaults to active thread)
-   * @param frameIndex - Stack frame index (defaults to active frame)
-   * @param symbolName - Symbol name to search (optional)
-   * @param fuzzyMatch - Enable fuzzy matching (optional)
+   * @param options - Thread/frame context and search options
    */
-  async getSymbol(threadId?: string, frameIndex?: number, symbolName?: string, fuzzyMatch?: boolean): Promise<SymbolInfo> {
+  async getSymbol(options?: SymbolQueryOptions): Promise<SymbolInfo>;
+  /** @deprecated Use `getSymbol(options)` */
+  async getSymbol(threadId?: string, frameIndex?: number, symbolName?: string, fuzzyMatch?: boolean): Promise<SymbolInfo>;
+  async getSymbol(
+    optionsOrThreadId?: SymbolQueryOptions | string,
+    frameIndex?: number,
+    symbolName?: string,
+    fuzzyMatch?: boolean,
+  ): Promise<SymbolInfo> {
     const client = this.requireExtendedClient();
     if (typeof client.getSymbol !== "function") {
       throw commandError(
@@ -1585,9 +1676,14 @@ export class Debugger {
         `Symbol information is not supported by the '${this._config.protocol}' protocol`,
       );
     }
+    const isOptions = typeof optionsOrThreadId === "object";
+    const threadId = isOptions ? optionsOrThreadId.threadId : optionsOrThreadId;
+    const fi = isOptions ? optionsOrThreadId.frameIndex : frameIndex;
+    const name = isOptions ? optionsOrThreadId.symbolName : symbolName;
+    const fuzzy = isOptions ? optionsOrThreadId.fuzzyMatch : fuzzyMatch;
     const tid = await this.resolveThreadId(threadId);
-    const fi = frameIndex ?? this.manager.getActiveFrameIndex();
-    return client.getSymbol(tid, fi, symbolName, fuzzyMatch);
+    const resolvedFrame = fi ?? this.manager.getActiveFrameIndex();
+    return client.getSymbol(tid, resolvedFrame, name, fuzzy);
   }
 
   /**
@@ -1738,17 +1834,16 @@ export class Debugger {
 
   /**
    * Lazily obtain the performance client.
-   *
-   * Preferred over the eager `perf` getter for callers that can await: it
-   * keeps the intent explicit and gives the SDK room to defer loading the
-   * perf domain in a future release.
-   *
-   * @example
-   * ```ts
-   * const perf = await dbg.perfAsync();
-   * const report = await perf.checkup(await perf.resolve());
-   * ```
-   */
+    *
+    * @deprecated Use the synchronous `dbg.perf` getter (same behavior).
+    * Removed in the next major version.
+    *
+    * @example
+    * ```ts
+    * const perf = dbg.perf;
+    * const report = await perf.checkup(await perf.resolve());
+    * ```
+    */
   async perfAsync(): Promise<PerfClient> {
     return this.ensurePerfClient();
   }
@@ -2060,6 +2155,7 @@ export class Debugger {
 
   /**
    * Cancel a watch by handle.
+   * @deprecated Use `handle.cancel()` (same behavior). Removed in the next major version.
    */
   unwatch(handle: WatchHandle): void {
     handle.cancel();

@@ -11,7 +11,7 @@ import { DaemonCommands, PROTOCOL_VERSION } from "../protocol.js";
 import { registerProtocol, clearRegistry } from "../../protocol/client.js";
 import { PACKAGE_VERSION } from "../../version.js";
 import type { DebugProtocol } from "../../protocol/base.js";
-import type { DebugEvent } from "../../types/debug.js";
+import type { DebugEvent, DebugEventType } from "../../types/debug.js";
 
 // ─── Mock protocol client ────────────────────────────────────────────────────
 
@@ -111,7 +111,7 @@ async function startSession(daemon: DaemonClient): Promise<string> {
 }
 
 function makeEvent(type: string, data?: unknown): DebugEvent {
-  return { type, threadId: "1", location: "main.ts:10", timestamp: new Date(), data };
+  return { type: type as DebugEventType, threadId: "1", location: "main.ts:10", timestamp: new Date(), data };
 }
 
 afterAll(async () => {

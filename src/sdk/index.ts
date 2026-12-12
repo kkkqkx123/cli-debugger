@@ -37,6 +37,9 @@ export type {
   BreakpointHitStat,
   SdkSessionInfo,
   DataBreakpointOptions,
+  SymbolQueryOptions,
+  TypeInfoOptions,
+  LocalsOptions,
 } from "./debugger.js";
 
 // ─── Multi-target orchestration ───

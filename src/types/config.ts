@@ -10,11 +10,27 @@ export const DebugConfigSchema = z.object({
   protocol: z.string().min(1).default("jdwp"),
   host: z.string().min(1).default("127.0.0.1"),
   port: z.number().int().positive().default(5005),
-  timeout: z.number().int().positive().default(30000),
-}).passthrough();
+  /** Preferred timeout key; takes precedence over the deprecated `timeout` */
+  timeoutMs: z.number().int().positive().optional(),
+  /** @deprecated Use `timeoutMs`. Milliseconds; kept for backward compatibility. */
+  timeout: z.number().int().positive().optional(),
+})
+  .passthrough()
+  .transform((v): DebugConfig => ({
+    ...v,
+    timeout: v.timeoutMs ?? v.timeout ?? DEFAULT_DEBUG_TIMEOUT,
+  }));
 
-/** Debug connection configuration type */
-export type DebugConfig = z.infer<typeof DebugConfigSchema>;
+/** Debug connection configuration type (post-transform output) */
+export type DebugConfig = {
+  protocol: string;
+  host: string;
+  port: number;
+  /** Present when provided via input; folded into `timeout` at parse time */
+  timeoutMs?: number;
+  timeout: number;
+  [key: string]: unknown;
+};
 /** Partial debug configuration (for external API calls) */
 export type PartialDebugConfig = Partial<DebugConfig>;
 

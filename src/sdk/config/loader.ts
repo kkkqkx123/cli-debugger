@@ -98,6 +98,7 @@ export class ConfigLoader {
       DEBUGGER_HOST: "connection.host",
       DEBUGGER_PORT: "connection.port",
       DEBUGGER_TIMEOUT: "connection.timeout",
+      DEBUGGER_TIMEOUT_MS: "connection.timeoutMs",
       DEBUGGER_OUTPUT: "output.format",
       DEBUGGER_COLOR: "output.color",
       DEBUGGER_WATCH: "monitor.enabled",
@@ -211,6 +212,9 @@ export class ConfigLoader {
       }
       if (partial.connection.timeout !== undefined) {
         this.config.connection.timeout = partial.connection.timeout;
+      }
+      if (partial.connection.timeoutMs !== undefined) {
+        this.config.connection.timeoutMs = partial.connection.timeoutMs;
       }
     }
 

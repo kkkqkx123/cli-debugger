@@ -3,6 +3,10 @@
  *
  * Connects to a PHP debug adapter over DAP.
  * The adapter is started externally; this client attaches via host and port.
+ *
+ * @experimental Minimal DAP wrapper: basic breakpoint/stepping/inspection
+ * only, with no protocol-specific e2e coverage yet. See README for the
+ * protocol support matrix.
  */
 
 import type { DebugConfig } from "../../types/config.js";

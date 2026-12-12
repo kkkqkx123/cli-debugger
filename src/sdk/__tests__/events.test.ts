@@ -138,15 +138,27 @@ describe("DebuggerEventEmitter", () => {
       emitter.stopPolling();
     });
 
-    it("should dispatch vm_death events to typed handlers", async () => {
+    it("should dispatch vmDeath events to typed handlers", async () => {
       const handler = vi.fn();
-      emitter.on("vm_death", handler);
+      emitter.on("vmDeath", handler);
 
-      const event = makeEvent({ type: "vm_death" });
+      const event = makeEvent({ type: "vmDeath" });
       (client.waitForEvent as ReturnType<typeof vi.fn>).mockResolvedValue(event);
 
       emitter.startPolling(client);
       await vi.waitFor(() => expect(handler).toHaveBeenCalledWith(event), { timeout: 1000 });
+      emitter.stopPolling();
+    });
+
+    it("should keep emitting the deprecated vm_death key for legacy listeners", async () => {
+      const legacyHandler = vi.fn();
+      emitter.on("vm_death", legacyHandler);
+
+      const event = makeEvent({ type: "vmDeath" });
+      (client.waitForEvent as ReturnType<typeof vi.fn>).mockResolvedValue(event);
+
+      emitter.startPolling(client);
+      await vi.waitFor(() => expect(legacyHandler).toHaveBeenCalledWith(event), { timeout: 1000 });
       emitter.stopPolling();
     });
 

@@ -13,13 +13,19 @@ export interface PerfHotspotFilter {
   pattern?: string | RegExp;
 }
 
-/** Return hotspots ordered by percentage, limited to top rows */
+/**
+ * Return hotspots ordered by percentage, limited to top rows.
+ * @deprecated Use `createPerfQuery().topHotspots(...)`. Removed in the next major version.
+ */
 export function topHotspots(profile: CpuProfile, top = 10): CpuHotSpot[] {
   const ordered = [...profile.hotSpots].sort((left, right) => right.percentage - left.percentage);
   return ordered.slice(0, Math.max(0, top));
 }
 
-/** Filter folded stacks by substring or pattern */
+/**
+ * Filter folded stacks by substring or pattern.
+ * @deprecated Use `createPerfQuery().filterStacks(...)`. Removed in the next major version.
+ */
 export function filterStacks(profile: CpuProfile, pattern: string | RegExp): string[] {
   if (typeof pattern === "string") {
     return profile.foldedStacks.filter((stack) => stack.includes(pattern));
@@ -27,7 +33,10 @@ export function filterStacks(profile: CpuProfile, pattern: string | RegExp): str
   return profile.foldedStacks.filter((stack) => pattern.test(stack));
 }
 
-/** Summarize native or managed heap allocations */
+/**
+ * Summarize native or managed heap allocations.
+ * @deprecated Use `createPerfQuery().summarizeMemory(...)`. Removed in the next major version.
+ */
 export function summarizeMemory(
   profile: MemoryProfile,
   top = 10,
@@ -36,7 +45,10 @@ export function summarizeMemory(
   return ordered.slice(0, Math.max(0, top));
 }
 
-/** Extract deadlock cycles from a thread dump */
+/**
+ * Extract deadlock cycles from a thread dump.
+ * @deprecated Use `createPerfQuery().findDeadlocks(...)`. Removed in the next major version.
+ */
 export function findDeadlocks(dump: ThreadDump): string[][] {
   return dump.deadlocks ?? [];
 }

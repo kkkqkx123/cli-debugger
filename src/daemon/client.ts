@@ -16,6 +16,20 @@ import { deserializeAPIError, isSerializedAPIError } from "../protocol/errors.js
 import { DaemonCommands, PROTOCOL_VERSION, deserializeValue } from "./protocol.js";
 import type { AwaitMode, IpcRequest, IpcResponse } from "./protocol.js";
 
+/** Options for awaiting a stop event (preferred over positional arguments) */
+export interface AwaitStopOptions {
+  /** Maximum time to wait in milliseconds (default: 30000) */
+  timeoutMs?: number;
+  /** Target session (defaults to the daemon active session) */
+  sessionId?: string;
+  /** Explicit sequence watermark (overrides the per-session watermark) */
+  afterSeq?: number;
+  /** Await mode: "since" (default), "new" or "all" */
+  mode?: AwaitMode;
+  /** Abort signal to release the await early */
+  signal?: AbortSignal;
+}
+
 // ─── Errors ──────────────────────────────────────────────────────────────────
 
 /** Error returned by the daemon for a failed request */
@@ -194,12 +208,50 @@ export class DaemonClient {
    * 3. Server-side await cursor — persists across client connections, so a
    *    fresh CLI process waits for events after the last consumed one.
    *
-   * @param timeoutMs - Maximum time to wait (default 30000)
-   * @param sessionId - Target session
-   * @param afterSeq - Explicit sequence watermark (optional)
+   * @param options - Wait parameters (preferred over positional arguments)
    */
+  awaitStop(options?: AwaitStopOptions): Promise<unknown>;
+  /** @deprecated Use `awaitStop(options)` */
   awaitStop(
-    timeoutMs = 30000,
+    timeoutMs?: number,
+    sessionId?: string,
+    afterSeq?: number,
+    mode?: AwaitMode,
+    signal?: AbortSignal,
+  ): Promise<unknown>;
+  awaitStop(
+    optionsOrTimeoutMs?: AwaitStopOptions | number,
+    sessionId?: string,
+    afterSeq?: number,
+    mode: AwaitMode = "since",
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    let resolvedTimeoutMs = 30000;
+    let resolvedSessionId = sessionId;
+    let resolvedAfterSeq = afterSeq;
+    let resolvedMode = mode;
+    let resolvedSignal = signal;
+    if (typeof optionsOrTimeoutMs === "object" && optionsOrTimeoutMs !== null) {
+      const o = optionsOrTimeoutMs;
+      resolvedTimeoutMs = o.timeoutMs ?? 30000;
+      resolvedSessionId = o.sessionId;
+      resolvedAfterSeq = o.afterSeq;
+      resolvedMode = o.mode ?? "since";
+      resolvedSignal = o.signal;
+    } else if (typeof optionsOrTimeoutMs === "number") {
+      resolvedTimeoutMs = optionsOrTimeoutMs;
+    }
+    return this.awaitStopInternal(
+      resolvedTimeoutMs,
+      resolvedSessionId,
+      resolvedAfterSeq,
+      resolvedMode,
+      resolvedSignal,
+    );
+  }
+
+  private awaitStopInternal(
+    timeoutMs: number,
     sessionId?: string,
     afterSeq?: number,
     mode: AwaitMode = "since",

@@ -49,7 +49,7 @@ describe('reader', () => {
         expect(e).toBeInstanceOf(APIError);
         if (e instanceof APIError) {
           expect(e.type).toBe(ErrorType.ProtocolError);
-          expect(e.code).toBe(ErrorCodes.DecodeError);
+          expect(e.numericCode).toBe(ErrorCodes.DecodeError);
         }
       }
     });
@@ -69,7 +69,7 @@ describe('reader', () => {
         expect(e).toBeInstanceOf(APIError);
         if (e instanceof APIError) {
           expect(e.type).toBe(ErrorType.ProtocolError);
-          expect(e.code).toBe(ErrorCodes.DecodeError);
+          expect(e.numericCode).toBe(ErrorCodes.DecodeError);
         }
       }
     });
@@ -89,7 +89,7 @@ describe('reader', () => {
         expect(e).toBeInstanceOf(APIError);
         if (e instanceof APIError) {
           expect(e.type).toBe(ErrorType.ProtocolError);
-          expect(e.code).toBe(ErrorCodes.DecodeError);
+          expect(e.numericCode).toBe(ErrorCodes.DecodeError);
         }
       }
     });
@@ -109,7 +109,7 @@ describe('reader', () => {
         expect(e).toBeInstanceOf(APIError);
         if (e instanceof APIError) {
           expect(e.type).toBe(ErrorType.ProtocolError);
-          expect(e.code).toBe(ErrorCodes.DecodeError);
+          expect(e.numericCode).toBe(ErrorCodes.DecodeError);
         }
       }
     });
@@ -129,7 +129,7 @@ describe('reader', () => {
         expect(e).toBeInstanceOf(APIError);
         if (e instanceof APIError) {
           expect(e.type).toBe(ErrorType.ProtocolError);
-          expect(e.code).toBe(ErrorCodes.DecodeError);
+          expect(e.numericCode).toBe(ErrorCodes.DecodeError);
         }
       }
     });
@@ -159,7 +159,7 @@ describe('reader', () => {
         expect(e).toBeInstanceOf(APIError);
         if (e instanceof APIError) {
           expect(e.type).toBe(ErrorType.ProtocolError);
-          expect(e.code).toBe(ErrorCodes.DecodeError);
+          expect(e.numericCode).toBe(ErrorCodes.DecodeError);
         }
       }
     });
@@ -189,7 +189,7 @@ describe('reader', () => {
         expect(e).toBeInstanceOf(APIError);
         if (e instanceof APIError) {
           expect(e.type).toBe(ErrorType.ProtocolError);
-          expect(e.code).toBe(ErrorCodes.DecodeError);
+          expect(e.numericCode).toBe(ErrorCodes.DecodeError);
         }
       }
     });
@@ -208,7 +208,7 @@ describe('reader', () => {
         expect(e).toBeInstanceOf(APIError);
         if (e instanceof APIError) {
           expect(e.type).toBe(ErrorType.ProtocolError);
-          expect(e.code).toBe(ErrorCodes.DecodeError);
+          expect(e.numericCode).toBe(ErrorCodes.DecodeError);
         }
       }
     });
@@ -238,7 +238,7 @@ describe('reader', () => {
         expect(e).toBeInstanceOf(APIError);
         if (e instanceof APIError) {
           expect(e.type).toBe(ErrorType.ProtocolError);
-          expect(e.code).toBe(ErrorCodes.DecodeError);
+          expect(e.numericCode).toBe(ErrorCodes.DecodeError);
         }
       }
     });
@@ -257,7 +257,7 @@ describe('reader', () => {
         expect(e).toBeInstanceOf(APIError);
         if (e instanceof APIError) {
           expect(e.type).toBe(ErrorType.ProtocolError);
-          expect(e.code).toBe(ErrorCodes.DecodeError);
+          expect(e.numericCode).toBe(ErrorCodes.DecodeError);
         }
       }
     });

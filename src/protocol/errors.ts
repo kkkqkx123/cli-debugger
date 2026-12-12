@@ -47,6 +47,42 @@ export const ErrorCodes = {
   NotSupported: 6003,
 } as const;
 
+/** Numeric error code values (internal; new code should use the string form) */
+export type ErrorCodeValue = (typeof ErrorCodes)[keyof typeof ErrorCodes];
+
+/**
+ * Public string error codes in the "debugger.*" namespace, mapped from the
+ * legacy numeric ErrorCodes. The perf domain keeps its own "perf.*" codes.
+ */
+export const ERROR_CODE_STRINGS: Record<ErrorCodeValue, string> = {
+  [ErrorCodes.ConnectionFailed]: "debugger.connection_failed",
+  [ErrorCodes.ConnectionRefused]: "debugger.connection_refused",
+  [ErrorCodes.ConnectionTimeout]: "debugger.connection_timeout",
+  [ErrorCodes.HandshakeFailed]: "debugger.handshake_failed",
+  [ErrorCodes.ConnectionClosed]: "debugger.connection_closed",
+  [ErrorCodes.ResourceNotFound]: "debugger.resource_not_found",
+  [ErrorCodes.InvalidInput]: "debugger.invalid_input",
+  [ErrorCodes.UnsupportedCommand]: "debugger.unsupported_command",
+  [ErrorCodes.InvalidThreadId]: "debugger.invalid_thread_id",
+  [ErrorCodes.InvalidBreakpointId]: "debugger.invalid_breakpoint_id",
+  [ErrorCodes.InvalidObjectId]: "debugger.invalid_object_id",
+  [ErrorCodes.ThreadNotSuspended]: "debugger.thread_not_suspended",
+  [ErrorCodes.ProtocolError]: "debugger.protocol_error",
+  [ErrorCodes.DecodeError]: "debugger.decode_error",
+  [ErrorCodes.EncodeError]: "debugger.encode_error",
+  [ErrorCodes.InvalidPacket]: "debugger.invalid_packet",
+  [ErrorCodes.UnexpectedReply]: "debugger.unexpected_reply",
+  [ErrorCodes.InternalError]: "debugger.internal_error",
+  [ErrorCodes.NotImplemented]: "debugger.not_implemented",
+  [ErrorCodes.Timeout]: "debugger.timeout",
+  [ErrorCodes.NotFound]: "debugger.not_found",
+  [ErrorCodes.NotReadable]: "debugger.not_readable",
+  [ErrorCodes.NotSupported]: "debugger.not_supported",
+};
+
+/** Fallback string code for unrecognized numeric codes */
+export const ERROR_CODE_STRING_FALLBACK = "debugger.unknown";
+
 /**
  * JDWP error code mapping
  * Maps JDWP protocol error codes to our internal error codes and types
@@ -216,19 +252,28 @@ export function handleProtocolError(
 /** Debugging API error */
 export class APIError extends Error {
   public readonly type: ErrorType;
-  public readonly code: number;
+  /** String error code in the "debugger.*" namespace (preferred form) */
+  public readonly code: string;
+  /** @deprecated Numeric legacy code; use the string `code` instead */
+  public readonly numericCode: number;
   public readonly context?: Record<string, unknown>;
 
   constructor(
     type: ErrorType,
-    code: number,
+    code: number | string,
     message: string,
     context?: Record<string, unknown>,
     cause?: Error,
   ) {
     super(message, { cause });
     this.type = type;
-    this.code = code;
+    if (typeof code === "string") {
+      this.code = code;
+      this.numericCode = 0;
+    } else {
+      this.numericCode = code;
+      this.code = ERROR_CODE_STRINGS[code as ErrorCodeValue] ?? ERROR_CODE_STRING_FALLBACK;
+    }
     this.context = context;
     this.name = "APIError";
 
@@ -256,6 +301,7 @@ export class APIError extends Error {
       name: this.name,
       type: this.type,
       code: this.code,
+      numericCode: this.numericCode,
       message: this.message,
       context: this.context,
       cause: this.cause instanceof Error ? this.cause.message : undefined,
@@ -322,7 +368,10 @@ export function internalError(
  */
 export interface SerializedAPIError {
   errorType: ErrorType;
+  /** @deprecated Numeric legacy code; `code` is the string form */
   errorCode: number;
+  /** String error code in the "debugger.*" namespace */
+  code?: string;
   message: string;
   context?: Record<string, unknown>;
 }
@@ -343,7 +392,8 @@ export function isSerializedAPIError(value: unknown): value is SerializedAPIErro
 export function serializeAPIError(err: APIError): SerializedAPIError {
   const payload: SerializedAPIError = {
     errorType: err.type,
-    errorCode: err.code,
+    errorCode: err.numericCode,
+    code: err.code,
     message: err.message,
   };
   if (err.context && Object.keys(err.context).length > 0) {
@@ -354,6 +404,9 @@ export function serializeAPIError(err: APIError): SerializedAPIError {
 
 /** Rebuild an APIError from its serialized wire format */
 export function deserializeAPIError(payload: SerializedAPIError): APIError {
+  if (typeof payload.code === "string") {
+    return new APIError(payload.errorType, payload.code, payload.message, payload.context);
+  }
   return new APIError(payload.errorType, payload.errorCode, payload.message, payload.context);
 }
 

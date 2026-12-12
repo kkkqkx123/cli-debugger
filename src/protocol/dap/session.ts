@@ -180,6 +180,7 @@ export function parseCapabilities(client: BaseDAPClient, body: Record<string, un
     supportsValueFormattingOptions: "valueFormattingOptions",
     supportsReadMemoryRequest: "readMemory",
     supportsDisassembleRequest: "disassemble",
+    supportsStepBack: "supportsStepBack",
   };
   for (const [key, feature] of Object.entries(capMap)) {
     client.adapterCapabilities[feature] = body[key] === true;
