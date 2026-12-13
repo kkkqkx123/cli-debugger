@@ -157,6 +157,22 @@ describe("hostingFromDebugConfig", () => {
     expect(hosting?.pollIntervalMs).toBeUndefined();
   });
 
+  it("defaults to probing and preserves an explicit probe: false", () => {
+    expect(
+      hostingFromDebugConfig(tempConfig({ adapterHosting: { command: ["adapter"] } }))?.probe,
+    ).toBeUndefined();
+    expect(
+      hostingFromDebugConfig(
+        tempConfig({ adapterHosting: { command: ["adapter"], probe: true } }),
+      )?.probe,
+    ).toBeUndefined();
+    expect(
+      hostingFromDebugConfig(
+        tempConfig({ adapterHosting: { command: ["adapter"], probe: false } }),
+      )?.probe,
+    ).toBe(false);
+  });
+
   it("rejects malformed adapterHosting shapes", () => {
     expect(() => hostingFromDebugConfig(tempConfig({ adapterHosting: "nope" }))).toThrow();
     expect(() => hostingFromDebugConfig(tempConfig({ adapterHosting: {} }))).toThrow();
@@ -203,6 +219,46 @@ describe("startHostedAdapter", () => {
     const handle = await startHostedAdapter(hosting!);
     handles.push(handle);
     expect(handle.port).toBe(4999);
+  });
+
+  it("returns immediately without probing when probe is false", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "dap-hosting-"));
+    dirs.push(dir);
+    // A process that stays alive but never opens any port: with the
+    // default probe the deadline would fail this, while probe: false
+    // hands the handle over after one stable poll interval.
+    const serverFile = join(dir, "stub-idle.js");
+    await writeFile(serverFile, "setInterval(() => undefined, 50);", "utf8");
+    const hosting = hostingFromDebugConfig(
+      tempConfig({
+        adapterHosting: {
+          command: ["node", serverFile],
+          port: 4998,
+          waitFor: 3000,
+          pollIntervalMs: 50,
+          probe: false,
+        },
+      }),
+    );
+    const handle = await startHostedAdapter(hosting!);
+    handles.push(handle);
+    expect(handle.child.exitCode).toBeNull();
+    expect(handle.child.killed).toBe(false);
+  });
+
+  it("fails at the deadline when probing is enabled and the port never opens", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "dap-hosting-"));
+    dirs.push(dir);
+    const serverFile = join(dir, "stub-idle.js");
+    await writeFile(serverFile, "setInterval(() => undefined, 50);", "utf8");
+    const hosting = hostingFromDebugConfig(
+      tempConfig({
+        adapterHosting: { command: ["node", serverFile], port: 4998, waitFor: 700 },
+      }),
+    );
+    await expect(startHostedAdapter(hosting!)).rejects.toMatchObject({
+      type: "connection",
+    });
   });
 
   it("replaces {port} tokens in env values", async () => {

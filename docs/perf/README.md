@@ -61,6 +61,22 @@ P1 按 `plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md` 分阶�
 | `native.bpftrace` | bpftrace 脚本一级化（需 consent） | `CommandResult` |
 | `native.bcc` | BCC 工具目录探测 + 透传（需 consent） | `CommandResult` |
 
+## P2 in-process GC 采集器（实验性）
+
+两条 P2 能力以 in-process 注入方式采集 GC 统计，全部标 `experimental`
+maturity（转正需实测验证与 CI 连续绿），输出统一收敛到 `GcAnalysisResult`：
+
+| 能力 | 工具 | 结果 |
+| --- | --- | --- |
+| `python.gc` | stdlib `gc` 注入脚本（`gc.get_stats()` + 活对象普查） | `GcAnalysisResult` |
+| `go.gctrace` | `GODEBUG=gctrace=1` 包装任意 Go 二进制 | `GcAnalysisResult` |
+
+说明：`python.gc` 由包装脚本单次遍历 `gc.get_objects()` 产出对象总数与
+类型直方图（一次性开销，随堆规模增长）；Python 周期 GC 无可观测暂停
+时间，暂停指标恒为 0。`go.gctrace` 的 STW 暂停取 sweep-termination 与
+mark-termination 两段之和（concurrent mark 阶段不计入），CPU 占比取
+最后一行的累计值。缺件回退均为 `gc.sample`。
+
 ## 安全与运维
 
 高风险采集需同时满足配置开关与命令行确认。JMX 口令只接受环境变量与命令行，不进入配置文件、日志与报告。部署、环境变量、退出码与远端可达性约定见 `../guides/deployment.md`。

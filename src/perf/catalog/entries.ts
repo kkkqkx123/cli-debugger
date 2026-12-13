@@ -436,6 +436,23 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     fallback: "go.bench",
   },
   {
+    name: "go.gctrace",
+    group: "language",
+    description: "Go GC cycle statistics via GODEBUG=gctrace=1 (wraps any Go binary)",
+    runtimes: ["go"],
+    outputKind: "GcAnalysisResult",
+    options: [
+      { flag: "--command", value: "<command...>", description: "Go program or executable to wrap" },
+      { flag: "--gogc", value: "<percent>", description: "Override GOGC for the wrapped run" },
+    ],
+    example: "dap perf run go.gctrace --command ./app",
+    implemented: true,
+    platforms: ["linux", "darwin", "win32"],
+    requires: ["go-toolchain"],
+    maturity: "experimental",
+    fallback: "gc.sample",
+  },
+  {
     name: "jvm.jmh",
     group: "language",
     description: "JMH benchmark results (JSON/CSV export)",
@@ -568,6 +585,22 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     requires: ["python"],
     maturity: "stable",
     fallback: "mem.profile",
+  },
+  {
+    name: "python.gc",
+    group: "language",
+    description: "Python GC generation counters and live-object census (stdlib gc)",
+    runtimes: ["python"],
+    outputKind: "GcAnalysisResult",
+    options: [
+      { flag: "--command", value: "<command...>", description: "Command to wrap" },
+    ],
+    example: "dap perf run python.gc --command python app.py",
+    implemented: true,
+    platforms: ["linux", "darwin", "win32"],
+    requires: ["python"],
+    maturity: "experimental",
+    fallback: "gc.sample",
   },
 
   // ─── Node ───────────────────────────────────────────────────────────────

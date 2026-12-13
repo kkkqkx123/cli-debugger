@@ -41,6 +41,14 @@ export interface DAPAdapterHostingConfig {
    * adapters may treat as a client disconnect.
    */
   verifyHandshake?: boolean;
+  /**
+   * TCP-probe the port before declaring the adapter ready (default true).
+   * Set to false for single-connection adapters (e.g. netcoredbg
+   * `--server`): the probe connection itself would consume the adapter's
+   * only connection slot, so readiness is instead established by the
+   * client's transport connection (retried until waitFor).
+   */
+  probe?: boolean;
 }
 
 /** Callback invoked when the hosted adapter process exits */
@@ -121,6 +129,7 @@ export function hostingFromDebugConfig(
       ? record["pollIntervalMs"]
       : undefined;
   const verifyHandshake = record["verifyHandshake"] === true;
+  const probe = record["probe"] !== false;
   return {
     command: command.map((entry) => String(entry)),
     port,
@@ -132,6 +141,7 @@ export function hostingFromDebugConfig(
     ...(probeTimeoutMs === undefined ? {} : { probeTimeoutMs }),
     ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
     ...(verifyHandshake ? { verifyHandshake: true } : {}),
+    ...(probe ? {} : { probe: false }),
   };
 }
 
@@ -313,7 +323,8 @@ export async function startHostedAdapter(
   const probeTimeoutMs = hosting.probeTimeoutMs ?? 500;
   const pollIntervalMs = hosting.pollIntervalMs ?? 100;
   const waitFor = hosting.waitFor ?? 10000;
-  const deadline = Date.now() + waitFor;
+  const startedAt = Date.now();
+  const deadline = startedAt + waitFor;
   while (Date.now() < deadline) {
     if (spawnState.failure !== null) {
       void child.removeAllListeners();
@@ -328,7 +339,15 @@ export async function startHostedAdapter(
         `Hosted adapter '${adapterName}' exited early with code ${child.exitCode}`,
       );
     }
-    if (await probePort(port, options.host ?? "127.0.0.1", probeTimeoutMs)) {
+    if (hosting.probe === false) {
+      // Single-connection adapter: the probe connection would consume the
+      // adapter's only slot. Consider the process ready once it has stayed
+      // alive past one poll interval; the client's transport connection
+      // (retried until waitFor) establishes actual port readiness.
+      if (Date.now() - startedAt >= pollIntervalMs) {
+        return handle;
+      }
+    } else if (await probePort(port, options.host ?? "127.0.0.1", probeTimeoutMs)) {
       // An unrelated process may have bound the port; when requested,
       // confirm the endpoint actually speaks DAP before declaring ready.
       if (!hosting.verifyHandshake || (await verifyDapHandshake(port, options.host ?? "127.0.0.1", probeTimeoutMs))) {

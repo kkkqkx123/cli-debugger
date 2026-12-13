@@ -415,3 +415,88 @@ export async function runTracemalloc(
     );
   }
 }
+
+// Injected as a single -c argument so remote runners need no extra files.
+// One census pass over gc.get_objects() yields the total object count and
+// the top type histogram in a single traversal; results are dumped once
+// (the finally branch runs first, the atexit hook is a crash-only fallback).
+const GC_STATS_SNIPPET = [
+  "import sys, json, atexit, gc, runpy",
+  "_dumped = False",
+  "def _dump():",
+  "    global _dumped",
+  "    if _dumped:",
+  "        return",
+  "    _dumped = True",
+  "    counts = {}",
+  "    for obj in gc.get_objects():",
+  "        key = type(obj).__name__",
+  "        counts[key] = counts.get(key, 0) + 1",
+  "    stats = gc.get_stats()",
+  "    sys.stderr.write(json.dumps({",
+  "        'generations': [",
+  "            {'collections': s['collections'], 'collected': s['collected'],",
+  "             'uncollectable': s['uncollectable']} for s in stats",
+  "        ],",
+  "        'counts': list(gc.get_count()),",
+  "        'thresholds': list(gc.get_threshold()),",
+  "        'totalObjects': sum(counts.values()),",
+  "        'topTypes': [",
+  "            {'type': key, 'count': value}",
+  "            for key, value in sorted(counts.items(), key=lambda kv: -kv[1])[:10]",
+  "        ],",
+  "    }))",
+  "atexit.register(_dump)",
+  "args = sys.argv[1:]",
+  "try:",
+  "    runpy.run_path(args[0], run_name='__main__')",
+  "finally:",
+  "    _dump()",
+].join("\n");
+
+/** Options for the python.gc wrapped run */
+export interface PythonGcRunOptions {
+  timeout?: number;
+  toolPaths?: Record<string, string>;
+  runner?: ExternalCommandRunner;
+}
+
+/**
+ * Run a command under the injected GC statistics snippet. The wrapper
+ * dumps generation counters plus a live-object census as one JSON line
+ * on stderr; the caller parses it with parsePythonGcStats.
+ */
+export async function runPythonGc(
+  command: string[],
+  options: PythonGcRunOptions = {},
+): Promise<{ stderr: string; exitCode: number }> {
+  if (command.length === 0) {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      "python.gc requires a command to wrap",
+      ["Pass the Python script and its arguments explicitly."],
+    );
+  }
+  const python = resolvePythonInterpreter(undefined, {
+    ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
+  });
+  const runner = options.runner ?? new LocalCommandRunner();
+  try {
+    const result = await runner.run(python, ["-c", GC_STATS_SNIPPET, ...command], {
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      rawArgs: true,
+    });
+    return { stderr: result.stderr, exitCode: result.exitCode };
+  } catch (error) {
+    if (error instanceof PerfError) {
+      throw error;
+    }
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `Failed to run python.gc: ${(error as Error).message}`,
+      ["Verify the wrapped script runs standalone first."],
+      { cause: error },
+    );
+  }
+}

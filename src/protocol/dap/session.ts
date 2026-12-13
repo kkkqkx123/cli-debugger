@@ -64,7 +64,25 @@ export async function connect(client: BaseDAPClient): Promise<void> {
   transport.onEvent("thread", (event: DAPEvent) => handleThreadEvent(client, event));
   transport.onEvent("process", (event: DAPEvent) => handleProcessEvent(client, event));
 
-  await transport.connect();
+  // With TCP probing disabled (single-connection adapters such as
+  // netcoredbg --server would lose their one connection slot to the
+  // probe), the port may not be listening yet at this point: retry the
+  // transport connection until the hosting waitFor deadline instead.
+  const retryDeadline =
+    hosting !== undefined && hosting.probe === false
+      ? Date.now() + (hosting.waitFor ?? 10000)
+      : null;
+  for (;;) {
+    try {
+      await transport.connect();
+      break;
+    } catch (error) {
+      if (retryDeadline === null || Date.now() >= retryDeadline) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, hosting?.pollIntervalMs ?? 100));
+    }
+  }
   client.transport = transport;
 
   try {

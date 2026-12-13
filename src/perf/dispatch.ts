@@ -32,10 +32,12 @@ const TARGET_FREE_CAPABILITIES: readonly string[] = [
   "profile.diff",
   "symbolize",
   "go.benchstat",
+  "go.gctrace",
   "node.prof",
   "ruby.callgrind",
   "python.memray",
   "python.tracemalloc",
+  "python.gc",
   "php.trace",
   "jvm.jmh",
   "jvm.jfr.events",
@@ -97,6 +99,7 @@ export const REMOTE_SUPPORT: Readonly<Record<string, RemoteSupport>> = {
   "python.line": { ssh: true, daemon: true, runner: true },
   "python.viztracer": { ssh: true, daemon: true, runner: true },
   "go.benchstat": { ssh: true, daemon: true, runner: true },
+  "go.gctrace": { ssh: true, daemon: true, runner: true },
   "ruby.callgrind": { ssh: true, daemon: true, runner: true, artifacts: true },
   "rust.cpu": { ssh: true, daemon: true, runner: true },
   "rust.heap": { ssh: true, daemon: true, runner: true },
@@ -164,6 +167,7 @@ export const REMOTE_SUPPORT: Readonly<Record<string, RemoteSupport>> = {
   "php.trace": { ssh: false, daemon: false, runner: false },
   "python.memray": { ssh: true, daemon: true, runner: true, artifacts: true },
   "python.tracemalloc": { ssh: true, daemon: true, runner: true },
+  "python.gc": { ssh: true, daemon: true, runner: true },
   "jvm.jmh": { ssh: false, daemon: false, runner: true },
   "jvm.jfr.events": { ssh: true, daemon: true, runner: true, artifacts: true },
   "go.pprof.diff": { ssh: true, daemon: true, runner: true, artifacts: true },
@@ -242,6 +246,8 @@ export interface DispatchOptions {
   out?: string;
   dir?: string;
   benchTime?: string;
+  /** Target GC percentage override for go.gctrace (maps to GOGC) */
+  gogc?: number;
   profiles?: string;
   folded?: string;
   pprof?: string;
@@ -558,6 +564,11 @@ export async function dispatchPerfCapability(
         ...(options.benchTime === undefined ? {} : { benchTime: options.benchTime }),
       });
     }
+    case "go.gctrace": {
+      return analyzer.goTrace.gctrace(requireCommand(capabilityName, options), {
+        ...(options.gogc === undefined ? {} : { gogc: options.gogc }),
+      });
+    }
     case "rust.bench":
       return analyzer.rust.bench(options.dir ?? process.cwd());
     case "go.cpu":
@@ -609,6 +620,9 @@ export async function dispatchPerfCapability(
     }
     case "python.tracemalloc": {
       return analyzer.python.tracemalloc(requireCommand(capabilityName, options));
+    }
+    case "python.gc": {
+      return analyzer.python.gcStats(requireCommand(capabilityName, options));
     }
     case "php.trace": {
       return analyzer.php.trace(requireCommand(capabilityName, options), {

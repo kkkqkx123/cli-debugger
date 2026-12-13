@@ -210,6 +210,55 @@ export async function runGoBench(
   return files;
 }
 
+/** Options for the GODEBUG gctrace wrapped run */
+export interface RunGoGctraceOptions {
+  timeout?: number;
+  /** Force a specific GC target percentage; defaults to the program's own GOGC */
+  gogc?: number;
+}
+
+/**
+ * Run a command with `GODEBUG=gctrace=1` and return the GC trace lines
+ * from stderr. The Go runtime emits one line per GC cycle; the caller
+ * parses them with parseGctrace. Works for any Go binary (go run or a
+ * prebuilt executable) because the trace comes from the runtime itself.
+ */
+export async function runGoGctrace(
+  command: string[],
+  options: RunGoGctraceOptions = {},
+): Promise<{ stderr: string; exitCode: number }> {
+  if (command.length === 0) {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      "go.gctrace requires a command to wrap",
+      ["Pass the Go program or executable and its arguments explicitly."],
+    );
+  }
+  const runner = new LocalCommandRunner();
+  const env: Record<string, string> = { GODEBUG: "gctrace=1" };
+  if (options.gogc !== undefined) {
+    env["GOGC"] = String(options.gogc);
+  }
+  try {
+    const result = await runner.run(command[0] ?? "", command.slice(1), {
+      timeout: options.timeout ?? 120000,
+      env,
+      validateArgs: false,
+    });
+    return { stderr: result.stderr, exitCode: result.exitCode };
+  } catch (error) {
+    if (error instanceof PerfError) {
+      throw error;
+    }
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `Failed to run go.gctrace: ${(error as Error).message}`,
+      ["Verify the wrapped program runs standalone first."],
+      { cause: error },
+    );
+  }
+}
+
 /** Guard for trace-capable Go targets */
 export function ensureGoTraceTarget(target: PerfTarget): void {
   if (

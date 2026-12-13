@@ -83,6 +83,13 @@
 | `native.eu-stack` / `native.pstack` | elfutils `eu-stack` / `pstack`(gstack) | 工具未找到时结构化拒绝 |
 | `native.bpftrace` / `native.bcc` | `bpftrace` / bcc 工具目录，均需 consent | 工具未找到或 BPF 权限不足时结构化拒绝 |
 
+## P2 in-process GC 采集器前置（实验性）
+
+| 能力 | 前置 | 缺件行为 |
+| --- | --- | --- |
+| `python.gc` | `python3`（stdlib gc 模块） | 包装命令失败时结构化拒绝；stderr 无 JSON 行或缺 `generations` 时返回 `perf.output_parse_error` |
+| `go.gctrace` | Go 工具链编译或任意预构建 Go 二进制 | 进程在首个 GC 周期前结束导致无 gctrace 行时返回 `perf.output_parse_error`（建议降低 GOGC 或延长负载） |
+
 ## 实验性调试协议与 LLDB 语言场景
 
 | 场景 | 前置 | 缺件行为 |

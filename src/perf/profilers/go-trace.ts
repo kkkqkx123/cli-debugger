@@ -12,11 +12,13 @@ import { PerfError, PerfErrorCode } from "../errors.js";
 import { parseFgprofFolded } from "../parsers/go/fgprof.js";
 import { parseGoTrace } from "../parsers/go/go-trace.js";
 import { parseGoBench } from "../parsers/go/bench.js";
-import { fetchFgprof, fetchGoTrace, runGoBench, runGoBenchStat } from "../tools/go-trace.js";
+import { parseGctrace } from "../parsers/go/gctrace.js";
+import { fetchFgprof, fetchGoTrace, runGoBench, runGoBenchStat, runGoGctrace } from "../tools/go-trace.js";
 import { ensurePprofTarget, fetchPprofText, resolvePprofEndpoint } from "../tools/go-pprof.js";
 import { parseGoroutineDump } from "../parsers/go/goroutine.js";
 import type {
   BenchmarkResult,
+  GcAnalysisResult,
   GoProfile,
   GoroutineDump,
   OffCpuProfile,
@@ -176,5 +178,21 @@ export class GoTraceProfiler {
       ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     return parseGoBench(stdout);
+  }
+
+  /**
+   * GC cycle statistics by wrapping the command with GODEBUG=gctrace=1.
+   * Works for any Go binary without pprof instrumentation: the trace
+   * comes from the runtime itself and converges on GcAnalysisResult.
+   */
+  async gctrace(
+    command: string[],
+    options: { timeout?: number; gogc?: number } = {},
+  ): Promise<GcAnalysisResult> {
+    const { stderr } = await runGoGctrace(command, {
+      timeout: options.timeout ?? this.timeoutFor(),
+      ...(options.gogc === undefined ? {} : { gogc: options.gogc }),
+    });
+    return parseGctrace(stderr);
   }
 }

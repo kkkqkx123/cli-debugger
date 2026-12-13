@@ -103,6 +103,13 @@ export const CAPABILITY_RECIPES: readonly CapabilityRecipe[] = [
     fallback: "go.bench",
   },
   {
+    capability: "go.gctrace",
+    tools: [],
+    parser: "gctrace-text",
+    output: "GcAnalysisResult",
+    fallback: "gc.sample",
+  },
+  {
     capability: "node.prof",
     tools: ["node-prof"],
     parser: "node-prof-process",
@@ -130,6 +137,13 @@ export const CAPABILITY_RECIPES: readonly CapabilityRecipe[] = [
     parser: "tracemalloc-json",
     output: "MemoryTrace",
     fallback: "mem.profile",
+  },
+  {
+    capability: "python.gc",
+    tools: [],
+    parser: "gc-stats-json",
+    output: "GcAnalysisResult",
+    fallback: "gc.sample",
   },
   {
     capability: "php.trace",

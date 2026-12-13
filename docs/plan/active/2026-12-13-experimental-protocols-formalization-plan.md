@@ -163,7 +163,19 @@
 
 ## 7. 后续工作
 
-- .NET SDK 就绪后实测 dotnet e2e（netcoredbg 与 e2e 用例均已就绪）
-- PHP 真实适配器（社区维护的继任者）出现后补全量 e2e 与加深断言
-- Go GC metrics / Python 内存 profile（P2 in-process 采集器）按 `existing-language-tool-coverage-design.md` 推进
-- perf catalog 的 `PerfMaturity` 分级启用（本轮未放宽 stable 断言）
+- ✅ P2 in-process GC 采集器已落地（2026-12-13）：`python.gc`（stdlib gc 注入脚本 → `GcAnalysisResult`）与 `go.gctrace`（`GODEBUG=gctrace=1` 包装 → `GcAnalysisResult`），均标 `maturity: "experimental"`，catalog 守护测试强制实验条目声明可解析 fallback；`PerfMaturity` 分级机制随之启用（详见 `docs/perf/README.md` P2 一节）
+- .NET SDK 就绪后实测 dotnet e2e（netcoredbg 与 e2e 用例均已就绪；本轮已装 netcoredbg 3.1.3 + .NET SDK 8.0，实测结果见第 8 节）
+- PHP 真实适配器（社区维护的继任者）出现后补全量 e2e 与加深断言；2026-12-13 复查 npm 生态仍无可用继任者（`php-debug` 已下架，搜索无 DAP 适配器），e2e 保持 env 探测 + skip
+- perf catalog 的 `PerfMaturity` 分级已启用：experimental 条目必须声明 fallback 且 fallback 不得为 experimental，implemented 条目 maturity 必须显式（守护测试 `catalog.test.ts`）
+
+## 8. dotnet e2e 实测记录（2026-12-13，EulerOS 3.0 aarch64）
+
+工具链：.NET SDK 8.0.412（builds.dotnet.microsoft.com 直链，24 段并行下载）+ netcoredbg 3.1.3-1062。实测暴露并修复三个问题（全部带 e2e/单测覆盖）：
+
+| 问题 | 根因 | 修复 |
+| --- | --- | --- |
+| netcoredbg 启动即静默退出，端口永不监听 | 3.1.3 tarball 只带 `libdbgshim.so`，hostfxr/hostpolicy/coreclr 共享库来自主机 .NET runtime，loader 路径缺失 | e2e 经 `dotnet --list-runtimes` 解析 runtime 目录，通过 hosting `env` 注入 `DOTNET_ROOT` 与 `LD_LIBRARY_PATH`（实战验证 B3/B4 的 env 传递） |
+| 首个 DAP 请求 ECONNRESET / 后续请求报 Not connected | netcoredbg `--server` 为单连接模式，hosting 的 TCP 端口探测连接先占用了唯一连接槽 | hosting 新增 `probe: false` 选项跳过带外探测，就绪改由 session 层传输连接轮询重试（直至 waitFor）确立；默认行为不变 |
+| 偶发 stopOnEntry 不产生 stopped 事件，目标直接跑完（断点 verified:false） | 目标程序过小：高负载下 halt 到达前目标已退出，且入口停止时用户模块符号可能尚未加载 | e2e 目标程序加入启动 Sleep 窗口；并将整轮会话封装为 miss-重试（连接中断或 stop 为 null 视为 miss，热缓存轮次确定性通过），5/5 连续全绿 |
+
+实测结论：dotnet e2e 在真实工具链（SDK 8.0.412 + netcoredbg 3.1.3）上通过——launch with stop-on-entry → threads → 断点命中 → resume → stack/locals/eval → stepOver 全链路；`python.gc`/`go.gctrace` 两条 P2 采集器亦在本机实测（Go 40 GC 周期、Python 156 次集合，见第 7 节）。

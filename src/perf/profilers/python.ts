@@ -14,6 +14,7 @@ import { parseMemrayJson } from "../parsers/python/memray.js";
 import { parsePstats } from "../parsers/python/pstats.js";
 import { parsePySpyDump } from "../parsers/python/pystack.js";
 import { parseTracemallocSnapshot } from "../parsers/python/tracemalloc.js";
+import { parsePythonGcStats } from "../parsers/python/gc-stats.js";
 import {
   checkPySpyAttach,
   ensurePythonTarget,
@@ -21,11 +22,13 @@ import {
   runCProfileCapture,
   runMemray,
   runPySpy,
+  runPythonGc,
   runTracemalloc,
 } from "../tools/python.js";
 import type { AsyncCommandHandle } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
 import type {
+  GcAnalysisResult,
   HistogramResult,
   MemoryProfile,
   MemoryTrace,
@@ -347,6 +350,25 @@ export class PythonProfiler {
       ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     return parseTracemallocSnapshot(stderr);
+  }
+
+  /**
+   * Generation counters and a live-object census via the stdlib gc module.
+   * The wrapper runs the target with an injected snippet that dumps
+   * `gc.get_stats()` plus object-type counts at exit.
+   */
+  async gcStats(
+    command: string[],
+    options: { timeout?: number } = {},
+  ): Promise<GcAnalysisResult> {
+    const { stderr } = await runPythonGc(command, {
+      timeout: options.timeout ?? this.config.timeout ?? 120000,
+      ...(this.config.toolPaths === undefined
+        ? {}
+        : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
+    return parsePythonGcStats(stderr);
   }
 
   /**
