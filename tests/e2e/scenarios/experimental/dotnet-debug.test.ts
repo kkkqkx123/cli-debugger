@@ -5,6 +5,9 @@
  * netcoredbg on PATH or an explicit DEBUGGER_E2E_DOTNET_ADAPTER launch
  * command. Skips gracefully when a component is missing so CI hosts
  * without .NET stay green.
+ *
+ * Covers the full core debug loop: launch with stop-on-entry, breakpoint
+ * hit, stack/locals inspection, expression evaluation and stepping.
  */
 
 import { describe, expect, it, beforeAll, afterAll } from "vitest";
@@ -23,6 +26,9 @@ const ADAPTER_COMMAND =
     : null);
 const DOTNET_SDK = hasCommand("dotnet");
 const RUNNABLE = ADAPTER_COMMAND !== null && DOTNET_SDK;
+
+// 1-based source line of `total = Add(total, i);` inside the loop body.
+const LOOP_LINE = 10;
 
 let workDir: string | null = null;
 let programDll: string | null = null;
@@ -92,7 +98,7 @@ async function buildProgram(): Promise<string | null> {
 }
 
 describe.skipIf(!RUNNABLE)("Experimental protocol E2E (dotnet, hosted adapter)", () => {
-  it("launches a console program through a hosted adapter", async () => {
+  it("launches with stop-on-entry and drives the breakpoint loop", async () => {
     programDll = await buildProgram();
     if (programDll === null) {
       console.log("dotnet adapter e2e skipped: build failed");
@@ -109,6 +115,9 @@ describe.skipIf(!RUNNABLE)("Experimental protocol E2E (dotnet, hosted adapter)",
         type: "coreclr",
         request: "launch",
         program: programDll,
+        // Pause at the entry point so the breakpoint is in place before
+        // the loop body starts running.
+        stopOnEntry: true,
       },
     } as unknown as DebugConfig);
     try {
@@ -117,9 +126,35 @@ describe.skipIf(!RUNNABLE)("Experimental protocol E2E (dotnet, hosted adapter)",
 
       const threads = await client.threads();
       expect(threads.length).toBeGreaterThan(0);
+      const threadId = threads[0]!.id;
 
-      const version = await client.version();
-      expect(version.runtimeName).toBe("dotnet");
+      // Install the breakpoint while the target is paused on entry.
+      const sourcePath = join(workDir!, "Program.cs");
+      const breakpointId = await client.setBreakpoint(`${sourcePath}:${LOOP_LINE}`);
+      expect(breakpointId).toBeTruthy();
+
+      // Resume from entry and wait for the breakpoint stop.
+      const stopPromise = client.waitForStopEvent(30000);
+      await client.resume(threadId);
+      const stopEvent = await stopPromise;
+      expect(stopEvent).not.toBeNull();
+
+      // The debugger must be paused with a stack and locals available.
+      const frames = await client.stack(threadId);
+      expect(frames.length).toBeGreaterThan(0);
+      const locals = await client.locals(threadId, 0);
+      expect(locals.length).toBeGreaterThan(0);
+
+      // Evaluate a loop variable at the breakpoint.
+      const evalResult = await client.eval("total", threadId, 0);
+      expect(typeof evalResult.value).toBe("string");
+      expect((evalResult.value as string).length).toBeGreaterThan(0);
+
+      // Step over one statement and stop again.
+      const stepPromise = client.waitForStopEvent(30000);
+      await client.stepOver(threadId);
+      const stepEvent = await stepPromise;
+      expect(stepEvent).not.toBeNull();
     } finally {
       await client.close().catch(() => undefined);
     }

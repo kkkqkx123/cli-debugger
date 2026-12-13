@@ -35,6 +35,17 @@ export async function connect(client: BaseDAPClient): Promise<void> {
     client.hostedAdapter = await startHostedAdapter(hosting, {
       adapterName: client.adapterConfig.name,
     });
+    client.hostedAdapter.onExit(() => {
+      // The adapter died mid-session: fail fast and release the transport.
+      // close() stays safe to call afterwards (stop() is idempotent and
+      // the transport reference is already cleared here).
+      client.connected = false;
+      const transport = client.transport;
+      client.transport = null;
+      if (transport !== null) {
+        void transport.close().catch(() => undefined);
+      }
+    });
   }
 
   const transport = new DAPTransport(
@@ -57,6 +68,15 @@ export async function connect(client: BaseDAPClient): Promise<void> {
   client.transport = transport;
 
   try {
+    // Register the initialized listener BEFORE the initialize request: some
+    // adapters (e.g. rdbg) emit the event immediately after the initialize
+    // response, before the launch/attach request is even sent. Registering
+    // it late loses the event and turns the handshake into an opaque
+    // timeout on conforming adapters.
+    const initializedPromise = new Promise<void>((resolve) => {
+      transport.onEvent("initialized", () => resolve());
+    });
+
     // Step 1: Initialize
     const initResponse = await transport.sendRequest("initialize", {
       clientID: "cli-debugger-sdk",
@@ -110,7 +130,7 @@ export async function connect(client: BaseDAPClient): Promise<void> {
           ),
         client.config.timeout,
       );
-      transport.onEvent("initialized", () => finish(resolve));
+      void initializedPromise.then(() => finish(resolve));
       transport
         .sendRequest(launchRequest, {
           ...client.adapterConfig.launchConfig,

@@ -24,6 +24,7 @@ import type {
   DlvVariable,
   DlvDeferredCall,
   DlvCheckpoint,
+  DlvCommandResult,
   DlvLoadConfig,
   DlvFilterKind,
 } from "./types.js";
@@ -367,6 +368,20 @@ export class DlvClient implements ExtendedDebugProtocol {
     this.pendingStopKind = "step";
     this.lastStopSignature = undefined;
     await debuggerApi.stepOut(this.rpc, goroutineId);
+  }
+
+  /**
+   * Call function injection (`call` RPC).
+   *
+   * Executes an arbitrary expression in the target goroutine. Best-effort
+   * by design: Delve injects the call into the running target, which can
+   * leave it in an unexpected state (see docs/dlv/execution.md). Requires
+   * a suspended goroutine.
+   */
+  async callFunction(expr: string, threadId?: string, unsafe = false): Promise<DlvCommandResult> {
+    this.ensureConnected();
+    const goroutineId = threadId !== undefined ? parseInt(threadId, 10) : undefined;
+    return debuggerApi.callFunction(this.rpc, expr, goroutineId, unsafe);
   }
 
   // ==================== Breakpoint Management ====================

@@ -18,13 +18,39 @@ export async function listBreakpoints(rpc: DlvRpcClient): Promise<DlvBreakpoint[
 }
 
 /**
+ * Composite argument of Delve's RPCServer.CreateBreakpoint (Delve 1.25+).
+ * Sending a bare breakpoint decodes into a zero-value Breakpoint on the
+ * server side and the debugger reports "breakpoint N can not be enabled".
+ */
+export interface DlvCreateBreakpointIn {
+  Breakpoint: DlvCreateBreakpointParams;
+  LocExpr?: string;
+  SubstitutePathRules?: string[][];
+  Suspended?: boolean;
+}
+
+/**
  * Create a new breakpoint
  */
 export async function createBreakpoint(
   rpc: DlvRpcClient,
   params: DlvCreateBreakpointParams,
 ): Promise<DlvBreakpoint> {
-  return rpc.call<DlvBreakpoint>("RPCServer.CreateBreakpoint", [params]);
+  const arg: DlvCreateBreakpointIn = {
+    Breakpoint: params,
+    LocExpr: "",
+    SubstitutePathRules: [],
+    Suspended: false,
+  };
+  const result = await rpc.call<DlvBreakpoint | { Breakpoint?: DlvBreakpoint }>(
+    "RPCServer.CreateBreakpoint",
+    [arg],
+  );
+  // Delve 1.25+ wraps the reply in CreateBreakpointOut{Breakpoint}; older
+  // versions returned the breakpoint directly.
+  return (result && typeof result === "object" && "Breakpoint" in result && result.Breakpoint)
+    ? result.Breakpoint
+    : (result as DlvBreakpoint);
 }
 
 /**
@@ -121,7 +147,10 @@ export async function amendBreakpoint(
   rpc: DlvRpcClient,
   breakpoint: DlvBreakpoint,
 ): Promise<DlvBreakpoint> {
-  return rpc.call<DlvBreakpoint>("RPCServer.AmendBreakpoint", [breakpoint]);
+  // Delve 1.25+ expects an AmendBreakpointIn wrapper around the breakpoint.
+  return rpc.call<DlvBreakpoint>("RPCServer.AmendBreakpoint", [
+    { Breakpoint: breakpoint },
+  ]);
 }
 
 /**

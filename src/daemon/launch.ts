@@ -15,6 +15,8 @@ import type { DebugConfig } from "../types/config.js";
 import { isLoopbackHost } from "../types/config.js";
 import type { TargetController, TargetOutputLine } from "./backend.js";
 import { resolveCdpPort } from "../protocol/js-debug/adapter.js";
+import { hostingFromDebugConfig } from "../protocol/dap/hosting.js";
+import { APIError } from "../protocol/errors.js";
 
 /** Launch configuration error */
 export class LaunchError extends Error {
@@ -301,6 +303,23 @@ export function suggestLaunchCommand(protocol: string): string {
 }
 
 /**
+ * Whether the DAP client will spawn the adapter itself via a valid
+ * `adapterHosting` section. A malformed section is converted into a
+ * LaunchError so invalid input fails fast at launch time instead of
+ * surfacing later during the DAP handshake.
+ */
+function hasHostedAdapter(config: DebugConfig): boolean {
+  try {
+    return hostingFromDebugConfig(config) !== undefined;
+  } catch (err) {
+    if (err instanceof APIError) {
+      throw new LaunchError("invalid_adapter_hosting", err.message);
+    }
+    throw err;
+  }
+}
+
+/**
  * Build a launch spec for the configured protocol.
  * Custom commands support placeholders for host, port, program and args.
  * @param config - Session configuration
@@ -322,9 +341,15 @@ export function buildLaunchSpec(config: DebugConfig): LaunchSpec | null {
   }
 
   if ((config.protocol === "dotnet" || config.protocol === "ruby" || config.protocol === "php") && config["launch"] !== false && !launchCommand) {
+    // A valid adapterHosting section makes the DAP client spawn the adapter
+    // itself, so the daemon can accept the session without launching a
+    // target process (the adapter hosts the program or attaches externally).
+    if (hasHostedAdapter(config)) {
+      return null;
+    }
     throw new LaunchError(
       "launch_unsupported",
-      `Protocol '${config.protocol}' does not manage local launch; start the adapter manually and connect with --no-launch --attach host:port, or provide --launch-command (example: ${suggestLaunchCommand(config.protocol)})`,
+      `Protocol '${config.protocol}' does not manage local launch; configure adapterHosting (command that starts the adapter), start the adapter manually and connect with --no-launch --attach host:port, or provide --launch-command (example: ${suggestLaunchCommand(config.protocol)})`,
     );
   }
 

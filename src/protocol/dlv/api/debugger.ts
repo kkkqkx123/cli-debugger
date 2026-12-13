@@ -177,7 +177,13 @@ export async function rewind(
 }
 
 /**
- * Call function (experimental)
+ * Call function injection (`call` RPC).
+ *
+ * Executes an arbitrary expression in the target process; Delve may inject
+ * a function call into the running goroutine. Documented as best-effort
+ * with caveats in docs/dlv/execution.md: injection can leave the target in
+ * an unexpected state, so callers should treat failures as recoverable
+ * session errors, not protocol faults.
  */
 export async function callFunction(
   rpc: DlvRpcClient,
@@ -190,6 +196,15 @@ export async function callFunction(
     expr,
     goroutineID: goroutineId,
     unsafeCall: unsafe,
+    // Delve 1.25+ rejects call commands with a nil ReturnInfoLoadConfig;
+    // mirror the defaults used by the delve CLI for return values.
+    ReturnInfoLoadConfig: {
+      followPointers: true,
+      maxVariableRecurse: 1,
+      maxStringLen: 64,
+      maxArrayValues: 64,
+      maxStructFields: -1,
+    },
   };
   return command(rpc, params);
 }

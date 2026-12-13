@@ -107,3 +107,16 @@ export function isEventPushCapable(client: unknown): client is EventPushCapable 
 
 /** Plugin factory function type */
 export type ProtocolFactory = (config: DebugConfig) => DebugProtocol;
+
+/** Release maturity of a protocol implementation */
+export type ProtocolMaturity = "stable" | "experimental";
+
+/**
+ * Optional registration metadata describing how mature a protocol
+ * implementation is. Experimental protocols warn users that behavior
+ * may change without a major release.
+ */
+export interface ProtocolMetadata {
+  /** Maturity level; defaults to "stable" when omitted */
+  maturity?: ProtocolMaturity;
+}

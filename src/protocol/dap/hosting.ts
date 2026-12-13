@@ -1,11 +1,12 @@
 /**
  * DAP adapter hosting
  *
- * Experimental protocol clients (dotnet, ruby, php) historically required
- * the debug adapter to be started externally. Hosting lets the client own
- * the adapter lifecycle: spawn it with command/args/env, wait for the
- * listening port ({port} tokens in the command line are replaced) and
- * stop it when the debug session closes.
+ * Protocol clients (dotnet, ruby, php) attach to a DAP adapter over TCP.
+ * Hosting lets the client own the adapter lifecycle: spawn it with
+ * command/args/env, wait for the listening port ({port} tokens in the
+ * command line and env values are replaced) and stop it when the debug
+ * session closes. An exit callback lets the session layer react when the
+ * adapter dies mid-session.
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -19,19 +20,49 @@ export interface DAPAdapterHostingConfig {
   command: string[];
   /** Port the adapter listens on (defaults to config.port) */
   port: number;
-  /** Extra environment variables for the adapter process */
+  /**
+   * Extra environment variables for the adapter process. String values are
+   * passed through; numbers and booleans are stringified so an adapter
+   * option like `PORT: 4711` is not silently dropped. `{port}` tokens in
+   * values are replaced with the listening port.
+   */
   env?: Record<string, string>;
   /** Milliseconds to wait for the port (default 10000) */
   waitFor?: number;
+  /** Per-attempt TCP probe timeout in milliseconds (default 500) */
+  probeTimeoutMs?: number;
+  /** Port polling interval in milliseconds (default 100) */
+  pollIntervalMs?: number;
+  /**
+   * Verify the port speaks DAP (a minimal initialize handshake) before
+   * considering the adapter ready, so a port bound by an unrelated process
+   * is not mistaken for a ready adapter. Opt-in (default false): the probe
+   * connection is destroyed after the reply, which some single-connection
+   * adapters may treat as a client disconnect.
+   */
+  verifyHandshake?: boolean;
 }
+
+/** Callback invoked when the hosted adapter process exits */
+export type HostedAdapterExitHandler = (
+  code: number | null,
+  signal: string | null,
+) => void;
 
 /** Handle for a hosted adapter process */
 export interface HostedAdapterHandle {
   child: ChildProcess;
   port: number;
+  /** Register a callback fired when the adapter process exits */
+  onExit(handler: HostedAdapterExitHandler): void;
   /** Terminate the adapter (SIGTERM then SIGKILL) */
   stop(): Promise<void>;
 }
+
+/** Grace period before escalating SIGTERM to SIGKILL */
+const TERM_GRACE_MS = 1000;
+/** Final wait after SIGKILL before giving up (best-effort shutdown) */
+const KILL_GRACE_MS = 1000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -72,9 +103,24 @@ export function hostingFromDebugConfig(
     typeof envRecord === "object" && envRecord !== null && !Array.isArray(envRecord)
       ? Object.fromEntries(
           Object.entries(envRecord as Record<string, unknown>)
-            .filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+            .filter(
+              (entry): entry is [string, string | number | boolean] =>
+                typeof entry[1] === "string" ||
+                typeof entry[1] === "number" ||
+                typeof entry[1] === "boolean",
+            )
+            .map(([key, value]) => [key, String(value)]),
         )
       : undefined;
+  const probeTimeoutMs =
+    typeof record["probeTimeoutMs"] === "number" && record["probeTimeoutMs"] > 0
+      ? record["probeTimeoutMs"]
+      : undefined;
+  const pollIntervalMs =
+    typeof record["pollIntervalMs"] === "number" && record["pollIntervalMs"] > 0
+      ? record["pollIntervalMs"]
+      : undefined;
+  const verifyHandshake = record["verifyHandshake"] === true;
   return {
     command: command.map((entry) => String(entry)),
     port,
@@ -83,14 +129,17 @@ export function hostingFromDebugConfig(
       typeof record["waitFor"] === "number" && record["waitFor"] > 0
         ? record["waitFor"]
         : 10000,
+    ...(probeTimeoutMs === undefined ? {} : { probeTimeoutMs }),
+    ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
+    ...(verifyHandshake ? { verifyHandshake: true } : {}),
   };
 }
 
 /** Probe whether a TCP port accepts connections */
-function probePort(port: number, host: string): Promise<boolean> {
+function probePort(port: number, host: string, timeoutMs: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = net.connect({ port, host });
-    socket.setTimeout(500);
+    socket.setTimeout(timeoutMs);
     socket.once("connect", () => {
       socket.destroy();
       resolve(true);
@@ -106,9 +155,63 @@ function probePort(port: number, host: string): Promise<boolean> {
   });
 }
 
-/** Substitute {port} tokens in the adapter command line */
-function resolveCommand(command: string[], port: number): string[] {
-  return command.map((entry) => entry.replaceAll("{port}", String(port)));
+/**
+ * Verify that the port speaks DAP by sending a minimal initialize request
+ * and waiting for any Content-Length framed reply. This distinguishes a
+ * real adapter from an unrelated process that merely bound the port.
+ *
+ * Note: the probe connection is destroyed after the reply, which some
+ * single-connection adapters may treat as a client disconnect; therefore
+ * the check is opt-in (verifyHandshake, default false).
+ */
+function verifyDapHandshake(port: number, host: string, timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ port, host });
+    const timer = setTimeout(() => {
+      socket.destroy();
+      resolve(false);
+    }, timeoutMs);
+    let buffer = Buffer.alloc(0);
+    let settled = false;
+    const finish = (result: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(result);
+    };
+    socket.on("connect", () => {
+      const init = JSON.stringify({
+        seq: 1,
+        type: "request",
+        command: "initialize",
+        arguments: {
+          clientID: "cli-debugger-hosting-probe",
+          clientName: "CLI Debugger hosting probe",
+          adapterID: "probe",
+          locale: "en",
+          linesStartAt1: true,
+          columnsStartAt1: true,
+          pathFormat: "path",
+        },
+      });
+      socket.write(`Content-Length: ${Buffer.byteLength(init)}\r\n\r\n${init}`);
+    });
+    socket.on("data", (chunk: Buffer) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      // Any framed DAP message proves the port speaks DAP.
+      if (buffer.indexOf("\r\n\r\n") >= 0) {
+        finish(true);
+      }
+    });
+    socket.on("error", () => finish(false));
+    socket.on("close", () => finish(false));
+  });
+}
+
+/** Substitute {port} tokens in the adapter command line and env values */
+function resolveTokens(value: string, port: number): string {
+  return value.replaceAll("{port}", String(port));
 }
 
 /** Spawn the adapter and wait for its listening port */
@@ -117,11 +220,75 @@ export async function startHostedAdapter(
   options: { host?: string; adapterName?: string } = {},
 ): Promise<HostedAdapterHandle> {
   const adapterName = options.adapterName ?? "dap";
-  const command = resolveCommand(hosting.command, hosting.port);
+  const port = hosting.port;
+  const command = hosting.command.map((entry) => resolveTokens(entry, port));
   const child = spawn(command[0] ?? "", command.slice(1), {
-    env: { ...process.env, ...(hosting.env ?? {}) },
+    env: {
+      ...process.env,
+      ...Object.fromEntries(
+        Object.entries(hosting.env ?? {}).map(([key, value]) => [
+          key,
+          resolveTokens(value, port),
+        ]),
+      ),
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
+
+  // Drain stdout so a chatty adapter cannot fill the pipe buffer and
+  // block writing to its own stdout; the data itself is discarded.
+  child.stdout?.on("data", () => undefined);
+
+  // Spawn failures (e.g. ENOENT) surface here instead of as an
+  // uncaughtException; the polling loop converts them into a
+  // ConnectionError carrying the real cause.
+  const spawnState: { failure: Error | null } = { failure: null };
+  child.on("error", (err: Error) => {
+    spawnState.failure = err;
+  });
+
+  // Notify exit handlers when the adapter process dies. Handlers are
+  // one-shot: the adapter can only exit once.
+  const exitHandlers: HostedAdapterExitHandler[] = [];
+  child.on("exit", (code: number | null, signal: string | null) => {
+    for (const handler of exitHandlers.splice(0)) {
+      try {
+        handler(code, signal);
+      } catch {
+        // A handler failure must not break shutdown bookkeeping.
+      }
+    }
+  });
+
+  const handle: HostedAdapterHandle = {
+    child,
+    port,
+    onExit(handler: HostedAdapterExitHandler): void {
+      exitHandlers.push(handler);
+    },
+    stop: async (): Promise<void> => {
+      if (child.exitCode !== null || child.signalCode !== null || child.killed) {
+        return;
+      }
+      child.kill("SIGTERM");
+      const exited = await Promise.race([
+        new Promise<boolean>((resolve) => child.once("exit", () => resolve(true))),
+        sleep(TERM_GRACE_MS).then(() => false),
+      ]);
+      if (!exited) {
+        child.kill("SIGKILL");
+        await Promise.race([
+          new Promise<void>((resolve) => child.once("exit", () => resolve())),
+          sleep(KILL_GRACE_MS),
+        ]);
+        // Best-effort boundary: a process surviving SIGKILL plus the
+        // grace window is left to the OS; shutdown must not hang.
+      }
+    },
+  };
+
+  // Keep a small tail of stderr for error context (adapter startup
+  // failures usually explain themselves on stderr).
   const stderrTail: string[] = [];
   child.stderr?.on("data", (chunk: Buffer) => {
     stderrTail.push(chunk.toString("utf8"));
@@ -129,24 +296,6 @@ export async function startHostedAdapter(
       stderrTail.shift();
     }
   });
-
-  const stop = async (): Promise<void> => {
-    if (child.exitCode !== null || child.killed) {
-      return;
-    }
-    child.kill("SIGTERM");
-    const exited = await Promise.race([
-      new Promise<boolean>((resolve) => child.once("exit", () => resolve(true))),
-      sleep(500).then(() => false),
-    ]);
-    if (!exited) {
-      child.kill("SIGKILL");
-      await Promise.race([
-        new Promise<void>((resolve) => child.once("exit", () => resolve())),
-        sleep(500),
-      ]);
-    }
-  };
 
   const fail = (message: string): APIError =>
     new APIError(
@@ -161,8 +310,17 @@ export async function startHostedAdapter(
       },
     );
 
-  const deadline = Date.now() + (hosting.waitFor ?? 10000);
+  const probeTimeoutMs = hosting.probeTimeoutMs ?? 500;
+  const pollIntervalMs = hosting.pollIntervalMs ?? 100;
+  const waitFor = hosting.waitFor ?? 10000;
+  const deadline = Date.now() + waitFor;
   while (Date.now() < deadline) {
+    if (spawnState.failure !== null) {
+      void child.removeAllListeners();
+      throw fail(
+        `Hosted adapter '${adapterName}' failed to spawn: ${spawnState.failure.message}`,
+      );
+    }
     if (child.exitCode !== null) {
       // Deliberately not stopped via stop(): the process is already gone.
       void child.removeAllListeners();
@@ -170,14 +328,24 @@ export async function startHostedAdapter(
         `Hosted adapter '${adapterName}' exited early with code ${child.exitCode}`,
       );
     }
-    if (await probePort(hosting.port, options.host ?? "127.0.0.1")) {
-      return { child, port: hosting.port, stop };
+    if (await probePort(port, options.host ?? "127.0.0.1", probeTimeoutMs)) {
+      // An unrelated process may have bound the port; when requested,
+      // confirm the endpoint actually speaks DAP before declaring ready.
+      if (!hosting.verifyHandshake || (await verifyDapHandshake(port, options.host ?? "127.0.0.1", probeTimeoutMs))) {
+        return handle;
+      }
     }
-    await sleep(100);
+    await sleep(pollIntervalMs);
   }
-  await stop();
+  if (spawnState.failure !== null) {
+    void child.removeAllListeners();
+    throw fail(
+      `Hosted adapter '${adapterName}' failed to spawn: ${spawnState.failure.message}`,
+    );
+  }
+  await handle.stop();
   throw fail(
-    `Hosted adapter '${adapterName}' did not open port ${hosting.port} within ${hosting.waitFor ?? 10000}ms`,
+    `Hosted adapter '${adapterName}' did not open port ${port} within ${waitFor}ms`,
   );
 }
 

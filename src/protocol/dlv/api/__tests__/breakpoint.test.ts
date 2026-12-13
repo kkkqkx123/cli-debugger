@@ -61,7 +61,28 @@ describe("breakpoint API", () => {
   });
 
   describe("createBreakpoint", () => {
-    it("should call RPCServer.CreateBreakpoint with params", async () => {
+    it("should call RPCServer.CreateBreakpoint with a composite In argument", async () => {
+      const bp = createMockBreakpoint();
+      mockRpc.call.mockResolvedValue({ Breakpoint: bp });
+
+      const result = await breakpointApi.createBreakpoint(mockRpc.rpc, {
+        file: "main.go",
+        line: 10,
+      });
+
+      expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.CreateBreakpoint", [
+        {
+          Breakpoint: { file: "main.go", line: 10 },
+          LocExpr: "",
+          SubstitutePathRules: [],
+          Suspended: false,
+        },
+      ]);
+      // Delve 1.25+ wraps the reply in CreateBreakpointOut{Breakpoint}.
+      expect(result).toEqual(bp);
+    });
+
+    it("should keep compatibility with the bare-breakpoint reply format", async () => {
       const bp = createMockBreakpoint();
       mockRpc.call.mockResolvedValue(bp);
 
@@ -70,9 +91,6 @@ describe("breakpoint API", () => {
         line: 10,
       });
 
-      expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.CreateBreakpoint", [
-        { file: "main.go", line: 10 },
-      ]);
       expect(result).toEqual(bp);
     });
   });
@@ -80,7 +98,7 @@ describe("breakpoint API", () => {
   describe("createBreakpointAtLocation", () => {
     it("should create breakpoint at file:line", async () => {
       const bp = createMockBreakpoint();
-      mockRpc.call.mockResolvedValue(bp);
+      mockRpc.call.mockResolvedValue({ Breakpoint: bp });
 
       const result = await breakpointApi.createBreakpointAtLocation(
         mockRpc.rpc,
@@ -89,25 +107,35 @@ describe("breakpoint API", () => {
       );
 
       expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.CreateBreakpoint", [
-        { file: "main.go", line: 10, Cond: "" },
+        {
+          Breakpoint: { file: "main.go", line: 10, Cond: "" },
+          LocExpr: "",
+          SubstitutePathRules: [],
+          Suspended: false,
+        },
       ]);
       expect(result).toEqual(bp);
     });
 
     it("should create breakpoint with a hit condition", async () => {
       const bp = createMockBreakpoint();
-      mockRpc.call.mockResolvedValue(bp);
+      mockRpc.call.mockResolvedValue({ Breakpoint: bp });
 
       await breakpointApi.createBreakpointAtLocation(mockRpc.rpc, "main.go", 10, undefined, 3);
 
       expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.CreateBreakpoint", [
-        { file: "main.go", line: 10, Cond: "", HitCond: "== 3" },
+        {
+          Breakpoint: { file: "main.go", line: 10, Cond: "", HitCond: "== 3" },
+          LocExpr: "",
+          SubstitutePathRules: [],
+          Suspended: false,
+        },
       ]);
     });
 
     it("should create breakpoint with condition", async () => {
       const bp = createMockBreakpoint();
-      mockRpc.call.mockResolvedValue(bp);
+      mockRpc.call.mockResolvedValue({ Breakpoint: bp });
 
       const result = await breakpointApi.createBreakpointAtLocation(
         mockRpc.rpc,
@@ -117,7 +145,12 @@ describe("breakpoint API", () => {
       );
 
       expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.CreateBreakpoint", [
-        { file: "main.go", line: 10, Cond: "x > 0" },
+        {
+          Breakpoint: { file: "main.go", line: 10, Cond: "x > 0" },
+          LocExpr: "",
+          SubstitutePathRules: [],
+          Suspended: false,
+        },
       ]);
       expect(result).toEqual(bp);
     });
@@ -126,7 +159,7 @@ describe("breakpoint API", () => {
   describe("createBreakpointAtFunction", () => {
     it("should create breakpoint at function", async () => {
       const bp = createMockBreakpoint({ functionName: "main.main" });
-      mockRpc.call.mockResolvedValue(bp);
+      mockRpc.call.mockResolvedValue({ Breakpoint: bp });
 
       const result = await breakpointApi.createBreakpointAtFunction(
         mockRpc.rpc,
@@ -134,14 +167,19 @@ describe("breakpoint API", () => {
       );
 
       expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.CreateBreakpoint", [
-        { functionName: "main.main", Cond: "" },
+        {
+          Breakpoint: { functionName: "main.main", Cond: "" },
+          LocExpr: "",
+          SubstitutePathRules: [],
+          Suspended: false,
+        },
       ]);
       expect(result).toEqual(bp);
     });
 
     it("should create breakpoint at function with condition", async () => {
       const bp = createMockBreakpoint({ functionName: "main.main" });
-      mockRpc.call.mockResolvedValue(bp);
+      mockRpc.call.mockResolvedValue({ Breakpoint: bp });
 
       const result = await breakpointApi.createBreakpointAtFunction(
         mockRpc.rpc,
@@ -150,7 +188,12 @@ describe("breakpoint API", () => {
       );
 
       expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.CreateBreakpoint", [
-        { functionName: "main.main", Cond: "x == 1" },
+        {
+          Breakpoint: { functionName: "main.main", Cond: "x == 1" },
+          LocExpr: "",
+          SubstitutePathRules: [],
+          Suspended: false,
+        },
       ]);
       expect(result).toEqual(bp);
     });
@@ -159,7 +202,7 @@ describe("breakpoint API", () => {
   describe("createBreakpointAtAddress", () => {
     it("should create breakpoint at address", async () => {
       const bp = createMockBreakpoint({ addr: 0x1000 });
-      mockRpc.call.mockResolvedValue(bp);
+      mockRpc.call.mockResolvedValue({ Breakpoint: bp });
 
       const result = await breakpointApi.createBreakpointAtAddress(
         mockRpc.rpc,
@@ -167,7 +210,12 @@ describe("breakpoint API", () => {
       );
 
       expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.CreateBreakpoint", [
-        { addr: 0x1000, Cond: "" },
+        {
+          Breakpoint: { addr: 0x1000, Cond: "" },
+          LocExpr: "",
+          SubstitutePathRules: [],
+          Suspended: false,
+        },
       ]);
       expect(result).toEqual(bp);
     });
@@ -176,7 +224,7 @@ describe("breakpoint API", () => {
   describe("createTracepoint", () => {
     it("should create tracepoint", async () => {
       const bp = createMockBreakpoint({ tracepoint: true });
-      mockRpc.call.mockResolvedValue(bp);
+      mockRpc.call.mockResolvedValue({ Breakpoint: bp });
 
       const result = await breakpointApi.createTracepoint(
         mockRpc.rpc,
@@ -185,7 +233,12 @@ describe("breakpoint API", () => {
       );
 
       expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.CreateBreakpoint", [
-        { file: "main.go", line: 10, tracepoint: true },
+        {
+          Breakpoint: { file: "main.go", line: 10, tracepoint: true },
+          LocExpr: "",
+          SubstitutePathRules: [],
+          Suspended: false,
+        },
       ]);
       expect(result).toEqual(bp);
     });
@@ -216,13 +269,15 @@ describe("breakpoint API", () => {
   });
 
   describe("amendBreakpoint", () => {
-    it("should amend breakpoint", async () => {
+    it("should amend breakpoint with a composite In argument", async () => {
       const bp = createMockBreakpoint({ disabled: true });
       mockRpc.call.mockResolvedValue(bp);
 
       const result = await breakpointApi.amendBreakpoint(mockRpc.rpc, bp);
 
-      expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.AmendBreakpoint", [bp]);
+      expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.AmendBreakpoint", [
+        { Breakpoint: bp },
+      ]);
       expect(result).toEqual(bp);
     });
   });

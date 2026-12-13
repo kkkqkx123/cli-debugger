@@ -1,5 +1,7 @@
 # Delve 断点管理
 
+> Delve 1.25+ 兼容性：`RPCServer.CreateBreakpoint` / `AmendBreakpoint` 的参数改为复合结构（`CreateBreakpointIn{Breakpoint, LocExpr, SubstitutePathRules, Suspended}`），响应包装在 `CreateBreakpointOut{Breakpoint}` 中；`call` 命令要求非空的 `ReturnInfoLoadConfig`。协议层已在 `src/protocol/dlv/api/breakpoint.ts` 与 `api/debugger.ts` 中适配（新旧 delve 版本均兼容），实测记录见 `docs/plan/active/2026-12-13-experimental-protocols-formalization-plan.md` 第 6 节。
+
 ## break - 设置断点
 
 在指定位置设置断点，支持命名、多种位置指定方式和条件断点。

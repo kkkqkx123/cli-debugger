@@ -21,11 +21,13 @@
 | `lldb` | C/C++ | ✅ 完整支持 |
 | `debugpy` / `py-debug` | Python | ✅ 完整支持 |
 | `js-debug` | JavaScript / CDP | ✅ 完整支持 |
-| `dotnet` | C# / .NET | ⚠️ 实验性（最小 DAP 封装；支持 `adapterHosting` 适配器托管，有协议级 e2e 场景，缺件 skip） |
+| `dotnet` | C# / .NET | ⚠️ 实验性（DAP 封装 + `launchConfig` Zod 校验 + 运行时版本探测；支持 `adapterHosting` 托管与 daemon 托管会话，e2e 覆盖断点/恢复/栈帧/locals，缺件 skip） |
 | `ruby` | Ruby | ⚠️ 实验性（同上） |
 | `php` | PHP | ⚠️ 实验性（同上） |
 
-> 实验性协议支持适配器托管：在 `DebugConfig` 上传 `adapterHosting`（`command`/`env`/`port`/`waitFor`，命令行支持 `{port}` 占位符），客户端会在连接前拉起适配器进程、等待端口就绪并在会话关闭时回收。协议级 e2e 见 `tests/e2e/scenarios/experimental/`（dotnet/ruby/php）与 `tests/e2e/scenarios/native/lldb-languages.test.ts`（swift/rust/objc），全部探测优先、缺件 skip。
+> 实验性协议支持适配器托管：在 `DebugConfig` 上传 `adapterHosting`（`command`/`env`/`port`/`waitFor`/`probeTimeoutMs`/`pollIntervalMs`/`verifyHandshake`，命令行与 env 值均支持 `{port}` 占位符，非字符串 env 值会转换为字符串），客户端会在连接前拉起适配器进程、等待端口就绪（spawn 失败如 ENOENT 会立即以真实原因报错）、监控适配器中途退出并在会话关闭时回收。`verifyHandshake: true` 会在端口就绪后追加一次最小 DAP initialize 探测以排除无关进程占用端口（默认关闭：探测连接用后即断，部分单连接适配器如 `rdbg --open` 可能视为客户端断开）。daemon 对这三个协议接受带合法 `adapterHosting` 的托管会话（不再一律拒绝 launch）。协议级 e2e 见 `tests/e2e/scenarios/experimental/`（dotnet/ruby/php）与 `tests/e2e/scenarios/native/lldb-languages.test.ts`（swift/rust/objc），全部探测优先、缺件 skip。
+>
+> 实验性协议在注册表携带 `maturity: "experimental"` 元数据：`dap debug dotnet|ruby|php` 建立会话时会输出实验性提示（stderr），SDK 可用 `isExperimentalProtocol(protocol)` 编程判断（见 `src/protocol/client.ts`）。正式化路线与工具链实测记录见 `docs/plan/active/2026-12-13-experimental-protocols-formalization-plan.md`（Go/Ruby e2e 已在真实工具链实测全绿）。注意：`rdbg --open` 模式下路径断点需要环境变量 `RUBY_DEBUG_LOCAL_FS_MAP`（本地同机可设为 `/:/`），否则 rdbg 拒绝一切路径断点。
 
 ## 项目结构
 

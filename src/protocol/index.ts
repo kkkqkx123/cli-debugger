@@ -16,7 +16,12 @@ export type { VersionInfo, Capabilities } from "../types/metadata.js";
 export type { DebugConfig } from "../types/config.js";
 
 // Protocol interface and factory
-export type { DebugProtocol, ProtocolFactory } from "./base.js";
+export type {
+  DebugProtocol,
+  ProtocolFactory,
+  ProtocolMetadata,
+  ProtocolMaturity,
+} from "./base.js";
 
 // Errors
 export {
@@ -33,10 +38,14 @@ export {
 // Client factory and registry
 export {
   registerProtocol,
+  registerProtocolLazy,
   unregisterProtocol,
   createClient,
   createClientWithoutConnect,
   getRegisteredProtocols,
+  getRegisteredProtocolsWithMaturity,
+  getProtocolMetadata,
+  isExperimentalProtocol,
   hasProtocol,
   getProtocolFactory,
   clearRegistry,
@@ -90,7 +99,9 @@ registerProtocol("dlv", (config) => new DlvClient(config));
 registerProtocol("lldb", (config) => new LLDBClient(config));
 registerProtocol("debugpy", (config) => new DebugPyClient(config));
 registerProtocol("py-debug", (config) => new DebugPyClient(config));
-registerProtocol("dotnet", (config) => new DotnetClient(config));
-registerProtocol("ruby", (config) => new RubyClient(config));
-registerProtocol("php", (config) => new PhpClient(config));
+// The three DAP-wrapper protocols below are experimental: minimal adapter
+// integration with a narrower tested surface than the stable protocols.
+registerProtocol("dotnet", (config) => new DotnetClient(config), { maturity: "experimental" });
+registerProtocol("ruby", (config) => new RubyClient(config), { maturity: "experimental" });
+registerProtocol("php", (config) => new PhpClient(config), { maturity: "experimental" });
 registerProtocol("js-debug", (config) => new JsDebugClient(config));

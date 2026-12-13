@@ -47,3 +47,6 @@ temp/
 # Python client artifacts (clients/python)
 __pycache__/
 *.pyc
+
+# Delve compiled debuggee binaries left by e2e runs
+tests/e2e/fixtures/go/__debug_bin*

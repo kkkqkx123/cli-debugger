@@ -261,6 +261,14 @@ describe("debugger API", () => {
   });
 
   describe("callFunction", () => {
+    const RETURN_INFO_LOAD_CONFIG = {
+      followPointers: true,
+      maxVariableRecurse: 1,
+      maxStringLen: 64,
+      maxArrayValues: 64,
+      maxStructFields: -1,
+    };
+
     it("should send call command", async () => {
       const state = createMockState();
       mockRpc.call.mockResolvedValue({ State: state });
@@ -268,7 +276,13 @@ describe("debugger API", () => {
       const result = await debuggerApi.callFunction(mockRpc.rpc, "foo()");
 
       expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.Command", [
-        { name: "call", expr: "foo()", goroutineID: undefined, unsafeCall: false },
+        {
+          name: "call",
+          expr: "foo()",
+          goroutineID: undefined,
+          unsafeCall: false,
+          ReturnInfoLoadConfig: RETURN_INFO_LOAD_CONFIG,
+        },
       ]);
       expect(result.State).toEqual(state);
     });
@@ -280,7 +294,13 @@ describe("debugger API", () => {
       const result = await debuggerApi.callFunction(mockRpc.rpc, "foo()", 1, true);
 
       expect(mockRpc.call).toHaveBeenCalledWith("RPCServer.Command", [
-        { name: "call", expr: "foo()", goroutineID: 1, unsafeCall: true },
+        {
+          name: "call",
+          expr: "foo()",
+          goroutineID: 1,
+          unsafeCall: true,
+          ReturnInfoLoadConfig: RETURN_INFO_LOAD_CONFIG,
+        },
       ]);
       expect(result.State).toEqual(state);
     });

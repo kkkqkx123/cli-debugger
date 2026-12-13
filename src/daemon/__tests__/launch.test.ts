@@ -209,6 +209,29 @@ describe("buildLaunchSpec", () => {
     }
   });
 
+  it("allows hosted adapters via adapterHosting for dotnet/ruby/php", () => {
+    for (const protocol of ["dotnet", "ruby", "php"]) {
+      const spec = buildLaunchSpec(base({
+        protocol,
+        program: "app",
+        adapterHosting: { command: ["adapter", "--port", "{port}"] },
+      }));
+      // The DAP client owns the adapter lifecycle; no daemon target.
+      expect(spec).toBeNull();
+    }
+  });
+
+  it("rejects malformed adapterHosting sections at launch time", () => {
+    expect(() => buildLaunchSpec(base({
+      protocol: "dotnet",
+      adapterHosting: { command: [] },
+    }))).toThrowError(/adapterHosting.command/);
+    expect(() => buildLaunchSpec(base({
+      protocol: "ruby",
+      adapterHosting: "nope",
+    }))).toThrowError(/adapterHosting/);
+  });
+
   it("allows custom launch commands and attach-only mode for dotnet/ruby/php", () => {
     for (const protocol of ["dotnet", "ruby", "php"]) {
       const custom = buildLaunchSpec(base({

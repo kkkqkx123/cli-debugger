@@ -562,7 +562,7 @@ LLDB 是功能最完整的协议实现，支持所有 ExtendedDebugProtocol 功�
 
 ### 直连适配器协议
 
-dotnet、ruby、php 协议默认不托管拉起：先手动启动适配器再做无拉起附加，或提供自定义拉起命令与透传配置对象。远端一律先做端口转发再以回环地址附加。
+dotnet、ruby、php 注册为实验性协议（`maturity: "experimental"`，CLI 建立会话时输出提示）。连接方式：先手动启动适配器再做无拉起附加，或提供自定义拉起命令与透传配置对象，或在 `DebugConfig` 上传 `adapterHosting` 由客户端托管拉起适配器。daemon 对这三种协议接受带合法 `adapterHosting` 的托管会话：托管拉起发生在 daemon 进程内的 DAP 建连路径上，daemon 自身不启动目标进程（`buildLaunchSpec` 返回 null）。三个协议均提供 `launchConfig` Zod 校验与运行时版本探测（`getDotnetVersion`/`getRubyVersion`/`getPhpVersion`）。远端一律先做端口转发再以回环地址附加；适配器托管仅支持本地进程。
 
 ### 远端与路径
 

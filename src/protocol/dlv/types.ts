@@ -256,6 +256,11 @@ export interface DlvCommandParams {
   threadID?: number;
   expr?: string;
   unsafeCall?: boolean;
+  /**
+   * Variable load configuration for call-injection return values. Delve
+   * 1.25+ rejects call commands with a nil ReturnInfoLoadConfig.
+   */
+  ReturnInfoLoadConfig?: DlvLoadConfig;
 }
 
 // ==================== API Parameter Types ====================
