@@ -7,6 +7,11 @@ import { APIError, ErrorType, ErrorCodes } from "../errors.js";
 import type { BaseDAPClient } from "./client.js";
 import { DAPTransport, type DAPEvent } from "./transport.js";
 import {
+  hostingFromDebugConfig,
+  startHostedAdapter,
+  stopHostedAdapter,
+} from "./hosting.js";
+import {
   handleStoppedEvent,
   handleContinuedEvent,
   handleOutputEvent,
@@ -20,6 +25,16 @@ import {
 export async function connect(client: BaseDAPClient): Promise<void> {
   if (client.connected) {
     return;
+  }
+
+  // Start a hosted adapter when adapterHosting is configured. A spawn or
+  // port-wait failure surfaces as a ConnectionError before any transport
+  // traffic; the handle is cleaned up in the failure path below.
+  const hosting = hostingFromDebugConfig(client.config);
+  if (hosting !== undefined) {
+    client.hostedAdapter = await startHostedAdapter(hosting, {
+      adapterName: client.adapterConfig.name,
+    });
   }
 
   const transport = new DAPTransport(
@@ -131,6 +146,9 @@ export async function connect(client: BaseDAPClient): Promise<void> {
   } catch (err) {
     await transport.close();
     client.transport = null;
+    const hosted = client.hostedAdapter;
+    client.hostedAdapter = null;
+    await stopHostedAdapter(hosted);
     throw err;
   }
 }
@@ -154,6 +172,9 @@ export async function close(client: BaseDAPClient): Promise<void> {
     client.transport = null;
     await transport.close();
   }
+  const hosted = client.hostedAdapter;
+  client.hostedAdapter = null;
+  await stopHostedAdapter(hosted);
   client.events.reset();
   client.breakpointMap.clear();
   client.breakpointSourceMap.clear();

@@ -6,6 +6,7 @@
  */
 
 import { PerfError, PerfErrorCode } from "../../errors.js";
+import { parsePprofTop } from "../go/pprof.js";
 import type { CpuHotSpot, CpuProfile } from "../../types/index.js";
 
 const VALID_TOOLS: readonly CpuProfile["tool"][] = [
@@ -187,4 +188,30 @@ export function parseCpuProfileInput(text: string, source = "CPU profile input")
     return fromJson(parsed, source);
   }
   return fromFolded(trimmed, source);
+}
+
+/**
+ * Parse a Go pprof diff input: CpuProfile JSON, folded stacks or
+ * `go tool pprof -top` text. The pprof top table is detected by its
+ * header markers first because folded parsing would otherwise swallow
+ * the `Duration: ... = N` header line as a stack row.
+ */
+export function parsePprofDiffInput(
+  text: string,
+  source = "pprof diff input",
+): CpuProfile {
+  if (/Showing nodes accounting for|flat\s+flat%/i.test(text)) {
+    const profile = parsePprofTop(text);
+    return {
+      tool: "go-pprof",
+      durationMs: profile.durationMs,
+      sampleCount: profile.foldedStacks.length,
+      foldedStacks: profile.foldedStacks,
+      hotSpots: profile.hotSpots.map((entry) => ({
+        symbol: entry.function,
+        percentage: entry.flatPercent,
+      })),
+    };
+  }
+  return parseCpuProfileInput(text, source);
 }

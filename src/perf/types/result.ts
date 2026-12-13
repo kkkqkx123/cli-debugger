@@ -80,6 +80,7 @@ export interface MemoryProfileResult {
     | "jmap"
     | "pprof"
     | "tracemalloc"
+    | "memray"
     | "async-profiler"
     | "cdp-heap"
     | "massif"

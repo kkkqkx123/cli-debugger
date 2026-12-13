@@ -42,6 +42,9 @@ export type PerfRequirement =
   | "gperftools"
   | "gprof"
   | "elfutils"
+  | "perf"
+  | "dotnet-dump"
+  | "dotnet-trace"
   | "bcc"
   | "bpftrace"
   | "php-ext:xdebug"
@@ -93,6 +96,7 @@ export const PERF_RESULT_KINDS = [
   "HistogramResult",
   "IoProfileResult",
   "JfrAnalysisResult",
+  "JfrEventsResult",
   "JvmInfo",
   "LockAnalysisResult",
   "LockProfile",
@@ -108,6 +112,7 @@ export const PERF_RESULT_KINDS = [
   "PerfStat",
   "ProfilerOutput",
   "PyStackTrace[]",
+  "SchedulerAnalysis",
   "SymbolQuality",
   "SymbolizedProfile",
   "SyscallSummary",

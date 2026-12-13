@@ -23,7 +23,9 @@ import {
 import { readCollapsedFile, runAsyncProfiler } from "../tools/async-profiler.js";
 import { ensureJvmTarget, runJdkTool } from "../tools/jdk.js";
 import type {
+  BenchmarkResult,
   CpuProfile,
+  JfrEventsResult,
   JfrSummary,
   LockProfile,
   MemoryProfile,
@@ -155,6 +157,67 @@ export class JvmProfiler {
                 : { toolPaths: this.config.toolPaths }),
               ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
+  }
+
+  /** Parse an existing .jfr file into event-level aggregation */
+  async jfrEvents(file: string): Promise<JfrEventsResult> {
+    const { printJfrEventsFile } = await import("../tools/jfr.js");
+    return printJfrEventsFile(file, undefined, {
+      ...(this.config.timeout === undefined ? {} : { timeout: this.config.timeout }),
+      ...(this.config.jdkHome === undefined ? {} : { jdkHome: this.config.jdkHome }),
+      ...(this.config.toolPaths === undefined ? {} : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
+  }
+
+  /** Run a user JMH command and parse its JSON/CSV result into a BenchmarkResult */
+  async jmh(
+    command: string[],
+    options: { timeout?: number; outputFile?: string } = {},
+  ): Promise<BenchmarkResult> {
+    if (command.length === 0) {
+      throw new PerfError(
+        PerfErrorCode.InvalidInput,
+        "jmh requires the benchmark command to run",
+        ["Pass the full JMH command, e.g. ['java', '-jar', 'benchmarks.jar', '-wi', '3'].",],
+      );
+    }
+    const { LocalCommandRunner } = await import("../runners/runner.js");
+    const { parseJmhResult } = await import("../parsers/jvm/jmh.js");
+    const runner = this.runner ?? new LocalCommandRunner();
+    const executable = command[0];
+    if (executable === undefined) {
+      throw new PerfError(
+        PerfErrorCode.InvalidInput,
+        "jmh requires an executable",
+        ["Pass a java command or a jmh launcher explicitly."],
+      );
+    }
+    const outputFile = options.outputFile ?? `/tmp/jmh-${Date.now()}.json`;
+    const hasResultFlag = command.slice(1).some(
+      (arg) => arg === "-rf" || arg.startsWith("--rf") || arg.startsWith("-rf="),
+    );
+    const args = hasResultFlag ? command.slice(1) : [...command.slice(1), "-rf", "json", "-rff", outputFile];
+    const result = await runner.run(executable, args, {
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      rawArgs: true,
+    });
+    if (result.exitCode !== 0) {
+      const detail = result.stderr.trim().split("\n").slice(0, 5).join("\n");
+      throw new PerfError(
+        PerfErrorCode.CommandFailed,
+        `JMH run failed${detail === "" ? "" : `: ${detail}`}`,
+        ["Run the JMH command standalone first; benchmarks can take minutes."],
+      );
+    }
+    let text: string;
+    try {
+      text = await fs.readFile(outputFile, "utf8");
+    } catch {
+      // No -rff file: fall back to parsing stdout (tabular/CSV export).
+      text = result.stdout;
+    }
+    return parseJmhResult(text, outputFile);
   }
 
   /** Start a JFR recording and dump it later (manual lifecycle) */

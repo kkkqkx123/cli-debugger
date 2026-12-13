@@ -36,6 +36,31 @@ P1 按 `plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md` 分阶�
 | `node.prof` | `node --prof` + `node --prof-process` | `CpuProfile` |
 | `ruby.callgrind` | ruby-prof callgrind printer | `CallProfile` |
 
+## P1 第二批与平台工具批次
+
+第二批次覆盖语言高频、.NET/Native 平台工具与 bcc/bpftrace 一级化，
+全部沿用配方表 + 解析器夹具 + dispatch 负向路径的一致性守护。
+
+| 能力 | 工具 | 结果 |
+| --- | --- | --- |
+| `python.memray` | memray run + flamegraph --json | `MemoryProfile` |
+| `python.tracemalloc` | `python -X tracemalloc` + atexit 快照 | `MemoryTrace` |
+| `php.trace` | Xdebug trace 模式（`.xt`） | `CallProfile` |
+| `jvm.jmh` | 用户 JMH 命令（JSON/CSV 自动探测） | `BenchmarkResult` |
+| `jvm.jfr.events` | `jfr print --json` 事件级聚合 | `JfrEventsResult` |
+| `go.pprof.diff` | pprof -top / folded / CpuProfile JSON 归一化 | `CpuDiffResult` |
+| `node.heap.diff` | V8 `.heapsnapshot` 聚合对比 | `HeapDiffResult` |
+| `dotnet.bench` | BenchmarkDotNet JSON / 命令 | `BenchmarkResult` |
+| `dotnet.gcdump.diff` | 两份 `.gcdump` 聚合对比 | `HeapDiffResult` |
+| `dotnet.sos` | dotnet-dump analyze（任意 SOS 命令） | `CommandResult` |
+| `dotnet.trace.providers` | dotnet-trace list-profiles | `string[]` |
+| `native.gprof` | gprof flat profile / gmon.out + 二进制 | `CallProfile` |
+| `native.perf.mem` | perf mem record/report | `CpuProfile` |
+| `native.perf.sched` | perf sched record/report | `SchedulerAnalysis` |
+| `native.eu-stack` / `native.pstack` | elfutils eu-stack / pstack(gstack) | `ThreadDump` |
+| `native.bpftrace` | bpftrace 脚本一级化（需 consent） | `CommandResult` |
+| `native.bcc` | BCC 工具目录探测 + 透传（需 consent） | `CommandResult` |
+
 ## 安全与运维
 
 高风险采集需同时满足配置开关与命令行确认。JMX 口令只接受环境变量与命令行，不进入配置文件、日志与报告。部署、环境变量、退出码与远端可达性约定见 `../guides/deployment.md`。

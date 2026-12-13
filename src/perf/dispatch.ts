@@ -34,6 +34,18 @@ const TARGET_FREE_CAPABILITIES: readonly string[] = [
   "go.benchstat",
   "node.prof",
   "ruby.callgrind",
+  "python.memray",
+  "python.tracemalloc",
+  "php.trace",
+  "jvm.jmh",
+  "jvm.jfr.events",
+  "go.pprof.diff",
+  "node.heap.diff",
+  "dotnet.bench",
+  "dotnet.gcdump.diff",
+  "dotnet.sos",
+  "dotnet.trace.providers",
+  "native.gprof",
   "ruby.memory",
   "ruby.instrument",
   "php.memory",
@@ -149,6 +161,24 @@ export const REMOTE_SUPPORT: Readonly<Record<string, RemoteSupport>> = {
   "ruby.instrument": { ssh: false, daemon: false, runner: false },
   "php.memory": { ssh: false, daemon: false, runner: false },
   "php.xdebug": { ssh: false, daemon: false, runner: false },
+  "php.trace": { ssh: false, daemon: false, runner: false },
+  "python.memray": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "python.tracemalloc": { ssh: true, daemon: true, runner: true },
+  "jvm.jmh": { ssh: false, daemon: false, runner: true },
+  "jvm.jfr.events": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "go.pprof.diff": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "node.heap.diff": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "dotnet.bench": { ssh: false, daemon: false, runner: true },
+  "dotnet.gcdump.diff": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "dotnet.sos": { ssh: true, daemon: true, runner: true },
+  "dotnet.trace.providers": { ssh: false, daemon: false, runner: true },
+  "native.gprof": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "native.perf.mem": { ssh: true, daemon: true, runner: true },
+  "native.perf.sched": { ssh: true, daemon: true, runner: true },
+  "native.eu-stack": { ssh: true, daemon: true, runner: true },
+  "native.pstack": { ssh: true, daemon: true, runner: true },
+  "native.bpftrace": { ssh: true, daemon: true, runner: true },
+  "native.bcc": { ssh: true, daemon: true, runner: true },
   "native.cachegrind": { ssh: false, daemon: false, runner: false },
   "native.helgrind": { ssh: false, daemon: false, runner: false },
 };
@@ -219,6 +249,9 @@ export interface DispatchOptions {
   server?: string;
   app?: string;
   command?: string[];
+  /** Extra arguments for tool integrations that pass through directly */
+  args?: string[];
+  script?: string;
   symbolize?: boolean;
   binary?: string;
   debuginfodUrl?: string;
@@ -562,6 +595,193 @@ export async function dispatchPerfCapability(
       const command = requireCommand(capabilityName, options);
       return analyzer.python.viztracer(command, {
         ...(options.out === undefined ? {} : { outputFile: options.out }),
+      });
+    }
+    case "python.memray": {
+      if (options.file !== undefined && options.file.trim() !== "") {
+        const { parseMemrayJson } = await import("./parsers/python/memray.js");
+        const text = await readRequiredText(capabilityName, "--file", options.file);
+        return parseMemrayJson(text, { file: options.file });
+      }
+      return analyzer.python.memray(requireCommand(capabilityName, options), {
+        ...(options.out === undefined ? {} : { outputFile: options.out }),
+      });
+    }
+    case "python.tracemalloc": {
+      return analyzer.python.tracemalloc(requireCommand(capabilityName, options));
+    }
+    case "php.trace": {
+      return analyzer.php.trace(requireCommand(capabilityName, options), {
+        ...(options.out === undefined ? {} : { outputDir: options.out }),
+      });
+    }
+    case "jvm.jmh": {
+      if (options.file !== undefined && options.file.trim() !== "") {
+        const { parseJmhResult } = await import("./parsers/jvm/jmh.js");
+        return parseJmhResult(
+          await readRequiredText(capabilityName, "--file", options.file),
+          options.file,
+        );
+      }
+      return analyzer.jvm.jmh(requireCommand(capabilityName, options));
+    }
+    case "jvm.jfr.events": {
+      if (options.file !== undefined && options.file.trim() !== "") {
+        return analyzer.jvm.jfrEvents(options.file);
+      }
+      if (target === undefined) {
+        throw new PerfError(
+          PerfErrorCode.InvalidTarget,
+          `Capability '${capabilityName}' requires a target when --file is omitted`,
+          ["Pass --file with an existing .jfr recording, or resolve a JVM target."],
+        );
+      }
+      const { captureJfrEvents } = await import("./tools/jfr.js");
+      return captureJfrEvents(t, {
+        durationMs: options.durationMs ?? 15000,
+        ...(options.settings === undefined ? {} : { settings: options.settings }),
+        ...(analyzer.commandRunner === undefined ? {} : { runner: analyzer.commandRunner }),
+      });
+    }
+    case "go.pprof.diff": {
+      const baselinePath = requireOption(
+        capabilityName,
+        "--baseline-file",
+        options.baselineFile,
+        "Pass a baseline pprof input (pprof -top text, folded stacks or CpuProfile JSON).",
+      );
+      const currentPath = requireOption(
+        capabilityName,
+        "--file",
+        options.file,
+        "Pass a current pprof input.",
+      );
+      const [{ parsePprofDiffInput }, { cpuDiff }] = await Promise.all([
+        import("./parsers/common/profile-input.js"),
+        import("./compose/cpu-diff.js"),
+      ]);
+      const [baselineText, currentText] = await Promise.all([
+        readRequiredText(capabilityName, "--baseline-file", baselinePath),
+        readRequiredText(capabilityName, "--file", currentPath),
+      ]);
+      return cpuDiff(
+        parsePprofDiffInput(baselineText, baselinePath),
+        parsePprofDiffInput(currentText, currentPath),
+        { ...(options.top === undefined ? {} : { top: options.top }) },
+      );
+    }
+    case "node.heap.diff": {
+      const baselinePath = requireOption(
+        capabilityName,
+        "--baseline-file",
+        options.baselineFile,
+        "Pass a baseline .heapsnapshot file.",
+      );
+      const currentPath = requireOption(
+        capabilityName,
+        "--file",
+        options.file,
+        "Pass a current .heapsnapshot file.",
+      );
+      const [{ parseHeapSnapshot }, { diffHistograms }] = await Promise.all([
+        import("./parsers/node/heap-snapshot.js"),
+        import("./compose/heap-diff.js"),
+      ]);
+      const [baselineText, currentText] = await Promise.all([
+        readRequiredText(capabilityName, "--baseline-file", baselinePath),
+        readRequiredText(capabilityName, "--file", currentPath),
+      ]);
+      return diffHistograms(
+        parseHeapSnapshot(baselineText, { file: baselinePath }),
+        parseHeapSnapshot(currentText, { file: currentPath }),
+        { runtime: "js", ...(options.top === undefined ? {} : { top: options.top }) },
+      );
+    }
+    case "dotnet.bench": {
+      return analyzer.dotnet.bench({
+        ...(options.file === undefined ? {} : { file: options.file }),
+        ...(options.command === undefined ? {} : { command: options.command }),
+      });
+    }
+    case "dotnet.gcdump.diff": {
+      const baselinePath = requireOption(
+        capabilityName,
+        "--baseline-file",
+        options.baselineFile,
+        "Pass a baseline .gcdump file.",
+      );
+      const currentPath = requireOption(
+        capabilityName,
+        "--file",
+        options.file,
+        "Pass a current .gcdump file.",
+      );
+      const [{ parseGcdumpFile }, { diffHistograms }] = await Promise.all([
+        import("./parsers/dotnet/gcdump.js"),
+        import("./compose/heap-diff.js"),
+      ]);
+      const [baselineText, currentText] = await Promise.all([
+        readRequiredText(capabilityName, "--baseline-file", baselinePath),
+        readRequiredText(capabilityName, "--file", currentPath),
+      ]);
+      return diffHistograms(
+        parseGcdumpFile(baselineText, { file: baselinePath }),
+        parseGcdumpFile(currentText, { file: currentPath }),
+        { runtime: "dotnet", ...(options.top === undefined ? {} : { top: options.top }) },
+      );
+    }
+    case "dotnet.sos": {
+      return analyzer.dotnet.sos(t, {
+        file: requireOption(
+          capabilityName,
+          "--file",
+          options.file,
+          "Pass a process dump file collected with dotnet.dump.",
+        ),
+        ...(options.cmd === undefined ? {} : { cmd: options.cmd }),
+      });
+    }
+    case "dotnet.trace.providers":
+      return analyzer.dotnet.listTraceProviders();
+    case "native.gprof": {
+      const file = requireOption(
+        capabilityName,
+        "--file",
+        options.file,
+        "Pass a gmon.out file or an existing gprof text report.",
+      );
+      return analyzer.native.gprof({
+        file,
+        ...(options.binary === undefined ? {} : { binary: options.binary }),
+      });
+    }
+    case "native.perf.mem":
+      return analyzer.native.perfMem(t, { durationMs: options.durationMs ?? 5000 });
+    case "native.perf.sched":
+      return analyzer.native.perfSched(t, { durationMs: options.durationMs ?? 5000 });
+    case "native.eu-stack":
+      return analyzer.native.euStack(t);
+    case "native.pstack":
+      return analyzer.native.pstack(t);
+    case "native.bpftrace": {
+      const script = requireOption(
+        capabilityName,
+        "--script",
+        options.script,
+        "Pass a bpftrace one-liner program.",
+      );
+      return analyzer.native.bpftrace(t, { script });
+    }
+    case "native.bcc": {
+      const tool = requireOption(
+        capabilityName,
+        "--tool",
+        options.tool,
+        "Pass a BCC tool name, e.g. opensnoop.",
+      );
+      return analyzer.native.bccTool(t, {
+        tool,
+        ...(options.args === undefined ? {} : { args: options.args }),
       });
     }
     case "node.cpu":

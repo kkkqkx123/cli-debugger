@@ -21,9 +21,11 @@
 | `lldb` | C/C++ | ✅ 完整支持 |
 | `debugpy` / `py-debug` | Python | ✅ 完整支持 |
 | `js-debug` | JavaScript / CDP | ✅ 完整支持 |
-| `dotnet` | C# / .NET | ⚠️ 实验性（最小 DAP 封装，仅基础断点/步进/检查，未做协议级 e2e） |
+| `dotnet` | C# / .NET | ⚠️ 实验性（最小 DAP 封装；支持 `adapterHosting` 适配器托管，有协议级 e2e 场景，缺件 skip） |
 | `ruby` | Ruby | ⚠️ 实验性（同上） |
 | `php` | PHP | ⚠️ 实验性（同上） |
+
+> 实验性协议支持适配器托管：在 `DebugConfig` 上传 `adapterHosting`（`command`/`env`/`port`/`waitFor`，命令行支持 `{port}` 占位符），客户端会在连接前拉起适配器进程、等待端口就绪并在会话关闭时回收。协议级 e2e 见 `tests/e2e/scenarios/experimental/`（dotnet/ruby/php）与 `tests/e2e/scenarios/native/lldb-languages.test.ts`（swift/rust/objc），全部探测优先、缺件 skip。
 
 ## 项目结构
 

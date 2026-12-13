@@ -83,12 +83,12 @@ export function resolvePythonInterpreter(
 /**
  * Run a Python sampling/visualization wrapper tool.
  *
- * pyinstrument / scalene / line_profiler (kernprof) / viztracer all work
- * by wrapping the program launch, so they share one spawn path with
- * per-tool output flags. Execution still avoids a shell via spawn.
+ * pyinstrument / scalene / line_profiler (kernprof) / viztracer / memray
+ * all work by wrapping the program launch, so they share one spawn path
+ * with per-tool output flags. Execution still avoids a shell via spawn.
  */
 export async function runPythonWrapper(
-  tool: "pyinstrument" | "scalene" | "kernprof" | "viztracer",
+  tool: "pyinstrument" | "scalene" | "kernprof" | "viztracer" | "memray",
   command: string[],
   options: { timeout?: number; maxOutputBytes?: number; toolPaths?: Record<string, string>; extraArgs?: string[]; runner?: ExternalCommandRunner } = {},
 ): Promise<{ exitCode: number; stdout: string; stderr: string; durationMs: number }> {
@@ -285,4 +285,133 @@ export async function runCProfileCapture(
     );
   }
   return { file: profileFile, stderr: result.stderr };
+}
+
+/** Options for memray / tracemalloc wrapped runs */
+export interface PythonMemoryRunOptions {
+  timeout?: number;
+  toolPaths?: Record<string, string>;
+  runner?: ExternalCommandRunner;
+  /** Override the JSON output location (memray) or snapshot file (tracemalloc) */
+  outputFile?: string;
+}
+
+/** Run a command under memray and emit the flamegraph JSON document */
+export async function runMemray(
+  command: string[],
+  options: PythonMemoryRunOptions = {},
+): Promise<{ binFile: string; jsonFile: string }> {
+  if (command.length === 0) {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      "memray requires a command to wrap",
+      ["Pass the Python script and its arguments explicitly."],
+    );
+  }
+  const executable = resolveExecutable("memray", {
+    ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
+  });
+  if (executable === undefined) {
+    throw new PerfError(
+      PerfErrorCode.ToolNotFound,
+      "Executable 'memray' was not found",
+      [
+        "Install memray with pip install memray and make sure it is on PATH.",
+        'Set plugins.perf.toolPaths["memray"] explicitly.',
+        "Use python.tracemalloc for a stdlib-only allocation snapshot.",
+      ],
+    );
+  }
+  const runner = options.runner ?? new LocalCommandRunner();
+  const stamp = Date.now();
+  const binFile = options.outputFile?.replace(/\.json$/, ".bin") ?? `/tmp/memray-${stamp}.bin`;
+  const jsonFile = options.outputFile ?? binFile.replace(/\.bin$/, ".json");
+  const run = await runner.run(executable, ["run", "-o", binFile, "--", ...command], {
+    ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    rawArgs: true,
+  });
+  if (run.exitCode !== 0) {
+    const detail = run.stderr.trim().split("\n").slice(0, 5).join("\n");
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `memray run failed${detail === "" ? "" : `: ${detail}`}`,
+      ["Check that the script runs standalone first.", "memray needs native build tools on Linux."],
+    );
+  }
+  const flame = await runner.run(executable, ["flamegraph", "--json", jsonFile, binFile], {
+    ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    rawArgs: true,
+  });
+  if (flame.exitCode !== 0) {
+    const detail = flame.stderr.trim().split("\n").slice(0, 5).join("\n");
+    throw new PerfError(
+      PerfErrorCode.OutputParseError,
+      `memray flamegraph --json failed${detail === "" ? "" : `: ${detail}`}`,
+      ["memray JSON shape varies across releases; keep the .bin artifact for inspection."],
+    );
+  }
+  return { binFile, jsonFile };
+}
+
+// Injected as a single -c argument so remote runners need no extra files.
+const TRACEMALLOC_WRAPPER = [
+  "import sys, json, atexit, tracemalloc, runpy",
+  "tracemalloc.start()",
+  "args = sys.argv[1:]",
+  "def _dump():",
+  "    out = json.dumps({",
+  "        'totalSizeBytes': tracemalloc.get_traced_memory()[0],",
+  "        'peakBytes': tracemalloc.get_traced_memory()[1],",
+  "        'topAllocs': [",
+  "            {'location': '%s:%s' % (t.traceback[0].filename, t.traceback[0].lineno),",
+  "             'sizeBytes': t.size, 'count': t.count}",
+  "            for t in tracemalloc.take_snapshot().statistics('lineno')[:25]",
+  "        ],",
+  "    })",
+  "    sys.stderr.write(out)",
+  "atexit.register(_dump)",
+  "try:",
+  "    runpy.run_path(args[0], run_name='__main__')",
+  "finally:",
+  "    _dump()",
+].join("\n");
+
+/**
+ * Run a command under `python -X tracemalloc` with an atexit snapshot
+ * dump. The wrapper emits a JSON line on stderr; the caller parses it.
+ */
+export async function runTracemalloc(
+  command: string[],
+  options: PythonMemoryRunOptions = {},
+): Promise<{ stderr: string; exitCode: number }> {
+  if (command.length === 0) {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      "tracemalloc requires a command to wrap",
+      ["Pass the Python script and its arguments explicitly."],
+    );
+  }
+  const python = resolvePythonInterpreter(undefined, {
+    ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
+  });
+  const runner = options.runner ?? new LocalCommandRunner();
+  try {
+    const result = await runner.run(python, ["-X", "tracemalloc", "-c", TRACEMALLOC_WRAPPER, ...command], {
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      rawArgs: true,
+    });
+    return { stderr: result.stderr, exitCode: result.exitCode };
+  } catch (error) {
+    if (error instanceof PerfError) {
+      throw error;
+    }
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `Failed to run tracemalloc: ${(error as Error).message}`,
+      ["Verify the wrapped script runs standalone first."],
+      { cause: error },
+    );
+  }
 }

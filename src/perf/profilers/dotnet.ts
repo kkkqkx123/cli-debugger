@@ -30,6 +30,7 @@ import {
   probeDotnetMonitor,
 } from "../tools/dotnet.js";
 import type {
+  BenchmarkResult,
   CpuProfile,
   GcAnalysisResult,
   HistogramResult,
@@ -336,5 +337,111 @@ export class DotnetProfiler {
         ],
       );
     }
+  }
+
+  /** Parse a BenchmarkDotNet JSON artifact or run a benchmark command */
+  async bench(
+    options: {
+      file?: string;
+      command?: string[];
+      timeout?: number;
+    } = {},
+  ): Promise<BenchmarkResult> {
+    const { parseBenchmarkDotNetJson } = await import(
+      "../parsers/dotnet/benchmarkdotnet.js"
+    );
+    if (options.file !== undefined) {
+      const text = await readArtifactText(this.runner, options.file);
+      return parseBenchmarkDotNetJson(text, { source: options.file });
+    }
+    if (options.command !== undefined && options.command.length > 0) {
+      const { LocalCommandRunner } = await import("../runners/runner.js");
+      const executable = options.command[0];
+      if (executable === undefined) {
+        throw new PerfError(
+          PerfErrorCode.InvalidInput,
+          "dotnet.bench requires an executable",
+          ["Pass a dotnet run or bench command explicitly."],
+        );
+      }
+      const runner = this.runner ?? new LocalCommandRunner();
+      const result = await runner.run(executable, options.command.slice(1), {
+        ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+        rawArgs: true,
+      });
+      if (result.exitCode !== 0) {
+        const detail = result.stderr.trim().split("\n").slice(0, 5).join("\n");
+        throw new PerfError(
+          PerfErrorCode.CommandFailed,
+          `dotnet bench command failed${detail === "" ? "" : `: ${detail}`}`,
+          ["Run the benchmark suite standalone first; it can take minutes."],
+        );
+      }
+      return parseBenchmarkDotNetJson(result.stdout, { source: "dotnet bench stdout" });
+    }
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      "dotnet.bench requires --file or --command",
+      [
+        "Pass --file with a BenchmarkDotNet JSON artifact.",
+        "Or pass --command with the benchmark suite launch line.",
+      ],
+    );
+  }
+
+  /** Run an SOS command against a dump file (dotnet.sos capability) */
+  async sos(
+    target: PerfTarget | undefined,
+    options: { file?: string; cmd?: string; timeout?: number } = {},
+  ): Promise<{ file: string; command: string; output: string }> {
+    void target;
+    const file = options.file;
+    if (file === undefined || file.trim() === "") {
+      throw new PerfError(
+        PerfErrorCode.InvalidInput,
+        "dotnet.sos requires --file with a process dump",
+        [
+          "Collect a dump first with `dap perf run dotnet.dump`.",
+          "Or pass an existing .dmp file from a previous capture.",
+        ],
+      );
+    }
+    this.requireConsent("dotnet-dump");
+    const command = options.cmd ?? "dumpheap -stat";
+    const output = await analyzeDotnetDump(file, [command], this.toolOptions());
+    return { file, command, output };
+  }
+
+  /** List dotnet-trace provider profiles (dotnet.trace.providers capability) */
+  async listTraceProviders(options: { timeout?: number } = {}): Promise<string[]> {
+    const executable = resolveExecutable("dotnet-trace", {
+      ...(this.config.toolPaths === undefined ? {} : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
+    if (executable === undefined) {
+      throw new PerfError(
+        PerfErrorCode.ToolNotFound,
+        "Executable 'dotnet-trace' was not found",
+        ["Install it with 'dotnet tool install -g dotnet-trace'."],
+      );
+    }
+    const { LocalCommandRunner } = await import("../runners/runner.js");
+    const runner = this.runner ?? new LocalCommandRunner();
+    const result = await runner.run(executable, ["list-profiles"], {
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+      rawArgs: true,
+    });
+    if (result.exitCode !== 0) {
+      const detail = result.stderr.trim().split("\n").slice(0, 3).join("\n");
+      throw new PerfError(
+        PerfErrorCode.CommandFailed,
+        `dotnet-trace list-profiles failed${detail === "" ? "" : `: ${detail}`}`,
+        ["Verify the dotnet-trace tool version supports list-profiles."],
+      );
+    }
+    return result.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
   }
 }

@@ -30,6 +30,7 @@ import type {
   SymbolInfo,
 } from "../extended.js";
 import type { DAPTransport, DAPEvent } from "./transport.js";
+import type { HostedAdapterHandle } from "./hosting.js";
 import { EventChannel } from "../events.js";
 import { commandError, ErrorCodes } from "../errors.js";
 import type { PerfTargetHint } from "../../types/perf.js";
@@ -71,6 +72,8 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
   adapterConfig: DAPAdapterConfig;
   transport: DAPTransport | null = null;
   connected = false;
+  /** Hosted adapter process when adapterHosting is configured */
+  hostedAdapter: HostedAdapterHandle | null = null;
   adapterID: string | null = null;
   breakpointMap = new Map<string, { id: string; dapId: number; location: string; enabled: boolean; hitCount: number; condition?: string; hitCondition?: string }>();
   /** Maps source path to set of breakpoint IDs for that source (per-source replacement) */

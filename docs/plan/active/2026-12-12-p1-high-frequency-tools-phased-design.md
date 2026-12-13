@@ -1,6 +1,6 @@
 # P1 高频工具补充分阶段实施设计
 
-状态：**实施中**（2026-12-12：P1-1、P1-2、P1-3 第一批已落地；P1-3 第二批、P1-4、P1-5 待实施）
+状态：**已完成**（2026-12-13：P1-1、P1-2、P1-3a、P1-3b、P1-4、P1-5 全部落地）
 范围：只补齐设计文档 `docs/plan/existing-language-tool-coverage-design.md` 中 P1 阶段的能力，不新增运行时、不新增语言协议族。
 关联文档：`docs/plan/existing-language-tool-coverage-design.md`、`docs/perf/README.md`、`docs/tests/language-prerequisites.md`。
 
@@ -20,9 +20,9 @@ P1 原始清单约 30 项能力，并包含 3 个实验性调试协议的协议�
 | P1-1 | 契约骨架 | `recipes.ts`、`BenchmarkResult`、`PerfResultKind` 守护、工具定义补齐 | 已实施 |
 | P1-2 | 跨语言交付能力 | `benchmark.compare`、`profile.diff`、`symbolize` | 已实施 |
 | P1-3a | 语言高频第一批 | `go.benchstat`、`node.prof`、`ruby.callgrind` | 已实施 |
-| P1-3b | 语言高频第二批 | `python.memray`、`python.tracemalloc`、`php.trace`、`jvm.jmh`、`jvm.jfr.events` | 待实施 |
-| P1-4 | .NET、Native 与平台工具 | `dotnet.bench`、`dotnet.gcdump.diff`、`dotnet.sos` 扩展、`dotnet.trace.providers`、`go.pprof.diff`、`node.heap.diff`、`native.gprof`、`native.perf.mem/sched`、bcc/bpftrace 一级化、`native.eu-stack`、`native.pstack` | 待实施 |
-| P1-5 | 调试协议补齐 | dotnet/ruby/php 适配器托管与协议级 e2e、LLDB objc/swift/rust e2e | 待实施 |
+| P1-3b | 语言高频第二批 | `python.memray`、`python.tracemalloc`、`php.trace`、`jvm.jmh`、`jvm.jfr.events` | 已实施 |
+| P1-4 | .NET、Native 与平台工具 | `dotnet.bench`、`dotnet.gcdump.diff`、`dotnet.sos`、`dotnet.trace.providers`、`go.pprof.diff`、`node.heap.diff`、`native.gprof`、`native.perf.mem`、`native.perf.sched`、`native.eu-stack`、`native.pstack`、`native.bpftrace`、`native.bcc` | 已实施 |
+| P1-5 | 调试协议补齐 | dotnet/ruby/php 适配器托管与协议级 e2e、LLDB objc/swift/rust e2e | 已实施 |
 
 实施顺序固定为 P1-1 → P1-2 → P1-3a → P1-3b → P1-4 → P1-5。前一阶段的构建、单测与文档未通过时，不进入下一阶段。
 
@@ -130,28 +130,29 @@ interface CapabilityRecipe {
 - `go.benchstat` 支持注入 runner，保持 SSH/daemon 语义。
 - dispatch 单测覆盖 `--file` 与 `--command` 两条路径。
 
-## 六、P1-3b 语言高频第二批（待实施）
+## 六、P1-3b 语言高频第二批（已实施）
 
-| 能力 | 关键工作 | 风险 |
+| 能力 | 关键工作 | 落地说明 |
 | --- | --- | --- |
-| `python.memray` | `memray run` + `memray flamegraph --json` 解析为 `MemoryProfile` | memray JSON 版本漂移 |
-| `python.tracemalloc` | `-X tracemalloc` + atexit 快照注入，复用 `MemoryTrace` | 需要包装任意命令，参数透传复杂 |
-| `php.trace` | Xdebug `mode=trace` `.xt` 解析为 `CallProfile` | Xdebug 版本输出差异 |
-| `jvm.jmh` | 运行用户 JMH 命令并解析 JSON/CSV 为 `BenchmarkResult` | 用户工程构建成本高 |
-| `jvm.jfr.events` | 扩展现有 `jfr print --json` 解析分配/socket/锁/异常 | 仅 JDK 14+ 稳定 |
+| `python.memray` | `memray run` + `memray flamegraph --json` 解析为 `MemoryProfile` | 解析器接受树形/数组两种 memray JSON 形状，仅聚合叶子节点；版本漂移时 `output_parse_error` 并保留原始产物 |
+| `python.tracemalloc` | `-X tracemalloc` + atexit 快照注入，复用 `MemoryTrace` | 包装脚本以单参数 `-c` 注入，远端 runner 无需额外文件；快照 JSON 输出在 stderr |
+| `php.trace` | Xdebug `mode=trace` `.xt` 解析为 `CallProfile` | 解析器按函数名列位置自适应 file format 2/4，开闭行配对计算 inclusive/self 时间 |
+| `jvm.jmh` | 运行用户 JMH 命令并解析 JSON/CSV 为 `BenchmarkResult` | 用户命令未带 `-rf` 时自动补 `-rf json -rff <tmp>`；`--file` 自动探测 JSON/CSV |
+| `jvm.jfr.events` | 扩展现有 `jfr print --json` 解析分配/socket/锁/异常 | 新增 `JfrEventsResult` 结果类型与 `jfr-events` 解析器，字段拼写兼容 JDK 14-21 |
 
-## 七、P1-4 .NET、Native 与平台工具（待实施）
+## 七、P1-4 .NET、Native 与平台工具（已实施）
 
-- .NET：`dotnet.bench`、`dotnet.gcdump.diff`、`dotnet.sos` 扩展、`dotnet.trace.providers`。
-- Go/Node：`go.pprof.diff`、`node.heap.diff`。
-- Native：`native.gprof`、`native.perf.mem`、`native.perf.sched`、`native.eu-stack`、`native.pstack`。
-- bcc/bpftrace：把脚本接口一级化为能力，统一登记开销、权限与 fallback。
+- .NET：`dotnet.bench`（BenchmarkDotNet JSON/命令）、`dotnet.gcdump.diff`（gcdump JSON 聚合 + 共享 histogram diff）、`dotnet.sos`（dotnet-dump analyze 任一 SOS 命令）、`dotnet.trace.providers`（list-profiles）。
+- Go/Node：`go.pprof.diff`（pprof -top / folded / CpuProfile JSON 统一归一化后复用 `cpuDiff`）、`node.heap.diff`（V8 .heapsnapshot 解析为 `HistogramResult` 后共享 `diffHistograms`）。
+- Native：`native.gprof`（flat profile 文本或 gmon.out + 二进制）、`native.perf.mem`、`native.perf.sched`（新增 `SchedulerAnalysis` 结果类型）、`native.eu-stack`、`native.pstack`（共用 `parseNativeStackDump`）。
+- bcc/bpftrace：`native.bpftrace`（脚本一级化，consent 门禁）、`native.bcc`（BCC 工具目录探测 + 透传），统一登记开销、权限与 fallback。
 - 所有外部工具只做探测、执行与产物导入，不自动安装。
 
-## 八、P1-5 调试协议补齐（待实施）
+## 八、P1-5 调试协议补齐（已实施）
 
-- dotnet/ruby/php：适配器托管（command/args/env/port/waitFor）、异常断点、变量递归与协议级 e2e。
-- LLDB：objc/swift/rust 在工具链存在时执行启动、断点、变量 e2e；缺件 skip。
+- dotnet/ruby/php：新增 `src/protocol/dap/hosting.ts` 适配器托管（`adapterHosting` 配置：command/env/port/waitFor，命令行支持 `{port}` 占位符），`connect` 前拉起适配器、失败与 `close` 时统一回收；异常断点与变量递归复用 DAP 基类既有实现。
+- 协议级 e2e：`tests/e2e/scenarios/experimental/` 下 dotnet（netcoredbg/SDK 探测）、ruby（rdbg）、php（环境变量注入适配器命令）三个场景，缺件 skip。
+- LLDB：`tests/e2e/scenarios/native/lldb-languages.test.ts` 覆盖 swiftc/rustc/clang(objc) 三个语言场景，编译器缺失时 skip。
 - 统一采用“探测优先、缺件跳过、负向常绿”，不把外部适配器缺失当作回归。
 
 ## 九、测试与验收
@@ -176,8 +177,8 @@ interface CapabilityRecipe {
 
 | 项目 | P1-1 | P1-2 | P1-3a | P1-3b | P1-4 | P1-5 |
 | --- | --- | --- | --- | --- | --- | --- |
-| catalog 条目 | ✅ | ✅ | ✅ | 待办 | 待办 | 待办 |
-| dispatch | ✅ | ✅ | ✅ | 待办 | 待办 | 待办 |
-| 解析器/执行器 | ✅ | ✅ | ✅ | 待办 | 待办 | 待办 |
-| 单测 | ✅ | ✅ | ✅ | 待办 | 待办 | 待办 |
-| 文档 | ✅ | ✅ | ✅ | 待办 | 待办 | 待办 |
+| catalog 条目 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| dispatch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 解析器/执行器 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 单测 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 文档 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |

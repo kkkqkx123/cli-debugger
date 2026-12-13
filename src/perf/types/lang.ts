@@ -101,6 +101,32 @@ export interface JfrSummary {
   locks?: LockProfile;
 }
 
+/**
+ * JFR event-level aggregation (allocations, socket IO, locks, exceptions)
+ * produced by the jvm.jfr.events capability.
+ */
+export interface JfrEventsResult {
+  file: string;
+  durationMs: number;
+  allocations: {
+    totalBytes: number;
+    events: number;
+    topSites: Array<{ objectClass: string; bytes: number; count: number }>;
+  };
+  socketIo: {
+    readBytes: number;
+    writeBytes: number;
+    events: number;
+    top: Array<{ host: string; readBytes: number; writeBytes: number }>;
+  };
+  locks: {
+    events: number;
+    totalWaitMs: number;
+    top: Array<{ address: string; waitMs: number; waiters: number }>;
+  };
+  exceptions: Array<{ type: string; count: number }>;
+}
+
 /** Go runtime/trace summary */
 export interface TraceSummary {
   file: string;

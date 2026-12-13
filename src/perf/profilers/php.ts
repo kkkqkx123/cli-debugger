@@ -15,6 +15,7 @@ import type { ExternalCommandRunner } from "../runners/runner.js";
 import { parseCachegrindFile } from "../parsers/native/cachegrind.js";
 import { parsePhpSpyFolded } from "../parsers/php/phpspy.js";
 import { parseSpx } from "../parsers/php/spx.js";
+import { parseXdebugTrace } from "../parsers/php/xdebug-trace.js";
 import { parseXhprof } from "../parsers/php/xhprof.js";
 import {
   checkPhpSpyAttach,
@@ -24,6 +25,7 @@ import {
   runPhpSpySnapshot,
   runPhpSpx,
   runXdebug,
+  runXdebugTrace,
   runXhprof,
 } from "../tools/php.js";
 import type {
@@ -248,6 +250,21 @@ export class PhpProfiler {
     const content = await readArtifactText(this.runner, file);
     const profile = parseCachegrindFile(content, { timeUnit: "us" });
     return callProfileToCpu(profile, "xdebug");
+  }
+
+  /** Function-level call profile through the Xdebug trace mode */
+  async trace(
+    command: string[],
+    options: { outputDir?: string; timeout?: number } = {},
+  ): Promise<CallProfile> {
+    this.requireConsent("xdebug-trace");
+    const { file } = await runXdebugTrace(command, {
+      ...this.toolOptions(),
+      ...(options.outputDir === undefined ? {} : { outputDir: options.outputDir }),
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    });
+    const content = await readArtifactText(this.runner, file);
+    return parseXdebugTrace(content, { file });
   }
 
   /** CPU + memory view through php-spx */

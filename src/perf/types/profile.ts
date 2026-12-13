@@ -59,6 +59,7 @@ export interface MemoryProfile {
     | "heaptrack"
     | "gperftools"
     | "tracemalloc"
+    | "memray"
     | "async-profiler"
     | "pprof-rs"
     | "dhat"
@@ -73,7 +74,15 @@ export interface MemoryProfile {
 
 /** Function-level call profile shared by callgrind / gprof */
 export interface CallProfile {
-  tool: "callgrind" | "gprof" | "gperftools" | "criterion" | "ruby-prof" | "xhprof" | "php-spx";
+  tool:
+    | "callgrind"
+    | "gprof"
+    | "gperftools"
+    | "criterion"
+    | "ruby-prof"
+    | "xhprof"
+    | "php-spx"
+    | "xdebug-trace";
   functions: Array<{ function: string; inclusiveMs: number; selfMs: number; calls: number }>;
 }
 
@@ -108,6 +117,20 @@ export interface LockProfile {
   contentions: Array<{ lock: string; owner?: string; waiters: number; totalWaitMs: number }>;
   deadlocks: string[][];
   races?: Array<{ location: string; kind: string }>;
+}
+
+/** perf sched report scheduler latency analysis */
+export interface SchedulerAnalysis {
+  tool: "perf";
+  durationMs: number;
+  tasks: Array<{
+    task: string;
+    runtimeMs: number;
+    switches: number;
+    migrations: number;
+    avgDelayMs: number;
+    maxDelayMs: number;
+  }>;
 }
 
 /** Process IO profile from /proc/<pid>/io plus syscall aggregation */

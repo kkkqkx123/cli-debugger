@@ -10,19 +10,25 @@ import { spawn } from "node:child_process";
 import type { PerfConfig } from "../../types/config.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { readArtifactText } from "../artifacts.js";
+import { parseMemrayJson } from "../parsers/python/memray.js";
 import { parsePstats } from "../parsers/python/pstats.js";
 import { parsePySpyDump } from "../parsers/python/pystack.js";
+import { parseTracemallocSnapshot } from "../parsers/python/tracemalloc.js";
 import {
   checkPySpyAttach,
   ensurePythonTarget,
   resolvePythonInterpreter,
   runCProfileCapture,
+  runMemray,
   runPySpy,
+  runTracemalloc,
 } from "../tools/python.js";
 import type { AsyncCommandHandle } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
 import type {
   HistogramResult,
+  MemoryProfile,
+  MemoryTrace,
   PerfTarget,
   PyStackTrace,
   PythonProfile,
@@ -306,6 +312,41 @@ export class PythonProfiler {
       ...(this.runner === undefined ? {} : { runner: this.runner }),
     });
     return { file: outputFile };
+  }
+
+  /** Object-level allocation profile via memray (wraps the program launch) */
+  async memray(
+    command: string[],
+    options: { timeout?: number; outputFile?: string } = {},
+  ): Promise<MemoryProfile> {
+    const { jsonFile } = await runMemray(command, {
+      timeout: options.timeout ?? this.config.timeout ?? 120000,
+      ...(this.config.toolPaths === undefined
+        ? {}
+        : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+      ...(options.outputFile === undefined ? {} : { outputFile: options.outputFile }),
+    });
+    const content = await readArtifactText(this.runner, jsonFile);
+    return parseMemrayJson(content, { file: jsonFile });
+  }
+
+  /**
+   * Allocation snapshot via stdlib tracemalloc. The wrapper runs the
+   * target under `python -X tracemalloc` and dumps a snapshot at exit.
+   */
+  async tracemalloc(
+    command: string[],
+    options: { timeout?: number } = {},
+  ): Promise<MemoryTrace> {
+    const { stderr } = await runTracemalloc(command, {
+      timeout: options.timeout ?? this.config.timeout ?? 120000,
+      ...(this.config.toolPaths === undefined
+        ? {}
+        : { toolPaths: this.config.toolPaths }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
+    return parseTracemallocSnapshot(stderr);
   }
 
   /**

@@ -11,11 +11,12 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PerfError, PerfErrorCode } from "../errors.js";
+import { parseJfrEvents } from "../parsers/jvm/jfr-events.js";
 import { parseJfrJson } from "../parsers/jvm/jfr.js";
 import { ensureJvmTarget, resolveJdkToolPath } from "./jdk.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
-import type { JfrSummary, PerfTarget } from "../types/index.js";
+import type { JfrEventsResult, JfrSummary, PerfTarget } from "../types/index.js";
 
 /** Options for JFR operations */
 export interface RunJfrOptions {
@@ -227,4 +228,54 @@ export async function captureJfrRemote(
     ...(options.jdkHome === undefined ? {} : { jdkHome: options.jdkHome }),
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
   });
+}
+
+/**
+ * Print a .jfr file and aggregate allocation, socket, lock and exception
+ * events into an event-level result (jvm.jfr.events capability).
+ */
+export async function printJfrEventsFile(
+  file: string,
+  target?: PerfTarget,
+  options: RunJfrOptions = {},
+): Promise<JfrEventsResult> {
+  const executable = resolveJdkToolPath("jfr", target, toolOptions(options));
+  if (executable === undefined) {
+    throw new PerfError(
+      PerfErrorCode.ToolNotFound,
+      "Executable 'jfr' was not found",
+      ["Install JDK 14+ and ensure the jfr tool is on PATH."],
+    );
+  }
+  const runner = options.runner ?? new LocalCommandRunner();
+  const result = await runner.run(executable, ["print", "--json", file], {
+    ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    ...(options.maxOutputBytes === undefined
+      ? {}
+      : { maxOutputBytes: options.maxOutputBytes }),
+    rawArgs: true,
+  });
+  if (result.exitCode !== 0) {
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `jfr print failed: ${result.stderr.trim().split("\n").slice(0, 3).join(" ")}`,
+      ["Verify the .jfr file was produced by a compatible JDK."],
+    );
+  }
+  return parseJfrEvents(result.stdout, { file });
+}
+
+/** Record for durationMs then dump and parse event-level aggregation */
+export async function captureJfrEvents(
+  target: PerfTarget,
+  options: RunJfrOptions & { durationMs?: number } = {},
+): Promise<JfrEventsResult> {
+  const durationSecs = Math.max(1, Math.round((options.durationMs ?? 15000) / 1000));
+  // Duration-bound recordings auto-finalize and can no longer be dumped
+  // by name; dump the running recording first, then stop it.
+  const name = await startJfrRecording(target, options);
+  await new Promise((resolve) => setTimeout(resolve, durationSecs * 1000));
+  const { file } = await dumpJfrRecording(target, name, options);
+  await stopJfrRecording(target, name, options).catch(() => undefined);
+  return printJfrEventsFile(file, target, options);
 }

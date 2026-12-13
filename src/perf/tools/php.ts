@@ -326,6 +326,83 @@ export async function runXdebug(
   return { file: plain };
 }
 
+/** Run a command with Xdebug function tracing enabled and return the .xt file */
+export async function runXdebugTrace(
+  command: string[],
+  options: PhpToolOptions & { outputDir?: string } = {},
+): Promise<{ file: string }> {
+  if (command.length === 0) {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      "Xdebug tracing requires a command to wrap",
+      ["Pass the PHP script and its arguments explicitly."],
+    );
+  }
+  const executable = command[0];
+  if (executable === undefined) {
+    throw new PerfError(
+      PerfErrorCode.InvalidInput,
+      "Xdebug tracing requires an executable",
+      ["Pass a php binary explicitly."],
+    );
+  }
+  const dir = options.outputDir ?? `/tmp/xdebug-trace-${Date.now()}`;
+  const runner = options.runner ?? new LocalCommandRunner();
+  if (options.runner === undefined) {
+    await fs.mkdir(dir, { recursive: true });
+  } else {
+    await runner.run("sh", ["-c", `mkdir -p ${shellQuote(dir)}`]);
+  }
+  const isPhp = /^php[\d.]*$/i.test(path.basename(executable));
+  const args = isPhp
+    ? ["-d", "xdebug.use_compression=0", ...command.slice(1)]
+    : command.slice(1);
+  const result = await runner.run(executable, args, {
+    ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    env: {
+      XDEBUG_MODE: "trace",
+      XDEBUG_CONFIG:
+        `output_dir=${dir} trace.output_name=trace.%p trace.use_compression=0 start_with_request=yes`,
+    },
+    rawArgs: true,
+  });
+  if (result.exitCode !== 0) {
+    const detail = result.stderr.trim().split("\n").slice(0, 5).join("\n");
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `Xdebug trace run failed${detail === "" ? "" : `: ${detail}`}`,
+      [
+        "Enable xdebug.mode=trace and xdebug.output_dir.",
+        "Xdebug tracing has high overhead; disable it in production.",
+      ],
+    );
+  }
+  let file: string | undefined;
+  if (options.runner === undefined) {
+    file = await newestFile(dir, "trace");
+  } else {
+    const listing = await runner.run("sh", [
+      "-c",
+      `ls -1t ${shellQuote(dir)} | grep '^trace' | head -1`,
+    ]);
+    const name = listing.stdout.trim();
+    if (name !== "") {
+      file = path.posix.join(dir, name);
+    }
+  }
+  if (file === undefined) {
+    throw new PerfError(
+      PerfErrorCode.OutputParseError,
+      "Xdebug did not produce a trace file",
+      [
+        "Set xdebug.mode=trace and xdebug.output_dir.",
+        "Check that xdebug.start_with_request is enabled.",
+      ],
+    );
+  }
+  return { file };
+}
+
 /** Run a command with php-spx enabled and return the data file */
 export async function runPhpSpx(
   command: string[],

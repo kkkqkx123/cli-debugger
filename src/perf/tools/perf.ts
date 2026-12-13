@@ -267,3 +267,95 @@ export async function runPerfC2c(
   }
   return { dataFile, durationMs: durationSecs * 1000 };
 }
+
+/** Run `perf mem record -p <pid>` for one measurement window */
+export async function runPerfMemRecord(
+  pid: number,
+  options: RunPerfOptions & { durationMs?: number } = {},
+): Promise<{ dataFile: string; durationMs: number }> {
+  const executable = await ensurePerfAvailable(options);
+  const durationSecs = Math.max(1, Math.round((options.durationMs ?? 5000) / 1000));
+  const outputDir = options.outputDir ?? os.tmpdir();
+  await fs.mkdir(outputDir, { recursive: true });
+  const dataFile = path.join(outputDir, `perf-mem-${pid}-${Date.now()}.data`);
+  const result = await runRaw(
+    executable,
+    ["mem", "record", "-p", String(pid), "-o", dataFile, "--", "sleep", String(durationSecs)],
+    options,
+  );
+  if (result.exitCode !== 0) {
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `perf mem record failed for PID ${pid}: ${result.stderr.trim().split("\n").slice(0, 3).join(" ")}`,
+      ["perf mem needs sampling support; check CAP_PERFMON and paranoid level."],
+    );
+  }
+  return { dataFile, durationMs: durationSecs * 1000 };
+}
+
+/** Run `perf mem report --stdio` on a perf.data file */
+export async function runPerfMemReport(
+  dataFile: string,
+  options: RunPerfOptions = {},
+): Promise<CommandResult> {
+  const executable = await ensurePerfAvailable(options);
+  const result = await runRaw(
+    executable,
+    ["mem", "report", "-i", dataFile, "--stdio"],
+    options,
+  );
+  if (result.exitCode !== 0) {
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `perf mem report failed: ${result.stderr.trim().split("\n").slice(0, 3).join(" ")}`,
+      ["Verify the perf.data file is readable and complete."],
+    );
+  }
+  return result;
+}
+
+/** Run `perf sched record -p <pid>` for one measurement window */
+export async function runPerfSchedRecord(
+  pid: number,
+  options: RunPerfOptions & { durationMs?: number } = {},
+): Promise<{ dataFile: string; durationMs: number }> {
+  const executable = await ensurePerfAvailable(options);
+  const durationSecs = Math.max(1, Math.round((options.durationMs ?? 5000) / 1000));
+  const outputDir = options.outputDir ?? os.tmpdir();
+  await fs.mkdir(outputDir, { recursive: true });
+  const dataFile = path.join(outputDir, `perf-sched-${pid}-${Date.now()}.data`);
+  const result = await runRaw(
+    executable,
+    ["sched", "record", "-p", String(pid), "-o", dataFile, "--", "sleep", String(durationSecs)],
+    options,
+  );
+  if (result.exitCode !== 0) {
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `perf sched record failed for PID ${pid}: ${result.stderr.trim().split("\n").slice(0, 3).join(" ")}`,
+      ["perf sched needs sched_switch tracing; run as root or with CAP_PERFMON."],
+    );
+  }
+  return { dataFile, durationMs: durationSecs * 1000 };
+}
+
+/** Run `perf sched report --stdio` on a perf.data file */
+export async function runPerfSchedReport(
+  dataFile: string,
+  options: RunPerfOptions = {},
+): Promise<CommandResult> {
+  const executable = await ensurePerfAvailable(options);
+  const result = await runRaw(
+    executable,
+    ["sched", "report", "-i", dataFile, "--stdio"],
+    options,
+  );
+  if (result.exitCode !== 0) {
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `perf sched report failed: ${result.stderr.trim().split("\n").slice(0, 3).join(" ")}`,
+      ["Verify the perf.data file was recorded with `perf sched record`."],
+    );
+  }
+  return result;
+}

@@ -132,6 +132,22 @@ export const DEFAULT_TOOLS: CommandToolDefinition[] = [
   { name: "llvm-symbolizer", overhead: "low" },
   { name: "eu-addr2line", platforms: ["linux"], overhead: "low" },
   { name: "debuginfod-find", platforms: ["linux"], overhead: "low" },
+  {
+    name: "memray",
+    platforms: ["linux", "darwin"],
+    overhead: "medium",
+    suggestions: ["Install memray with pip install memray."],
+  },
+  {
+    name: "xdebug",
+    executable: "php",
+    platforms: ["linux", "darwin", "win32"],
+    overhead: "high",
+    suggestions: ["Enable the Xdebug extension with xdebug.mode=trace."],
+  },
+  { name: "gprof", platforms: ["linux"], overhead: "low" },
+  { name: "eu-stack", platforms: ["linux"], overhead: "low" },
+  { name: "pstack", platforms: ["linux"], overhead: "low" },
 ];
 
 for (const definition of DEFAULT_TOOLS) {

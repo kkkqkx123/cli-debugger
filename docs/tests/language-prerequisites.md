@@ -63,6 +63,38 @@
 | `node.prof` | `node`；`--file` 需既有 `--prof-process` 文本 | 工具未找到或 V8 日志缺失时结构化拒绝 |
 | `ruby.callgrind` | `ruby` 与 `ruby-prof` | 工具未找到时回退 `ruby.cpu` |
 
+## P1 第二批与平台工具前置
+
+| 能力 | 前置 | 缺件行为 |
+| --- | --- | --- |
+| `python.memray` | `memray`（pip install memray） | 工具未找到时回退 `python.record`；JSON 形状漂移时返回 `perf.output_parse_error` |
+| `python.tracemalloc` | `python3`（stdlib） | 包装命令失败时结构化拒绝；快照无分配点时返回解析错误 |
+| `php.trace` | `php` 与 Xdebug，需 `--allow-destructive --yes` | 未启用扩展或无 `.xt` 产物时结构化拒绝 |
+| `jvm.jmh` | 用户 JMH 基准工程或既有 JSON/CSV 结果 | 命令失败时返回 `perf.command_failed`；结果为空时返回解析错误 |
+| `jvm.jfr.events` | JDK 14+（`jfr print --json`） | 无相关事件时返回 `perf.output_parse_error`；缺 `--file` 且无目标时拒绝 |
+| `go.pprof.diff` | 两份 pprof -top 文本 / folded / CpuProfile JSON | 无法识别格式时返回 `perf.output_parse_error` |
+| `node.heap.diff` | 两份 V8 `.heapsnapshot` | 截断或仅含 synthetic 节点时返回解析错误 |
+| `dotnet.bench` | BenchmarkDotNet JSON 产物或基准命令 | 缺 `--file` 与 `--command` 时拒绝 |
+| `dotnet.gcdump.diff` | 两份 JSON `.gcdump`（dotnet-gcdump collect） | 二进制或截断时返回 `perf.output_parse_error` |
+| `dotnet.sos` | `.dmp` 转储与 dotnet-dump，需 consent | 缺 `--file` 时拒绝；analyze 失败时返回命令错误 |
+| `dotnet.trace.providers` | dotnet-trace | 工具未找到时结构化拒绝 |
+| `native.gprof` | gprof 文本报告，或 `gmon.out` + `-pg` 编译的二进制 | 缺 `--file` 时拒绝；非 flat profile 且无 `--binary` 时拒绝 |
+| `native.perf.mem` / `native.perf.sched` | `perf` 且 `paranoid` 允许 | 无权限时走权限拒绝分支 |
+| `native.eu-stack` / `native.pstack` | elfutils `eu-stack` / `pstack`(gstack) | 工具未找到时结构化拒绝 |
+| `native.bpftrace` / `native.bcc` | `bpftrace` / bcc 工具目录，均需 consent | 工具未找到或 BPF 权限不足时结构化拒绝 |
+
+## 实验性调试协议与 LLDB 语言场景
+
+| 场景 | 前置 | 缺件行为 |
+| --- | --- | --- |
+| dotnet 适配器托管 e2e | .NET SDK 与 netcoredbg，或 `DEBUGGER_E2E_DOTNET_ADAPTER` 注入完整启动命令 | 无 SDK 或适配器时整组 skip |
+| ruby 适配器托管 e2e | `ruby` 与 debug.gem CLI（`rdbg`），或 `DEBUGGER_E2E_RUBY_ADAPTER` 注入命令 | 无 rdbg 时整组 skip |
+| php 适配器托管 e2e | `DEBUGGER_E2E_PHP_ADAPTER` 注入完整启动命令 | 变量缺失或 php 不存在时整组 skip |
+| LLDB swift / rust / objc e2e | `swiftc` / `rustc` / macOS `clang` | 对应编译器缺失时该组 skip |
+
+适配器托管由 `adapterHosting` 配置驱动（command/env/port/waitFor，命令行支持
+`{port}` 占位符）；连接失败与关闭回收在 `src/protocol/dap/hosting.ts` 统一处理。
+
 ## 守护进程与产物链
 
 - 构建产物用例依赖 `npm run build` 后的 `dist/cli/index.js`，位于守护进程端到端目录。
