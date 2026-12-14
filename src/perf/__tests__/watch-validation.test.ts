@@ -11,7 +11,7 @@ import {
   assertValidWatchAlerts,
   normalizeWatchSignals,
   runWatch,
-} from "../watch.js";
+} from "../observe/watch.js";
 
 describe("watch parameter validation", () => {
   it("accepts known signals case-insensitively", () => {

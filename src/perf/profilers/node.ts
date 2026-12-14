@@ -11,7 +11,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
 import { CdpTransport } from "../../cdp/transport.js";
-import { readArtifactText } from "../artifacts.js";
+import { readArtifactText } from "../store/artifacts.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import {
   nodeHotSpots,

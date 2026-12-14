@@ -124,7 +124,7 @@ export function registerDiagnosisCommands(perf: Command, context: PerfCommandCon
       const daemonClient = context.isDaemonMode() ? context.getDaemonClient() : null;
       const useDaemon = daemonClient !== null;
       let target: PerfTarget;
-      let executor: import("../../../perf/watch.js").PerfWatchExecutor | undefined;
+      let executor: import("../../../perf/observe/watch.js").PerfWatchExecutor | undefined;
       if (useDaemon && daemonClient !== null) {
         if (options.session === undefined && (options.pid !== undefined || options.port !== undefined || options.name !== undefined)) {
           const runtime = runtimeOf(options.runtime) ?? "unknown";

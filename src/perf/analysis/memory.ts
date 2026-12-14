@@ -9,7 +9,7 @@
 
 import type { PerfConfig } from "../../types/config.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { readArtifactText } from "../artifacts.js";
+import { readArtifactText } from "../store/artifacts.js";
 import { resolveExecutable } from "../runners/executable.js";
 import { parseHeaptrack } from "../parsers/native/heaptrack.js";
 import { parseMassif } from "../parsers/native/massif.js";

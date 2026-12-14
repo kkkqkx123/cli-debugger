@@ -30,7 +30,7 @@ import {
 import { wrapPerfResult } from "../../../perf/schema.js";
 import { runDoctor } from "../../../perf/diagnostics/doctor.js";
 import { runDiagnose } from "../../../perf/diagnostics/diagnose.js";
-import { RunStore, readReportRef, readUnifiedMetrics } from "../../../perf/store.js";
+import { RunStore, readReportRef, readUnifiedMetrics } from "../../../perf/store/index.js";
 import {
   checkWatchPointAlerts,
   decideWatchPresentation,
@@ -39,8 +39,8 @@ import {
   renderWatchSparkline,
   watchPointValue,
   watchTuiFallbackHint,
-} from "../../../perf/watch.js";
-import { runWatch } from "../../../perf/watch.js";
+} from "../../../perf/observe/watch.js";
+import { runWatch } from "../../../perf/observe/watch.js";
 import { renderHtmlReport } from "../../../perf/output/html.js";
 import { createBundle } from "../../../perf/output/bundle.js";
 import {
@@ -52,7 +52,7 @@ import {
   parseThreshold,
 } from "../../../perf/gate/index.js";
 import type { TrendMetricName, UnifiedMetric } from "../../../perf/gate/index.js";
-import { listArtifacts, cleanArtifacts } from "../../../perf/artifacts.js";
+import { listArtifacts, cleanArtifacts } from "../../../perf/store/artifacts.js";
 import type { PerfConfig } from "../../../types/config.js";
 import { DaemonCommandRunner } from "../../../perf/runners/daemon-runner.js";
 import { SshCommandRunner, parseSshEndpoint } from "../../../perf/runners/ssh-runner.js";

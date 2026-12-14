@@ -9,7 +9,7 @@
 import { describe, it, expect } from "vitest";
 import { DaemonCommandRunner, deduplicateWatchEntries } from "../runners/daemon-runner.js";
 import type { DaemonWatchEntry } from "../runners/daemon-runner.js";
-import { runWatch } from "../watch.js";
+import { runWatch } from "../observe/watch.js";
 import type { TimelinePoint } from "../diagnostics/diagnose.js";
 
 function point(t: number): TimelinePoint {

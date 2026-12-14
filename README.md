@@ -2,7 +2,7 @@
 
 多语言调试 CLI 客户端,采用插件化架构,使用 TypeScript 实现。
 
-> 环境要求：Node.js 22+（npm `engines` 默认仅警告不拦截，部署前请确认运行时版本）。
+> 环境要求：Node.js 22.13+（对齐 ESLint 10 / Vitest 4 等工具链的最低版本；npm `engines` 默认仅警告不拦截，部署前请确认运行时版本）。
 
 ## 项目状态
 

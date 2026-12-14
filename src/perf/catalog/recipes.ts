@@ -6,10 +6,10 @@
  * registered here so the consistency tests never bless unimplemented work.
  */
 
-import type { PerfPlatform, PerfResultKind } from "./catalog/definition.js";
-import { PERF_RESULT_KINDS } from "./catalog/definition.js";
-import { getPerfCapability } from "./catalog/index.js";
-import { DEFAULT_TOOLS } from "./tools/registration.js";
+import type { PerfPlatform, PerfResultKind } from "./definition.js";
+import { PERF_RESULT_KINDS } from "./definition.js";
+import { getPerfCapability } from "./index.js";
+import { DEFAULT_TOOLS } from "../tools/registration.js";
 
 /** Consent gate attached to a recipe */
 export type RecipeConsent = "none" | "high-overhead";

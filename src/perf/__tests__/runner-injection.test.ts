@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from "vitest";
 import { readCollapsedFile } from "../tools/async-profiler.js";
-import { readArtifactText, removeArtifact } from "../artifacts.js";
+import { readArtifactText, removeArtifact } from "../store/artifacts.js";
 import { resolveExecutable } from "../runners/executable.js";
 import { SshCommandRunner } from "../runners/ssh-runner.js";
 import type {

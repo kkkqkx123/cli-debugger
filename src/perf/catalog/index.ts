@@ -6,3 +6,5 @@
 
 export * from "./definition.js";
 export * from "./entries.js";
+export * from "./options.js";
+export * from "./lookup.js";

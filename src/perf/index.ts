@@ -15,15 +15,15 @@ export * from "./interface.js";
 export * from "./capability.js";
 export * from "./catalog/index.js";
 export * from "./schema.js";
-export * from "./store.js";
+export * from "./store/index.js";
 export * from "./gate/index.js";
-export * from "./watch.js";
-export * from "./artifacts.js";
+export * from "./observe/watch.js";
+export * from "./store/artifacts.js";
 export * from "./registry.js";
 export * from "./target/index.js";
 export * from "./presets.js";
 export * from "./security.js";
-export * from "./continuous.js";
+export * from "./observe/continuous.js";
 
 // Diagnostics and delivery
 export * from "./diagnostics/doctor.js";

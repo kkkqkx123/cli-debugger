@@ -7,8 +7,8 @@
  */
 
 import { PerfAnalyzer, createPerfAnalyzer } from "../../perf/index.js";
-import { RunStore } from "../../perf/store.js";
-import type { SaveRunInput, RunRecord } from "../../perf/store.js";
+import { RunStore } from "../../perf/store/index.js";
+import type { SaveRunInput, RunRecord } from "../../perf/store/index.js";
 import {
   getPerfCapability,
   filterPerfCapabilities,
@@ -23,10 +23,10 @@ import { evaluateGate, parseThreshold } from "../../perf/gate/index.js";
 import type { GateMetricName, GateResult } from "../../perf/gate/index.js";
 import { computeUnifiedTrendStats } from "../../perf/gate/index.js";
 import type { TrendMetricName, TrendStats } from "../../perf/gate/index.js";
-import { runWatch } from "../../perf/watch.js";
-import type { PerfWatchOptions, PerfWatchResult, PerfWatchExecutor } from "../../perf/watch.js";
-import { pushFoldedStacks, pushPyroscope, pushPprofFile } from "../../perf/continuous.js";
-import type { PushFoldedOptions, PushPyroscopeOptions, PushResult } from "../../perf/continuous.js";
+import { runWatch } from "../../perf/observe/watch.js";
+import type { PerfWatchOptions, PerfWatchResult, PerfWatchExecutor } from "../../perf/observe/watch.js";
+import { pushFoldedStacks, pushPyroscope, pushPprofFile } from "../../perf/observe/continuous.js";
+import type { PushFoldedOptions, PushPyroscopeOptions, PushResult } from "../../perf/observe/continuous.js";
 import { createBundle } from "../../perf/output/bundle.js";
 import type { BundleOptions, BundleResult } from "../../perf/output/bundle.js";
 import { renderHtmlReport } from "../../perf/output/html.js";

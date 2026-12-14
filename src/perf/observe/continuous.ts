@@ -9,7 +9,7 @@
  */
 
 import fs from 'node:fs/promises';
-import { PerfError, PerfErrorCode } from './errors.js';
+import { PerfError, PerfErrorCode } from '../errors.js';
 
 /** Labels attached to a pushed profile (app{cpu="high"} style) */
 export type ProfileLabels = Record<string, string>;

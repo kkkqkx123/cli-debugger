@@ -11,11 +11,11 @@ import { IpcCommandError, registerIpcCommand, registerIpcExtension } from "../ip
 import type { IpcCommandContext, IpcCommandSession } from "../ipc/commands.js";
 import { getPerfTool } from "./index.js";
 import { TargetResolver } from "./target/index.js";
-import { assertValidWatchAlerts, normalizeWatchSignals, runWatch } from "./watch.js";
+import { assertValidWatchAlerts, normalizeWatchSignals, runWatch } from "./observe/watch.js";
 import type { ToolRequest } from "./interface.js";
 import type { Degradation, PerfTarget, PerfTargetHint } from "./types/index.js";
 import type { TimelinePoint } from "./diagnostics/diagnose.js";
-import type { WatchAlert } from "./watch.js";
+import type { WatchAlert } from "./observe/watch.js";
 
 /** Server-side continuous sampling state */
 interface PerfWatchSession {

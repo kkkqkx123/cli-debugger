@@ -6,14 +6,14 @@
  * sampler is introduced.
  */
 
-import type { PerfConfig } from "../types/config.js";
-import type { ExternalCommandRunner } from "./runners/runner.js";
-import type { PerfTarget } from "./types/index.js";
-import { SystemProbe } from "./analysis/system.js";
-import { GcMonitor } from "./analysis/gc.js";
-import type { TimelinePoint } from "./diagnostics/diagnose.js";
-import type { Degradation } from "./types/index.js";
-import { PerfError, PerfErrorCode } from "./errors.js";
+import type { PerfConfig } from "../../types/config.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
+import type { PerfTarget } from "../types/index.js";
+import { SystemProbe } from "../analysis/system.js";
+import { GcMonitor } from "../analysis/gc.js";
+import type { TimelinePoint } from "../diagnostics/diagnose.js";
+import type { Degradation } from "../types/index.js";
+import { PerfError, PerfErrorCode } from "../errors.js";
 
 /** Alert trigger */
 export interface WatchAlert {

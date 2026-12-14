@@ -11,7 +11,7 @@ import { createPerfClient } from "../index.js";
 import { TargetResolver } from "../../../perf/target/index.js";
 import type { PerfTarget } from "../../../perf/types/index.js";
 
-vi.mock("../../../perf/continuous.js", () => ({
+vi.mock("../../../perf/observe/continuous.js", () => ({
   pushFoldedStacks: vi.fn(async () => ({ ok: true })),
   pushPyroscope: vi.fn(async () => ({ ok: true })),
   pushPprofFile: vi.fn(async () => ({ ok: true })),
@@ -25,17 +25,17 @@ vi.mock("../../../perf/diagnostics/diagnose.js", () => ({
   runDiagnose: vi.fn(async () => ({ findings: [] })),
 }));
 
-vi.mock("../../../perf/watch.js", () => ({
+vi.mock("../../../perf/observe/watch.js", () => ({
   runWatch: vi.fn(async (_target: unknown, options: { onPoint?: (p: unknown) => void }) => {
     options.onPoint?.({ at: 1, cpu: 5 });
     return { alerts: [{ expression: "cpu > 1", value: 5, at: 1 }] };
   }),
 }));
 
-import { pushFoldedStacks, pushPyroscope, pushPprofFile } from "../../../perf/continuous.js";
+import { pushFoldedStacks, pushPyroscope, pushPprofFile } from "../../../perf/observe/continuous.js";
 import { runDoctor } from "../../../perf/diagnostics/doctor.js";
 import { runDiagnose } from "../../../perf/diagnostics/diagnose.js";
-import { runWatch } from "../../../perf/watch.js";
+import { runWatch } from "../../../perf/observe/watch.js";
 
 const TARGET: PerfTarget = { pid: 4242, runtime: "jvm", source: "pid" };
 

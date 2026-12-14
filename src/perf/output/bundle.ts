@@ -11,7 +11,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import type { RunRecord, RunStore } from "../store.js";
+import type { RunRecord, RunStore } from "../store/index.js";
 import { redactValue } from "./report.js";
 import { renderHtmlReport } from "./html.js";
 

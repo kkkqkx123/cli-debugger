@@ -11,7 +11,7 @@ import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { RunStore, readUnifiedMetrics } from "../../../../src/perf/store.js";
+import { RunStore, readUnifiedMetrics } from "../../../../src/perf/store/index.js";
 import {
   caliberNoteFor,
   computeUnifiedTrendStats,

@@ -4,7 +4,7 @@
 
 import { createServer, type Server } from "node:http";
 import { afterAll, describe, expect, it } from "vitest";
-import { pushFoldedStacks, pushPprofFile, pushPyroscope } from "../continuous.js";
+import { pushFoldedStacks, pushPprofFile, pushPyroscope } from "../observe/continuous.js";
 import { PerfError } from "../errors.js";
 import fs from "node:fs/promises";
 import os from "node:os";

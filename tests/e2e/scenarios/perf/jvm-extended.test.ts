@@ -15,7 +15,7 @@ import { wrapPerfResult } from "../../../../src/perf/schema.js";
 import { findExecutable } from "../../../../src/perf/capability.js";
 import { PerfError, PerfErrorCode } from "../../../../src/perf/errors.js";
 import { createBundle } from "../../../../src/perf/output/bundle.js";
-import { RunStore } from "../../../../src/perf/store.js";
+import { RunStore } from "../../../../src/perf/store/index.js";
 import {
   checkJavaAvailable,
   launchSimpleProgram,

@@ -9,7 +9,7 @@
 import { spawn } from "node:child_process";
 import type { PerfConfig } from "../../types/config.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { readArtifactText } from "../artifacts.js";
+import { readArtifactText } from "../store/artifacts.js";
 import { parseMemrayJson } from "../parsers/python/memray.js";
 import { parsePstats } from "../parsers/python/pstats.js";
 import { parsePySpyDump } from "../parsers/python/pystack.js";

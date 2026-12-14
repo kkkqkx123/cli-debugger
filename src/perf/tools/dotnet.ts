@@ -12,7 +12,7 @@ import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import { resolveExecutable } from "../runners/executable.js";
-import { readArtifactText } from "../artifacts.js";
+import { readArtifactText } from "../store/artifacts.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";

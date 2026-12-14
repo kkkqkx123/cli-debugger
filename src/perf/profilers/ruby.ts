@@ -6,7 +6,7 @@
  */
 
 import type { PerfConfig } from "../../types/config.js";
-import { readArtifactText, removeArtifact } from "../artifacts.js";
+import { readArtifactText, removeArtifact } from "../store/artifacts.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
 import { parseCachegrindFile } from "../parsers/native/cachegrind.js";

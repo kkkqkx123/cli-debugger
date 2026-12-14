@@ -9,7 +9,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { afterAll, describe, expect, it } from "vitest";
 import { createPerfAnalyzer } from "../../../../src/perf/index.js";
-import { runWatch } from "../../../../src/perf/watch.js";
+import { runWatch } from "../../../../src/perf/observe/watch.js";
 import { renderResultMarkdown } from "../../../../src/perf/output/markdown/index.js";
 import { describeTimelineSignals, renderHtmlReport } from "../../../../src/perf/output/html.js";
 import { PerfReporter } from "../../../../src/perf/output/report.js";

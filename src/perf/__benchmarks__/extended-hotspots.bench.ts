@@ -20,7 +20,7 @@ import { parsePprofTop } from "../parsers/go/pprof.js";
 import { parseMassif } from "../parsers/native/massif.js";
 import { parseThreadDump } from "../parsers/jvm/jstack.js";
 import { renderHtmlReport } from "../output/html.js";
-import { RunStore } from "../store.js";
+import { RunStore } from "../store/index.js";
 import {
   generateHtmlReport,
   generateJfrJson,

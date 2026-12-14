@@ -16,7 +16,7 @@ import {
   summarizeWatchPoints,
   watchPointValue,
   watchTuiFallbackHint,
-} from "../watch.js";
+} from "../observe/watch.js";
 import type { TimelinePoint } from "../diagnostics/diagnose.js";
 
 function samplePoints(): TimelinePoint[] {

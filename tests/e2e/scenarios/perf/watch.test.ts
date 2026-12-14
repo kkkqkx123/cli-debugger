@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { runWatch } from "../../../../src/perf/watch.js";
+import { runWatch } from "../../../../src/perf/observe/watch.js";
 import { isRemoteTarget } from "../../../../src/perf/runners/remote.js";
 
 describe("perf watch e2e", () => {

@@ -7,7 +7,7 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { ExternalCommandRunner } from "./runners/runner.js";
+import type { ExternalCommandRunner } from "../runners/runner.js";
 
 /** Read a profiling artifact as UTF-8 text */
 export async function readArtifactText(

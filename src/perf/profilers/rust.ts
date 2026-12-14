@@ -8,7 +8,7 @@
 
 import fs from "node:fs/promises";
 import type { PerfConfig } from "../../types/config.js";
-import { readArtifactText } from "../artifacts.js";
+import { readArtifactText } from "../store/artifacts.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
 import { resolveExecutable } from "../runners/executable.js";

@@ -17,7 +17,7 @@ Always use English in code, comments, logging, error info or other string litera
 - **Performance Domain**: `dap perf` and `cli-debugger/perf` provide cross-language CPU/memory/GC/trace analysis
 - **Flexible Output Formats**: Text, JSON and table output for the CLI; string renderers for the SDK
 - **Configuration Management**: TOML files, environment variables and CLI flags merged through Zod-validated configuration
-- **Cross-Platform Compatibility**: Windows, macOS and Linux (Node.js 22+)
+- **Cross-Platform Compatibility**: Windows, macOS and Linux (Node.js 22.13+)
 
 ---
 

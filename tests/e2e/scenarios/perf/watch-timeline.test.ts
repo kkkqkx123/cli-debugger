@@ -8,13 +8,13 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { runWatch } from "../../../../src/perf/watch.js";
+import { runWatch } from "../../../../src/perf/observe/watch.js";
 import {
   decideWatchPresentation,
   filterWatchPoints,
   renderWatchSparkline,
   summarizeWatchPoints,
-} from "../../../../src/perf/watch.js";
+} from "../../../../src/perf/observe/watch.js";
 import { describeTimelineSignals, renderHtmlReport } from "../../../../src/perf/output/html.js";
 import { buildWatchTuiLines } from "../../../../src/cli/commands/perf/shared.js";
 

@@ -4,7 +4,7 @@ import {
   capabilityRecipeNames,
   getCapabilityRecipe,
   validateCapabilityRecipes,
-} from "../recipes.js";
+} from "../catalog/recipes.js";
 import { getPerfCapability, PERF_CAPABILITIES, PERF_RESULT_KINDS } from "../catalog/index.js";
 import { DEFAULT_TOOLS } from "../tools/registration.js";
 

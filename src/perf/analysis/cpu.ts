@@ -20,7 +20,7 @@ import { LocalCommandRunner } from "../runners/runner.js";
 import { resolveExecutable } from "../runners/executable.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
 import { PerfError, PerfErrorCode } from "../errors.js";
-import { removeArtifact } from "../artifacts.js";
+import { removeArtifact } from "../store/artifacts.js";
 import type { CpuProfile, PerfEventCounters, PerfTarget } from "../types/index.js";
 
 /** Options for CpuProfiler */

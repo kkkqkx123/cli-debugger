@@ -18,7 +18,7 @@ import type {
   PerfWatchOptions,
   PerfWatchResult,
   WatchAlert,
-} from "../watch.js";
+} from "../observe/watch.js";
 
 /** Minimal IPC client contract used by the runner */
 export interface PerfIpcClient {
