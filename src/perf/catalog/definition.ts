@@ -60,9 +60,6 @@ export type PerfRequirement =
   | "benchmarkdotnet"
   | "benchstat";
 
-/** Support level used by docs and capability listings */
-export type PerfMaturity = "stable" | "experimental" | "external";
-
 /**
  * Controlled result-kind vocabulary.
  *
@@ -158,8 +155,6 @@ export interface PerfCapability {
   platforms?: PerfPlatform[];
   /** Runtime and tool prerequisites surfaced by doctor */
   requires?: PerfRequirement[];
-  /** Support level used by docs and capability listings */
-  maturity?: PerfMaturity;
   /** Capability to try when the primary tool is unavailable */
   fallback?: string;
   /** Compatibility aliases */

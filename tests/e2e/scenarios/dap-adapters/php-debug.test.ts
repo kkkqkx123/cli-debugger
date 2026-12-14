@@ -31,7 +31,7 @@ const SCRIPT = [
   "sleep(5);",
 ].join("\n");
 
-describe.skipIf(!RUNNABLE)("Experimental protocol E2E (php, hosted adapter)", () => {
+describe.skipIf(!RUNNABLE)("DAP adapter E2E (php, hosted adapter)", () => {
   it("attaches through the provided hosted adapter", async () => {
     const script = await writeTempFile("php-e2e-", "app.php", SCRIPT);
     const port = 4833;

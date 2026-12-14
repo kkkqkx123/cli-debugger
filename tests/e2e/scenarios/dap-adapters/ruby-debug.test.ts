@@ -42,7 +42,7 @@ const SCRIPT = [
   "sleep(5)",
 ].join("\n");
 
-describe.skipIf(!RUNNABLE)("Experimental protocol E2E (ruby, hosted adapter)", () => {
+describe.skipIf(!RUNNABLE)("DAP adapter E2E (ruby, hosted adapter)", () => {
   it("attaches through a hosted rdbg adapter and drives the breakpoint loop", async () => {
     const script = await writeTempFile("ruby-e2e-", "app.rb", SCRIPT);
     const port = 4832;

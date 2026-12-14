@@ -432,7 +432,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux", "darwin", "win32"],
     requires: ["go-toolchain"],
-    maturity: "stable",
     fallback: "go.bench",
   },
   {
@@ -449,7 +448,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux", "darwin", "win32"],
     requires: ["go-toolchain"],
-    maturity: "experimental",
     fallback: "gc.sample",
   },
   {
@@ -465,7 +463,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     example: "dap perf run jvm.jmh --command java -jar benchmarks.jar -wi 3",
     implemented: true,
     requires: ["jdk"],
-    maturity: "stable",
   },
   {
     name: "jvm.jfr.events",
@@ -480,7 +477,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     example: "dap perf run jvm.jfr.events --file recording.jfr",
     implemented: true,
     requires: ["jdk"],
-    maturity: "stable",
     fallback: "gc.jfr",
   },
 
@@ -548,7 +544,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux", "darwin", "win32"],
     requires: ["python", "python-pkg:viztracer"],
-    maturity: "stable",
     fallback: "python.record",
   },
   {
@@ -566,7 +561,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux", "darwin"],
     requires: ["python", "python-pkg:memray"],
-    maturity: "stable",
     fallback: "python.record",
   },
   {
@@ -583,7 +577,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux", "darwin", "win32"],
     requires: ["python"],
-    maturity: "stable",
     fallback: "mem.profile",
   },
   {
@@ -599,7 +592,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux", "darwin", "win32"],
     requires: ["python"],
-    maturity: "experimental",
     fallback: "gc.sample",
   },
 
@@ -675,7 +667,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux", "darwin", "win32"],
     requires: ["node"],
-    maturity: "stable",
     fallback: "node.cpu",
   },
 
@@ -795,7 +786,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     example: "dap perf run dotnet.bench --file results/Bench.json",
     implemented: true,
     requires: ["dotnet-sdk", "benchmarkdotnet"],
-    maturity: "stable",
   },
   {
     name: "dotnet.gcdump.diff",
@@ -811,7 +801,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     example: "dap perf run dotnet.gcdump.diff --baseline-file base.gcdump --file current.gcdump",
     implemented: true,
     requires: ["dotnet-sdk"],
-    maturity: "stable",
     fallback: "dotnet.heap",
   },
   {
@@ -828,7 +817,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     example: "dap perf run dotnet.sos --file dump.dmp --cmd dumpheap -stat --allow-destructive --yes",
     implemented: true,
     requires: ["dotnet-dump"],
-    maturity: "stable",
     fallback: "dotnet.heap",
   },
   {
@@ -840,7 +828,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     example: "dap perf run dotnet.trace.providers",
     implemented: true,
     requires: ["dotnet-trace"],
-    maturity: "stable",
   },
 
   // ─── Ruby ───────────────────────────────────────────────────────────────
@@ -902,7 +889,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux", "darwin"],
     requires: ["ruby"],
-    maturity: "stable",
     fallback: "ruby.cpu",
   },
 
@@ -968,7 +954,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux", "darwin", "win32"],
     requires: ["php", "php-ext:xdebug"],
-    maturity: "stable",
     fallback: "php.xdebug",
   },
 
@@ -984,7 +969,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux"],
     requires: ["valgrind"],
-    maturity: "stable",
     fallback: "native.massif",
   },
   {
@@ -998,7 +982,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux"],
     requires: ["valgrind"],
-    maturity: "stable",
     fallback: "native.cachegrind",
   },
   {
@@ -1012,7 +995,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux"],
     requires: ["valgrind"],
-    maturity: "stable",
     fallback: "mem.profile",
   },
   {
@@ -1027,7 +1009,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux"],
     requires: ["valgrind"],
-    maturity: "stable",
     fallback: "thread.lock",
   },
   {
@@ -1044,7 +1025,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux"],
     requires: ["gperftools"],
-    maturity: "stable",
     fallback: "mem.profile",
   },
   {
@@ -1114,7 +1094,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     example: "dap perf run node.heap.diff --baseline-file base.heapsnapshot --file current.heapsnapshot",
     implemented: true,
     requires: ["node"],
-    maturity: "stable",
     fallback: "node.heap",
   },
   {
@@ -1131,7 +1110,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux"],
     requires: ["gprof"],
-    maturity: "stable",
     fallback: "native.callgrind",
   },
   {
@@ -1145,7 +1123,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux"],
     requires: ["perf", "perf_event"],
-    maturity: "stable",
     fallback: "cpu.profile",
   },
   {
@@ -1159,7 +1136,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux"],
     requires: ["perf", "perf_event"],
-    maturity: "stable",
     fallback: "cpu.offcpu",
   },
   {
@@ -1172,7 +1148,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux"],
     requires: ["elfutils"],
-    maturity: "stable",
     fallback: "native.pstack",
   },
   {
@@ -1184,7 +1159,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     example: "dap perf run native.pstack --pid 3421",
     implemented: true,
     platforms: ["linux"],
-    maturity: "stable",
     fallback: "native.gdbstack",
   },
   {
@@ -1199,7 +1173,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux"],
     requires: ["bpftrace"],
-    maturity: "stable",
     fallback: "syscall.summary",
   },
   {
@@ -1217,7 +1190,6 @@ export const PERF_CAPABILITIES: readonly PerfCapability[] = [
     implemented: true,
     platforms: ["linux"],
     requires: ["bcc"],
-    maturity: "stable",
     fallback: "native.bpftrace",
   },
   {

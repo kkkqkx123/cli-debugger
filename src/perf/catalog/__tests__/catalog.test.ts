@@ -68,7 +68,6 @@ describe("perf capability catalog", () => {
     ]) {
       const entry = getPerfCapability(name);
       expect(entry?.implemented, name).toBe(true);
-      expect(entry?.maturity, name).toBe("stable");
       expect(entry?.requires?.length, name).toBeGreaterThan(0);
     }
   });
@@ -98,29 +97,6 @@ describe("perf capability catalog", () => {
       const entry = getPerfCapability(name);
       expect(entry?.implemented, name).toBe(true);
       expect(entry?.outputKind, name).toBe(outputKind);
-    }
-  });
-
-  it("guards experimental capabilities: implemented, resolvable fallback, no accidental stable", () => {
-    const experimental = PERF_CAPABILITIES.filter((entry) => entry.maturity === "experimental");
-    expect(experimental.length, "at least one experimental entry exists").toBeGreaterThan(0);
-    const names = new Set(experimental.map((entry) => entry.name));
-    expect(names).toContain("python.gc");
-    expect(names).toContain("go.gctrace");
-    for (const entry of experimental) {
-      expect(entry.implemented, entry.name).toBe(true);
-      expect(entry.fallback, `${entry.name} must declare a fallback`).toBeDefined();
-      expect(getPerfCapability(entry.fallback!), entry.name).toBeDefined();
-      expect(getPerfCapability(entry.fallback!)!.maturity, `${entry.name} fallback`).not.toBe(
-        "experimental",
-      );
-    }
-    // The maturity field must be explicit on every implemented entry so a
-    // new capability cannot silently ride the catalog as "stable".
-    for (const entry of PERF_CAPABILITIES) {
-      if (entry.implemented === true) {
-        expect(["stable", "experimental"], entry.name).toContain(entry.maturity ?? "stable");
-      }
     }
   });
 });

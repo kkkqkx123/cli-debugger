@@ -9,7 +9,7 @@
 ## 原生与 Python 工具
 
 本轮将此前已实现但未暴露的工具接入能力目录与分发。能力元数据新增
-`platforms`、`requires`、`maturity`、`fallback` 等可选字段，
+`platforms`、`requires`、`fallback` 等可选字段，
 `dap perf list` 与 `doctor` 可据此提示平台和前置条件。
 
 | 能力 | 工具 | 结果 |
@@ -61,10 +61,9 @@ P1 按 `plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md` 分阶�
 | `native.bpftrace` | bpftrace 脚本一级化（需 consent） | `CommandResult` |
 | `native.bcc` | BCC 工具目录探测 + 透传（需 consent） | `CommandResult` |
 
-## P2 in-process GC 采集器（实验性）
+## P2 in-process GC 采集器
 
-两条 P2 能力以 in-process 注入方式采集 GC 统计，全部标 `experimental`
-maturity（转正需实测验证与 CI 连续绿），输出统一收敛到 `GcAnalysisResult`：
+两条 P2 能力以 in-process 注入方式采集 GC 统计，输出统一收敛到 `GcAnalysisResult`：
 
 | 能力 | 工具 | 结果 |
 | --- | --- | --- |

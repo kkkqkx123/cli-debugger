@@ -1,7 +1,7 @@
 import process from "node:process";
 import type { Command } from "commander";
 import { DaemonCommands } from "../../daemon/index.js";
-import { getRegisteredProtocols, hasProtocol, isExperimentalProtocol } from "../../protocol/client.js";
+import { getRegisteredProtocols, hasProtocol } from "../../protocol/client.js";
 import { detectProtocol } from "../../sdk/config/index.js";
 import type { DebugConfig } from "../../types/config.js";
 import {
@@ -90,13 +90,6 @@ function registerDebug(parent: Command, groupName: string, asAlias: boolean): vo
           );
           process.exit(1);
         }
-        if (typeof resolvedProtocol === "string" && isExperimentalProtocol(resolvedProtocol)) {
-          writeMessage(
-            `Note: protocol '${resolvedProtocol}' is experimental; behavior may change without a major release.`,
-            context.outputMode,
-          );
-        }
-
         if (options.attach && options.pid) {
           writeError("--pid cannot be combined with --attach; use one attach mode.", context.outputMode);
           process.exit(1);

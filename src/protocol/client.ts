@@ -2,16 +2,13 @@
  * Client factory and protocol registry
  */
 
-import type { DebugProtocol, ProtocolFactory, ProtocolMetadata, ProtocolMaturity } from "./base.js";
+import type { DebugProtocol, ProtocolFactory } from "./base.js";
 import type { DebugConfig } from "../types/config.js";
 import { DebugConfigSchema } from "../types/config.js";
 import { APIError, ErrorType, ErrorCodes } from "./errors.js";
 
 /** Protocol registry */
 const registry = new Map<string, ProtocolFactory>();
-
-/** Release maturity per registered protocol (defaults to "stable") */
-const registryMetadata = new Map<string, ProtocolMetadata>();
 
 /**
  * Lazy factories: protocol name -> async loader resolving the real factory.
@@ -20,9 +17,6 @@ const registryMetadata = new Map<string, ProtocolMetadata>();
  * implementation module is only imported on first client creation.
  */
 const lazyRegistry = new Map<string, () => Promise<ProtocolFactory>>();
-
-/** Release maturity per lazily registered protocol */
-const lazyRegistryMetadata = new Map<string, ProtocolMetadata>();
 
 function assertRegistrable(name: string): void {
   if (!name || name.trim() === "") {
@@ -45,14 +39,9 @@ function assertRegistrable(name: string): void {
  * Register a protocol plugin
  * @param name - Protocol name
  * @param factory - Protocol factory function
- * @param metadata - Optional registration metadata (release maturity)
  * @throws APIError if protocol is already registered
  */
-export function registerProtocol(
-  name: string,
-  factory: ProtocolFactory,
-  metadata?: ProtocolMetadata,
-): void {
+export function registerProtocol(name: string, factory: ProtocolFactory): void {
   if (!factory) {
     throw new APIError(
       ErrorType.InputError,
@@ -62,9 +51,6 @@ export function registerProtocol(
   }
   assertRegistrable(name);
   registry.set(name, factory);
-  if (metadata !== undefined) {
-    registryMetadata.set(name, metadata);
-  }
 }
 
 /**
@@ -73,19 +59,14 @@ export function registerProtocol(
  * factory after the first resolution.
  * @param name - Protocol name
  * @param loader - Async loader resolving the protocol factory
- * @param metadata - Optional registration metadata (release maturity)
  * @throws APIError if protocol is already registered
  */
 export function registerProtocolLazy(
   name: string,
   loader: () => Promise<ProtocolFactory>,
-  metadata?: ProtocolMetadata,
 ): void {
   assertRegistrable(name);
   lazyRegistry.set(name, loader);
-  if (metadata !== undefined) {
-    lazyRegistryMetadata.set(name, metadata);
-  }
 }
 
 /**
@@ -95,8 +76,6 @@ export function registerProtocolLazy(
  */
 export function unregisterProtocol(name: string): boolean {
   const removed = registry.delete(name) || lazyRegistry.delete(name);
-  registryMetadata.delete(name);
-  lazyRegistryMetadata.delete(name);
   return removed;
 }
 
@@ -180,35 +159,6 @@ export function getRegisteredProtocols(): string[] {
 }
 
 /**
- * Get the list of registered protocols with their release maturity.
- * Protocols registered without metadata default to "stable".
- */
-export function getRegisteredProtocolsWithMaturity(): Array<{
-  name: string;
-  maturity: ProtocolMaturity;
-}> {
-  return Array.from(registry.keys())
-    .concat(Array.from(lazyRegistry.keys()))
-    .map((name) => ({ name, maturity: getProtocolMetadata(name).maturity ?? "stable" }));
-}
-
-/**
- * Get the registration metadata for a protocol. Returns an empty object
- * (implying "stable") when the protocol is unknown or has no metadata.
- */
-export function getProtocolMetadata(name: string): ProtocolMetadata {
-  return registryMetadata.get(name) ?? lazyRegistryMetadata.get(name) ?? {};
-}
-
-/**
- * Check whether a protocol is registered as experimental. Experimental
- * protocols may change behavior without a major release.
- */
-export function isExperimentalProtocol(name: string): boolean {
-  return getProtocolMetadata(name).maturity === "experimental";
-}
-
-/**
  * Check if a protocol is registered
  * @param name - Protocol name
  * @returns true if protocol is registered
@@ -233,6 +183,4 @@ export function getProtocolFactory(name: string): ProtocolFactory | undefined {
 export function clearRegistry(): void {
   registry.clear();
   lazyRegistry.clear();
-  registryMetadata.clear();
-  lazyRegistryMetadata.clear();
 }

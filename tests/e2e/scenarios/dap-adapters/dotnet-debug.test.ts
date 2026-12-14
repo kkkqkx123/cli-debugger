@@ -134,7 +134,7 @@ async function buildProgram(): Promise<string | null> {
   return join(workDir, "bin", "Debug", "net8.0", "hello.dll");
 }
 
-describe.skipIf(!RUNNABLE)("Experimental protocol E2E (dotnet, hosted adapter)", () => {
+describe.skipIf(!RUNNABLE)("DAP adapter E2E (dotnet, hosted adapter)", () => {
   // One full debug session attempt. On a cold first run netcoredbg may
   // resolve the line breakpoint only after the user module's symbols
   // load; when the run then terminates before the stop (breakpoint
