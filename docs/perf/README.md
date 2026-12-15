@@ -61,6 +61,19 @@ P1 按 `plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md` 分阶�
 | `native.bpftrace` | bpftrace 脚本一级化（需 consent） | `CommandResult` |
 | `native.bcc` | BCC 工具目录探测 + 透传（需 consent） | `CommandResult` |
 
+## Phase 3：原生 perf 能力接入
+
+将底层已实现但未暴露的原生工具接入能力目录、配方表与分发器：
+
+| 能力 | 工具 | 结果 | 前置 |
+| --- | --- | --- | --- |
+| `native.heaptrack` | heaptrack + heaptrack_print（包裹程序启动） | `MemoryProfile` | heaptrack |
+| `native.dhat` | `valgrind --tool=dhat`（包裹程序启动） | `MemoryProfile` | valgrind |
+| `native.perf.top` | `perf top --stdio` 短窗口采样 | `CpuProfile` | perf / perf_event |
+| `syscall.library` | `ltrace -c` 库调用汇总 | `SyscallSummary` | ltrace |
+
+缺件时统一返回 `perf.tool_not_found`，并按各能力的 `fallback` 提示降级路径。
+
 ## P2 in-process GC 采集器
 
 两条 P2 能力以 in-process 注入方式采集 GC 统计，输出统一收敛到 `GcAnalysisResult`：

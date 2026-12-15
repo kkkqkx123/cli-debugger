@@ -197,3 +197,36 @@ export async function handleNativeGdbstack({
 }: DispatchContext): Promise<unknown> {
   return analyzer.native.gdbStack(t);
 }
+
+export async function handleNativeHeaptrack({
+  analyzer,
+  options,
+  capabilityName,
+}: DispatchContext): Promise<unknown> {
+  {
+    const command = requireCommand(capabilityName, options);
+    return analyzer.memory.heaptrack(command);
+  }
+}
+
+export async function handleNativeDhat({
+  analyzer,
+  options,
+  capabilityName,
+}: DispatchContext): Promise<unknown> {
+  {
+    const command = requireCommand(capabilityName, options);
+    return analyzer.rust.dhat(command);
+  }
+}
+
+export async function handleNativePerfTop({
+  analyzer,
+  t,
+  options,
+}: DispatchContext): Promise<unknown> {
+  return analyzer.cpu.snapshotTop(t, {
+    durationMs: options.durationMs ?? 5000,
+    ...(options.intervalMs === undefined ? {} : { intervalMs: options.intervalMs }),
+  });
+}

@@ -268,6 +268,16 @@ export async function handleSyscallSummary({
   });
 }
 
+export async function handleSyscallLibrary({
+  analyzer,
+  t,
+  options,
+}: DispatchContext): Promise<unknown> {
+  return analyzer.syscall.librarySummary(t, {
+    durationMs: options.durationMs ?? 5000,
+  });
+}
+
 export async function handleSystemSnapshot({
   analyzer,
   t,

@@ -31,6 +31,9 @@ export function registerInspectionCommands(program: Command): void {
   registerWatch(group);
   registerMemory(group);
   registerDisassemble(group);
+  registerRegisters(group);
+  registerModules(group);
+  registerVarPath(group);
 
   // Former top-level commands remain as hidden compatibility aliases. The old
   // `inspect <variable>` form is served by the group action above.
@@ -640,6 +643,105 @@ function registerDisassemble(parent: Command): void {
         );
       } catch (err) {
         writeCliError(err, context.outputMode, "Disassemble failed");
+      }
+    });
+}
+
+function registerRegisters(parent: Command): void {
+  parent
+    .command("registers")
+    .description("Show register sets for a frame")
+    .option("--thread <id>", "Thread ID (defaults to active thread)")
+    .option("--frame <index>", "Stack frame index")
+    .action(async (options: { thread?: string; frame?: string }) => {
+      try {
+        const resolved = await resolveInfoContext(options);
+        if (!resolved) return;
+        if (typeof resolved.extClient.registers !== "function") {
+          throw commandError(ErrorCodes.UnsupportedCommand, "Register inspection is not supported by this protocol.");
+        }
+        const sets = await resolved.extClient.registers(resolved.tid, resolved.frameIndex);
+        const rows: string[][] = [];
+        for (const set of sets) {
+          for (const reg of set.registers) {
+            rows.push([set.name, reg.name, reg.value, reg.type ?? "", String(reg.size ?? "")]);
+          }
+        }
+        if (rows.length === 0) {
+          writeMessage("No registers", context.outputMode);
+          return;
+        }
+        writeTable(["Set", "Register", "Value", "Type", "Size"], rows, context.outputMode);
+      } catch (err) {
+        writeCliError(err, context.outputMode, "Registers failed");
+      }
+    });
+}
+
+function registerModules(parent: Command): void {
+  parent
+    .command("modules")
+    .description("List loaded modules")
+    .action(async () => {
+      try {
+        const ext = requireExtendedClient();
+        if (typeof ext.getModules !== "function") {
+          throw commandError(ErrorCodes.UnsupportedCommand, "Module inspection is not supported by this protocol.");
+        }
+        const modules = await ext.getModules();
+        if (modules.length === 0) {
+          writeMessage("No modules", context.outputMode);
+          return;
+        }
+        writeTable(
+          ["Name", "File", "UUID", "Sections", "Symbols"],
+          modules.map((entry) => [
+            entry.name,
+            entry.file,
+            entry.uuid,
+            String(entry.numSections),
+            String(entry.numSymbols),
+          ]),
+          context.outputMode,
+        );
+      } catch (err) {
+        writeCliError(err, context.outputMode, "Modules failed");
+      }
+    });
+}
+
+function registerVarPath(parent: Command): void {
+  parent
+    .command("var-path")
+    .description("Resolve a variable by member/index path in a frame")
+    .argument("<path>", "Variable path, e.g. obj->field or arr[0]")
+    .option("--thread <id>", "Thread ID (defaults to active thread)")
+    .option("--frame <index>", "Stack frame index")
+    .action(async (varPath: string, options: { thread?: string; frame?: string }) => {
+      try {
+        const resolved = await resolveInfoContext(options);
+        if (!resolved) return;
+        if (typeof resolved.extClient.getVariableByPath !== "function") {
+          throw commandError(ErrorCodes.UnsupportedCommand, "Variable path resolution is not supported by this protocol.");
+        }
+        const variable = await resolved.extClient.getVariableByPath(
+          resolved.tid,
+          resolved.frameIndex,
+          varPath,
+        );
+        writeTable(
+          ["Property", "Value"],
+          [
+            ["Name", variable.name],
+            ["Type", variable.type],
+            ["Value", variable.isNull ? "null" : String(variable.value)],
+            ["Primitive", variable.isPrimitive ? "Yes" : "No"],
+            ["Null", variable.isNull ? "Yes" : "No"],
+          ],
+          context.outputMode,
+        );
+      } catch (err) {
+        writeCliError(err, context.outputMode, "Var-path failed");
       }
     });
 }

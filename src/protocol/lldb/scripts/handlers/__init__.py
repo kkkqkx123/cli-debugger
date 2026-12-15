@@ -22,6 +22,7 @@ from .batch import BatchHandler
 from .watchpoint import WatchpointHandler
 from .memory import MemoryHandler
 from .disassemble import DisassembleHandler
+from .signal import SignalHandler
 
 __all__ = [
     "ConnectionHandler",
@@ -44,4 +45,5 @@ __all__ = [
     "WatchpointHandler",
     "MemoryHandler",
     "DisassembleHandler",
+    "SignalHandler",
 ]

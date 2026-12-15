@@ -1,6 +1,6 @@
 """
 Register Handler
-Handles register inspection operations
+Handles register inspection and writing operations
 """
 
 import lldb
@@ -33,9 +33,6 @@ class RegisterHandler:
 
         result = []
         for i in range(register_sets.GetSize()):
-            reg_set = register_sets.GetValueAtIndex(i).CastToBasicType(
-                lldb.eBasicTypeVoid
-            )
             # Get register set as SBValue
             reg_set_value = register_sets.GetValueAtIndex(i)
 
@@ -55,3 +52,54 @@ class RegisterHandler:
             })
 
         return result
+
+    def handle_write_register(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """Write a value into a named register in the given frame"""
+        thread_id = params.get("threadId")
+        frame_index = params.get("frameIndex", 0)
+        name = params.get("name")
+        value = params.get("value")
+
+        if not name:
+            raise LLDBError("INVALID_INPUT", "Register name is required")
+        if value is None:
+            raise LLDBError("INVALID_INPUT", "Register value is required")
+
+        thread = self.state.get_thread_by_id(thread_id)
+        if frame_index >= thread.GetNumFrames():
+            raise LLDBError("FRAME_NOT_FOUND", f"Frame {frame_index} not found")
+
+        frame = thread.GetFrameAtIndex(frame_index)
+        register_sets = frame.GetRegisters()
+
+        previous = None
+        target_reg = None
+        for i in range(register_sets.GetSize()):
+            reg_set_value = register_sets.GetValueAtIndex(i)
+            for j in range(reg_set_value.GetNumChildren()):
+                reg = reg_set_value.GetChildAtIndex(j)
+                if (reg.GetName() or "") == name:
+                    target_reg = reg
+                    previous = reg.GetValue()
+                    break
+            if target_reg is not None:
+                break
+
+        if target_reg is None:
+            raise LLDBError("REGISTER_NOT_FOUND", f"Register {name} not found")
+
+        # LLDB API drift: modern bindings return a bool, older ones return an
+        # SBError. Handle both so we surface a guided error either way.
+        write_result = target_reg.SetValueFromCString(str(value))
+        if hasattr(write_result, "Fail"):
+            if write_result.Fail():
+                detail = write_result.GetCString() or f"Failed to write register {name}"
+                raise LLDBError("REGISTER_WRITE_FAILED", detail)
+        elif write_result is False:
+            raise LLDBError("REGISTER_WRITE_FAILED", f"Failed to write register {name}")
+
+        return {
+            "name": name,
+            "value": target_reg.GetValue() or str(value),
+            "previousValue": previous,
+        }

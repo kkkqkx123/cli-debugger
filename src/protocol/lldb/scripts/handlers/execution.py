@@ -3,6 +3,7 @@ Execution Handler
 Handles execution control (suspend, resume, step operations)
 """
 
+import lldb
 import sys
 import os
 from typing import Any, Dict
@@ -69,7 +70,13 @@ class ExecutionHandler:
         return {"success": True}
 
     def handle_step_instruction(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        """Step a single machine instruction, optionally several and/or over calls"""
+        """Step one or more machine instructions.
+
+        The bridge runs the debugger asynchronously so Continue/waitForEvent
+        can stream stop events. Instruction stepping however must expose the
+        resulting frame immediately, so it is executed synchronously (toggle
+        async off for the call) and restored afterwards.
+        """
         thread_id = params.get("threadId")
         count = int(params.get("count", 1) or 1)
         step_over = bool(params.get("over", False))
@@ -77,8 +84,23 @@ class ExecutionHandler:
         if count <= 0:
             raise LLDBError("INVALID_INPUT", "Instruction step count must be positive")
 
+        process = self.state.ensure_process()
         thread = self.state.get_thread_by_id(thread_id)
-        for _ in range(count):
-            thread.StepInstruction(step_over)
+
+        debugger = self.state.debugger
+        previous_async = debugger.GetAsync() if debugger is not None else True
+        if debugger is not None:
+            debugger.SetAsync(False)
+        try:
+            for _ in range(count):
+                error = thread.StepInstruction(step_over)
+                if error is not None and error.Fail():
+                    detail = error.GetCString() or "Instruction step failed"
+                    raise LLDBError("STEP_FAILED", detail)
+                if process.GetState() != lldb.eStateStopped:
+                    break
+        finally:
+            if debugger is not None:
+                debugger.SetAsync(previous_async)
 
         return {"success": True, "count": count, "over": step_over}

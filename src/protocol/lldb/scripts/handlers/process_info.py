@@ -10,6 +10,7 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from utils.converters import get_stop_reason
+from utils.errors import LLDBError
 
 
 class ProcessInfoHandler:
@@ -45,3 +46,17 @@ class ProcessInfoHandler:
             "description": description,
             "stopReason": get_stop_reason(thread),
         }
+
+    def handle_save_core(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """Save the current process image to a core file"""
+        process = self.state.ensure_process()
+        path = params.get("path")
+        if not path:
+            raise LLDBError("INVALID_INPUT", "Core file path is required")
+
+        error = process.SaveCore(path)
+        if error is not None and error.Fail():
+            detail = error.GetCString() or "Failed to save core file"
+            raise LLDBError("SAVE_CORE_FAILED", detail)
+
+        return {"path": path, "success": True}

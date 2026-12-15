@@ -876,5 +876,61 @@ describe("LLDBClient", () => {
       expect(client.supportsFeature("disassemble")).toBe(true);
       expect(client.supportsFeature("instructionStep")).toBe(true);
     });
+
+    it("reports the new Phase 2 features via supportsFeature", () => {
+      expect(client.supportsFeature("registerWrite")).toBe(true);
+      expect(client.supportsFeature("signalPolicy")).toBe(true);
+      expect(client.supportsFeature("saveCore")).toBe(true);
+    });
+  });
+
+  describe("writeRegister", () => {
+    it("writes a register and reports the previous value", async () => {
+      await client.connect();
+      mockCall.mockResolvedValueOnce({ name: "pc", value: "0x401000", previousValue: "0x400000" });
+
+      const result = await client.writeRegister({ name: "pc", value: "0x401000", threadId: "1", frameIndex: 0 });
+
+      expect(result).toEqual({ name: "pc", value: "0x401000", previousValue: "0x400000" });
+      expect(mockCall).toHaveBeenCalledWith("writeRegister", {
+        threadId: 1,
+        frameIndex: 0,
+        name: "pc",
+        value: "0x401000",
+      });
+    });
+
+    it("omits previousValue when the bridge returns null", async () => {
+      await client.connect();
+      mockCall.mockResolvedValueOnce({ name: "x0", value: "5", previousValue: null });
+
+      const result = await client.writeRegister({ name: "x0", value: "5" });
+
+      expect(result).toEqual({ name: "x0", value: "5" });
+    });
+  });
+
+  describe("signalPolicy", () => {
+    it("forwards the signal policy action to the bridge", async () => {
+      await client.connect();
+      mockCall.mockResolvedValueOnce({ signal: "SIGINT", action: "ignore" });
+
+      const result = await client.signalPolicy({ signal: "SIGINT", action: "ignore" });
+
+      expect(result).toEqual({ signal: "SIGINT", action: "ignore" });
+      expect(mockCall).toHaveBeenCalledWith("signalPolicy", { signal: "SIGINT", action: "ignore" });
+    });
+  });
+
+  describe("saveCore", () => {
+    it("saves a core file through the bridge", async () => {
+      await client.connect();
+      mockCall.mockResolvedValueOnce({ path: "/tmp/core.1", success: true });
+
+      const result = await client.saveCore("/tmp/core.1");
+
+      expect(result).toEqual({ path: "/tmp/core.1", success: true });
+      expect(mockCall).toHaveBeenCalledWith("saveCore", { path: "/tmp/core.1" });
+    });
   });
 });

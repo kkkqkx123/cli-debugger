@@ -43,6 +43,7 @@ from handlers import (
     WatchpointHandler,
     MemoryHandler,
     DisassembleHandler,
+    SignalHandler,
 )
 
 
@@ -177,6 +178,10 @@ class LLDBBridge:
             "disassemble": DisassembleHandler(self.state),
             # Instruction stepping
             "step_instruction": ExecutionHandler(self.state),
+            # Register write / signal policy / core save (Phase 2)
+            "write_register": RegisterHandler(self.state),
+            "signal_policy": SignalHandler(self.state),
+            "save_core": ProcessInfoHandler(self.state),
         }
 
     def run(self) -> None:

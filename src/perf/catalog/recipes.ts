@@ -258,6 +258,38 @@ export const CAPABILITY_RECIPES: readonly CapabilityRecipe[] = [
     fallback: "native.bpftrace",
     consent: "high-overhead",
   },
+  {
+    capability: "native.heaptrack",
+    tools: ["heaptrack"],
+    parser: "heaptrack-print",
+    output: "MemoryProfile",
+    platforms: ["linux"],
+    fallback: "native.massif",
+  },
+  {
+    capability: "native.dhat",
+    tools: ["valgrind"],
+    parser: "dhat",
+    output: "MemoryProfile",
+    platforms: ["linux"],
+    fallback: "native.massif",
+  },
+  {
+    capability: "native.perf.top",
+    tools: ["perf"],
+    parser: "perf-top",
+    output: "CpuProfile",
+    platforms: ["linux"],
+    fallback: "cpu.profile",
+  },
+  {
+    capability: "syscall.library",
+    tools: ["ltrace"],
+    parser: "strace-summary",
+    output: "SyscallSummary",
+    platforms: ["linux"],
+    fallback: "syscall.summary",
+  },
 ];
 
 const RECIPE_INDEX = new Map<string, CapabilityRecipe>(

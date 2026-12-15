@@ -7,6 +7,7 @@
  */
 
 import type { DebugProtocol } from "./base.js";
+import type { Variable } from "../types/debug.js";
 
 /**
  * Expression evaluation options
@@ -240,6 +241,89 @@ export interface StepInstructionOptions {
 }
 
 /**
+ * Register write options (native)
+ */
+export interface RegisterWriteOptions {
+  /** Register name, e.g. "pc", "x0", "rax" */
+  name: string;
+  /** New value as an expression string, e.g. "0x401000" or "42" */
+  value: string;
+  /** Thread context */
+  threadId?: string;
+  /** Frame context (default 0) */
+  frameIndex?: number;
+}
+
+/**
+ * Register write result
+ */
+export interface RegisterWriteResult {
+  name: string;
+  value: string;
+  previousValue?: string;
+}
+
+/**
+ * Signal handling actions
+ */
+export type SignalAction = "stop" | "pass" | "notify" | "ignore";
+
+/**
+ * Signal policy options (native)
+ */
+export interface SignalPolicyOptions {
+  /** Signal name (e.g. "SIGINT", "INT") or number */
+  signal: string | number;
+  /** How the debugger/target should treat the signal */
+  action: SignalAction;
+}
+
+/**
+ * Signal policy result
+ */
+export interface SignalPolicyResult {
+  signal: string;
+  action: SignalAction;
+}
+
+/**
+ * Save core result
+ */
+export interface SaveCoreResult {
+  path: string;
+  success: boolean;
+}
+
+/**
+ * Register set (name plus register values)
+ */
+export interface RegisterInfo {
+  name: string;
+  value: string;
+  type?: string;
+  size?: number;
+}
+
+/**
+ * One register set
+ */
+export interface RegisterSet {
+  name: string;
+  registers: RegisterInfo[];
+}
+
+/**
+ * Loaded module information
+ */
+export interface ModuleInfo {
+  name: string;
+  file: string;
+  uuid: string;
+  numSections: number;
+  numSymbols: number;
+}
+
+/**
  * Extended DebugProtocol interface
  * 
  * This interface extends the base DebugProtocol with optional advanced features.
@@ -364,6 +448,50 @@ export interface ExtendedDebugProtocol extends DebugProtocol {
   stepInstruction?(threadId: string, options?: StepInstructionOptions): Promise<void>;
 
   /**
+   * Write a register value in a frame (optional, native)
+   * @param options - Register write options
+   * @returns Register write result
+   */
+  writeRegister?(options: RegisterWriteOptions): Promise<RegisterWriteResult>;
+
+  /**
+   * Apply a stop/pass/notify/ignore policy for one signal (optional, native)
+   * @param options - Signal policy options
+   * @returns Signal policy result
+   */
+  signalPolicy?(options: SignalPolicyOptions): Promise<SignalPolicyResult>;
+
+  /**
+   * Save the current process image to a core file (optional, native)
+   * @param path - Destination core file path
+   * @returns Save core result
+   */
+  saveCore?(path: string): Promise<SaveCoreResult>;
+
+  /**
+   * List register sets for a frame (optional)
+   * @param threadId - Thread ID
+   * @param frameIndex - Stack frame index
+   * @returns Register sets
+   */
+  registers?(threadId: string, frameIndex: number): Promise<RegisterSet[]>;
+
+  /**
+   * List loaded modules (optional)
+   * @returns Loaded modules
+   */
+  getModules?(): Promise<ModuleInfo[]>;
+
+  /**
+   * Resolve a variable by member/index path in a frame (optional)
+   * @param threadId - Thread ID
+   * @param frameIndex - Stack frame index
+   * @param path - Variable path, e.g. `obj->field` or `arr[0]`
+   * @returns Variable information
+   */
+  getVariableByPath?(threadId: string, frameIndex: number, path: string): Promise<Variable>;
+
+  /**
    * Reverse execution: continue backwards to the previous stop (optional)
    * @param threadId - Thread ID for reverse continue
    */
@@ -399,6 +527,9 @@ export const FeatureNames = {
   Memory: "memory",
   Disassemble: "disassemble",
   InstructionStep: "instructionStep",
+  RegisterWrite: "registerWrite",
+  SignalPolicy: "signalPolicy",
+  SaveCore: "saveCore",
   Reverse: "reverse",
 } as const;
 
@@ -439,6 +570,12 @@ export function hasFeature(protocol: ExtendedDebugProtocol, feature: FeatureName
       return typeof protocol.disassemble === "function";
     case FeatureNames.InstructionStep:
       return typeof protocol.stepInstruction === "function";
+    case FeatureNames.RegisterWrite:
+      return typeof protocol.writeRegister === "function";
+    case FeatureNames.SignalPolicy:
+      return typeof protocol.signalPolicy === "function";
+    case FeatureNames.SaveCore:
+      return typeof protocol.saveCore === "function";
     case FeatureNames.Reverse:
       return typeof protocol.reverseContinue === "function" ||
              typeof protocol.stepBack === "function";

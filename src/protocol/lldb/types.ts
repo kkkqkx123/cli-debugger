@@ -296,6 +296,25 @@ export interface LLDBInstruction {
   line?: number;
 }
 
+/** LLDB register write result (native) */
+export interface LLDBRegisterWriteResult {
+  name: string;
+  value: string;
+  previousValue?: string | null;
+}
+
+/** LLDB signal policy result (native) */
+export interface LLDBSignalPolicyResult {
+  signal: string;
+  action: string;
+}
+
+/** LLDB save-core result (native) */
+export interface LLDBSaveCoreResult {
+  path: string;
+  success: boolean;
+}
+
 // ==================== Bridge Types ====================
 
 /** Bridge request */

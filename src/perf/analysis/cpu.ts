@@ -2,15 +2,18 @@
  * CpuProfiler — perf sampling for native and cross-language targets
  *
  * stat wraps `perf stat`, profile wraps `perf record` + `perf report`,
- * top returns a cancellable `perf top` handle. All paths degrade with
+ * top returns a cancellable `perf top` handle and snapshotTop runs a short
+ * `perf top --stdio` window into a CpuProfile. All paths degrade with
  * guided errors when perf is unavailable or unprivileged.
  */
 
 import type { PerfConfig } from "../../types/config.js";
 import { parsePerfReport } from "../parsers/native/perf-report.js";
 import { parsePerfStat } from "../parsers/native/perf-stat.js";
+import { parsePerfTop } from "../parsers/native/perf-top.js";
 import {
   checkPerfAvailable,
+  ensurePerfAvailable,
   runPerfRecord,
   runPerfReport,
 } from "../tools/perf.js";
@@ -48,6 +51,8 @@ export interface CpuProfileOptions {
 export interface CpuTopOptions {
   intervalMs?: number;
   timeout?: number;
+  /** Sampling window for snapshotTop (default 5000ms) */
+  durationMs?: number;
 }
 
 /** perf-backed CPU sampling */
@@ -144,5 +149,41 @@ export class CpuProfiler {
     return runner.runAsync(executable, ["top", "-p", String(target.pid)], {
       timeout: this.config.timeout ?? 30000,
     });
+  }
+
+  /**
+   * One-shot `perf top --stdio` sampling window rendered into a CpuProfile.
+   *
+   * Starts perf top in stdio mode, samples for `durationMs`, cancels the
+   * handle and parses the collected rows. Unlike `top()` this returns data
+   * rather than a live handle, so it can be dispatched as a capability.
+   */
+  async snapshotTop(
+    target: PerfTarget,
+    options: CpuTopOptions = {},
+  ): Promise<CpuProfile> {
+    const executable = await ensurePerfAvailable({
+      ...(this.toolPaths() === undefined ? {} : { toolPaths: this.toolPaths() }),
+      ...(this.runner === undefined ? {} : { runner: this.runner }),
+    });
+    const durationMs = options.durationMs ?? 5000;
+    const intervalMs = options.intervalMs ?? 1000;
+    const delaySec = Math.max(1, Math.round(intervalMs / 1000));
+    const runner = this.runner ?? new LocalCommandRunner();
+    const handle = await runner.runAsync(
+      executable,
+      ["top", "-p", String(target.pid), "--stdio", "-d", String(delaySec)],
+      { timeout: this.timeoutFor(options.timeout) + durationMs },
+    );
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, durationMs);
+    });
+    try {
+      await handle.cancel();
+    } catch {
+      // best-effort stop; the process timeout also bounds the run
+    }
+    const result = await handle.wait();
+    return parsePerfTop(`${result.stdout}\n${result.stderr}`, { durationMs });
   }
 }

@@ -300,6 +300,59 @@ dap inspect disassemble --frame 0 --count 10
 dap inspect disassemble --start 0x1000 --count 20
 ```
 
+### 指令级单步
+
+```bash
+dap exec step --instruction --count 3
+```
+
+### 寄存器读写
+
+```typescript
+// 读取寄存器（按寄存器集分组）
+const sets = await client.registers(threadId, 0);
+
+// 写入寄存器（native）
+const res = await client.writeRegister({ name: 'pc', value: '0x401000', threadId, frameIndex: 0 });
+console.log(res.previousValue, '->', res.value);
+```
+
+```bash
+dap inspect registers --frame 0
+```
+
+### 信号策略
+
+```typescript
+// 对目标信号设置 stop / pass / notify / ignore 策略
+await client.signalPolicy({ signal: 'SIGINT', action: 'ignore' });
+```
+
+### 核心转储（SaveCore）
+
+```typescript
+const saved = await client.saveCore('/tmp/core.dump');
+```
+
+> 部分 LLDB 构建或容器缺少保存 core 的 ObjectFile 插件，此时返回结构化错误而非崩溃。
+
+### 暴露层命令（registers / modules / var-path / type / symbol）
+
+```bash
+dap inspect registers --thread 1 --frame 0
+dap inspect modules
+dap inspect var-path 'obj->field'
+dap inspect info type 'MyStruct'
+dap inspect info symbol main
+```
+
+### 日志点与 run-to（SDK）
+
+```typescript
+const lp = await dbg.addLogpoint({ location: 'main.c:42', message: 'x={x}' });
+await dbg.continueTo('main.c:100');
+```
+
 ### 汇编级单步
 
 ```typescript

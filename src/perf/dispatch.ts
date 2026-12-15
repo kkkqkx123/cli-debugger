@@ -29,6 +29,8 @@ const TARGET_FREE_CAPABILITIES: readonly string[] = [
   "native.memcheck",
   "native.callgrind",
   "native.massif",
+  "native.heaptrack",
+  "native.dhat",
   "native.drd",
   "benchmark.compare",
   "profile.diff",
@@ -121,6 +123,10 @@ export const REMOTE_SUPPORT: Readonly<Record<string, RemoteSupport>> = {
   "native.massif": { ssh: true, daemon: true, runner: true, artifacts: true },
   "native.drd": { ssh: true, daemon: true, runner: true },
   "native.gperftools": { ssh: true, daemon: true, runner: true },
+  "native.heaptrack": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "native.dhat": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "native.perf.top": { ssh: true, daemon: true, runner: true },
+  "syscall.library": { ssh: true, daemon: true, runner: true },
   "native.symbols": { ssh: true, daemon: true, runner: true },
   "native.gdbstack": { ssh: true, daemon: true, runner: true },
 
@@ -303,7 +309,7 @@ export async function dispatchPerfCapability(
     throw new PerfError(
       PerfErrorCode.NotImplemented,
       `Capability '${capabilityName}' has no dispatcher`,
-      ["Run \`dap perf list\` to see all capabilities."],
+      ["Run `dap perf list` to see all capabilities."],
     );
   }
   return handler(context);

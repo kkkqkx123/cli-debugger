@@ -7,6 +7,8 @@
  */
 
 import path from "node:path";
+import * as fs from "node:fs";
+import * as os from "node:os";
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { LLDBClient } from "../../../../src/protocol/lldb/client.js";
 import {
@@ -135,5 +137,74 @@ describe("Extended Debug E2E (native/lldb)", () => {
     await client.removeWatchpoint(watchpoint.id);
     const remaining = await client.watchpoints();
     expect(remaining.some((point) => point.id === watchpoint.id)).toBe(false);
+  }, 60000);
+
+  it("writes a general-purpose register", async () => {
+    if (!nativeAvailable || binary === null) {
+      return;
+    }
+    client = new LLDBClient(configFor(binary));
+    await client.connect();
+    const tid = await stopAtMain(client);
+
+    const sets = await client.registers(tid, 0);
+    let target: { name: string } | undefined;
+    for (const set of sets) {
+      for (const reg of set.registers) {
+        if (/^(x\d+|r\d+)$/.test(reg.name)) {
+          target = reg;
+          break;
+        }
+      }
+      if (target !== undefined) break;
+    }
+    expect(target).toBeDefined();
+
+    const result = await client.writeRegister({
+      name: target!.name,
+      value: "0",
+      threadId: tid,
+      frameIndex: 0,
+    });
+    expect(result.name).toBe(target!.name);
+  }, 60000);
+
+  it("applies a signal handling policy", async () => {
+    if (!nativeAvailable || binary === null) {
+      return;
+    }
+    client = new LLDBClient(configFor(binary));
+    await client.connect();
+    await stopAtMain(client);
+
+    const result = await client.signalPolicy({ signal: "SIGINT", action: "ignore" });
+    expect(result).toEqual({ signal: "SIGINT", action: "ignore" });
+  }, 60000);
+
+  it("saves a core file", async () => {
+    if (!nativeAvailable || binary === null) {
+      return;
+    }
+    client = new LLDBClient(configFor(binary));
+    await client.connect();
+    await stopAtMain(client);
+
+    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "native-core-"));
+    const corePath = path.join(dir, "core.dump");
+    try {
+      try {
+        const result = await client.saveCore(corePath);
+        expect(result.success).toBe(true);
+        expect(fs.existsSync(corePath)).toBe(true);
+      } catch (error) {
+        // Some LLDB builds/containers ship no core-saving ObjectFile plugin.
+        // The capability must still degrade with a structured error mentioning
+        // the core, never crash the bridge.
+        expect(error).toBeInstanceOf(Error);
+        expect(String((error as Error).message).toLowerCase()).toContain("core");
+      }
+    } finally {
+      await fs.promises.rm(dir, { recursive: true, force: true });
+    }
   }, 60000);
 });

@@ -43,6 +43,8 @@ export type PerfRequirement =
   | "gprof"
   | "elfutils"
   | "perf"
+  | "heaptrack"
+  | "ltrace"
   | "dotnet-dump"
   | "dotnet-trace"
   | "bcc"

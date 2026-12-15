@@ -23,6 +23,11 @@ import type {
   DisassembleOptions,
   InstructionInfo,
   StepInstructionOptions,
+  RegisterWriteOptions,
+  RegisterWriteResult,
+  SignalPolicyOptions,
+  SignalPolicyResult,
+  SaveCoreResult,
 } from "../extended.js";
 import type { DebugConfig } from "../../types/config.js";
 import type { PerfTargetHint } from "../../types/perf.js";
@@ -57,6 +62,9 @@ import type {
   LLDBBreakpointLocation,
   LLDBWatchpoint,
   LLDBInstruction,
+  LLDBRegisterWriteResult,
+  LLDBSignalPolicyResult,
+  LLDBSaveCoreResult,
 } from "./types.js";
 
 /**
@@ -1045,6 +1053,41 @@ export class LLDBClient implements ExtendedDebugProtocol {
     });
   }
 
+  async writeRegister(options: RegisterWriteOptions): Promise<RegisterWriteResult> {
+    this.ensureConnected();
+    const result = await this.bridge.call<LLDBRegisterWriteResult>("writeRegister", {
+      threadId: this.threadIdOrUndefined(options.threadId),
+      frameIndex: options.frameIndex,
+      name: options.name,
+      value: options.value,
+    });
+    return {
+      name: result.name,
+      value: result.value,
+      ...(result.previousValue === undefined || result.previousValue === null
+        ? {}
+        : { previousValue: result.previousValue }),
+    };
+  }
+
+  async signalPolicy(options: SignalPolicyOptions): Promise<SignalPolicyResult> {
+    this.ensureConnected();
+    const result = await this.bridge.call<LLDBSignalPolicyResult>("signalPolicy", {
+      signal: options.signal,
+      action: options.action,
+    });
+    return {
+      signal: result.signal,
+      action: result.action as SignalPolicyResult["action"],
+    };
+  }
+
+  async saveCore(path: string): Promise<SaveCoreResult> {
+    this.ensureConnected();
+    const result = await this.bridge.call<LLDBSaveCoreResult>("saveCore", { path });
+    return { path: result.path, success: result.success };
+  }
+
   private threadIdOrUndefined(threadId?: string): number | undefined {
     if (threadId === undefined || threadId === "") {
       return undefined;
@@ -1090,6 +1133,12 @@ export class LLDBClient implements ExtendedDebugProtocol {
       case "disassemble":
         return true;
       case "instructionStep":
+        return true;
+      case "registerWrite":
+        return true;
+      case "signalPolicy":
+        return true;
+      case "saveCore":
         return true;
       default:
         return false;
