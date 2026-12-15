@@ -4,6 +4,7 @@ import { context } from "../context.js";
 import { parseLocation } from "../location.js";
 import { markDeprecatedAlias } from "../command-meta.js";
 import { writeError, writeMessage, writeSuccess, writeCliError } from "../formatter.js";
+import { commandError, ErrorCodes } from "../../protocol/errors.js";
 
 const STEP_DIRECTIONS = ["in", "out", "over"] as const;
 
@@ -29,10 +30,12 @@ function registerStep(parent: Command, groupName: string, asAlias: boolean): voi
     .option("--in", "Step into")
     .option("--out", "Step out")
     .option("--over", "Step over")
+    .option("--instruction", "Step a single machine instruction")
+    .option("--count <n>", "Number of instructions to step (with --instruction)", "1")
     .action(async (
       direction: string | undefined,
       threadId: string | undefined,
-      options: { in?: boolean; out?: boolean; over?: boolean },
+      options: { in?: boolean; out?: boolean; over?: boolean; instruction?: boolean; count?: string },
     ) => {
       try {
         const flagCount = [options.in, options.out, options.over].filter((flag) => flag === true).length;
@@ -59,6 +62,21 @@ function registerStep(parent: Command, groupName: string, asAlias: boolean): voi
 
         const client = context.requireClient();
         const tid = await context.resolveThreadId(threadId);
+
+        if (options.instruction === true) {
+          const extClient = context.sessionManager.getExtendedClient();
+          if (!extClient || typeof extClient.stepInstruction !== "function") {
+            throw commandError(ErrorCodes.UnsupportedCommand, "Instruction stepping is not supported by this protocol.");
+          }
+          const count = Number.parseInt(options.count ?? "1", 10);
+          if (!Number.isInteger(count) || count <= 0) {
+            writeError("--count must be a positive integer.", context.outputMode);
+            return;
+          }
+          await extClient.stepInstruction(tid, { count, over: normalized === "over" });
+          await context.emitAutoContext(tid);
+          return;
+        }
 
         switch (normalized) {
           case "in":

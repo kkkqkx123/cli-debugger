@@ -57,6 +57,7 @@ const CAPABILITY_ORDER: readonly string[] = [
   "go.gctrace",
   "jvm.jmh",
   "jvm.jfr.events",
+  "python.cpu",
   "python.dump",
   "python.record",
   "python.instrument",

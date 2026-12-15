@@ -40,6 +40,9 @@ from handlers import (
     TypeHandler,
     IOHandler,
     BatchHandler,
+    WatchpointHandler,
+    MemoryHandler,
+    DisassembleHandler,
 )
 
 
@@ -163,6 +166,17 @@ class LLDBBridge:
             "get_stderr": IOHandler(self.state),
             # Batch
             "get_thread_batch_info": BatchHandler(self.state),
+            # Watchpoints
+            "set_watchpoint": WatchpointHandler(self.state),
+            "watchpoints": WatchpointHandler(self.state),
+            "remove_watchpoint": WatchpointHandler(self.state),
+            # Memory
+            "read_memory": MemoryHandler(self.state),
+            "write_memory": MemoryHandler(self.state),
+            # Disassembly
+            "disassemble": DisassembleHandler(self.state),
+            # Instruction stepping
+            "step_instruction": ExecutionHandler(self.state),
         }
 
     def run(self) -> None:

@@ -258,6 +258,44 @@ export interface LLDBRegexBreakpointOptions {
   ignoreCount?: number;
 }
 
+/** LLDB hardware watchpoint (native) */
+export interface LLDBWatchpoint {
+  id: string;
+  internalId: number;
+  address: number;
+  size: number;
+  read: boolean;
+  write: boolean;
+  hitCount: number;
+  enabled: boolean;
+}
+
+/** LLDB memory read result (data is base64, plus a hex view) */
+export interface LLDBMemoryReadResult {
+  address: number;
+  requestedSize: number;
+  bytesRead: number;
+  data: string;
+  hex: string;
+}
+
+/** LLDB memory write result */
+export interface LLDBMemoryWriteResult {
+  address: number;
+  bytesWritten: number;
+}
+
+/** LLDB disassembled instruction */
+export interface LLDBInstruction {
+  address: number;
+  mnemonic: string;
+  operands: string;
+  comment?: string | null;
+  symbol?: string | null;
+  file?: string | null;
+  line?: number;
+}
+
 // ==================== Bridge Types ====================
 
 /** Bridge request */
@@ -303,6 +341,10 @@ export const BridgeErrorCodes = {
   BREAKPOINT_FAILED: "BREAKPOINT_FAILED",
   VARIABLE_NOT_FOUND: "VARIABLE_NOT_FOUND",
   EVAL_FAILED: "EVAL_FAILED",
+  WATCHPOINT_FAILED: "WATCHPOINT_FAILED",
+  WATCHPOINT_NOT_FOUND: "WATCHPOINT_NOT_FOUND",
+  MEMORY_READ_FAILED: "MEMORY_READ_FAILED",
+  MEMORY_WRITE_FAILED: "MEMORY_WRITE_FAILED",
 } as const;
 
 export type BridgeErrorCode =

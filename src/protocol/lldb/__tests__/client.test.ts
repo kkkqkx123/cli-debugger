@@ -598,6 +598,42 @@ describe("LLDBClient", () => {
           timeout: 5000,
           unwindOnError: undefined,
           ignoreBreakpoints: undefined,
+          useDynamicTypes: undefined,
+          tryAllThreads: undefined,
+        },
+      });
+    });
+
+    it("passes through useDynamicTypes and tryAllThreads options", async () => {
+      await client.connect();
+
+      mockCall.mockResolvedValueOnce({
+        name: "<result>",
+        type: "int",
+        value: "42",
+        kind: "result",
+        isPointer: false,
+        isArray: false,
+        isStruct: false,
+        numChildren: 0,
+        isNil: false,
+      });
+
+      await client.eval("dynamicObj->field", "1", 0, {
+        useDynamicTypes: true,
+        tryAllThreads: true,
+      });
+
+      expect(mockCall).toHaveBeenLastCalledWith("eval", {
+        expression: "dynamicObj->field",
+        threadId: "1",
+        frameIndex: 0,
+        options: {
+          timeout: undefined,
+          unwindOnError: undefined,
+          ignoreBreakpoints: undefined,
+          useDynamicTypes: true,
+          tryAllThreads: true,
         },
       });
     });
@@ -687,6 +723,158 @@ describe("LLDBClient", () => {
       } as unknown as DebugConfig);
       const hint = await nativeClient.resolvePerfTargetHint();
       expect(hint?.runtime).toBe("native");
+    });
+  });
+
+  describe("setWatchpoint", () => {
+    it("creates a watchpoint from an expression", async () => {
+      await client.connect();
+      mockCall.mockResolvedValueOnce({
+        id: "lldb_wp_1",
+        internalId: 1,
+        address: 0x1000,
+        size: 4,
+        read: false,
+        write: true,
+        hitCount: 0,
+        enabled: true,
+      });
+
+      const info = await client.setWatchpoint({ expression: "g_counter", size: 4 });
+
+      expect(info.id).toBe("lldb_wp_1");
+      expect(info.address).toBe(0x1000);
+      expect(mockCall).toHaveBeenCalledWith("setWatchpoint", {
+        address: undefined,
+        expression: "g_counter",
+        size: 4,
+        read: undefined,
+        write: undefined,
+        threadId: undefined,
+        frameIndex: undefined,
+      });
+    });
+  });
+
+  describe("watchpoints list and remove", () => {
+    it("lists watchpoints", async () => {
+      await client.connect();
+      mockCall.mockResolvedValueOnce([
+        { id: "lldb_wp_1", internalId: 1, address: 0x1000, size: 4, read: false, write: true, hitCount: 2, enabled: true },
+      ]);
+
+      const points = await client.watchpoints();
+
+      expect(points).toHaveLength(1);
+      expect(points[0]!.hitCount).toBe(2);
+    });
+
+    it("removes a watchpoint", async () => {
+      await client.connect();
+      mockCall.mockResolvedValueOnce({ success: true });
+
+      await client.removeWatchpoint("lldb_wp_1");
+
+      expect(mockCall).toHaveBeenCalledWith("removeWatchpoint", { id: "lldb_wp_1" });
+    });
+  });
+
+  describe("memory read/write", () => {
+    it("reads memory", async () => {
+      await client.connect();
+      mockCall.mockResolvedValueOnce({
+        address: 0x1000,
+        requestedSize: 4,
+        bytesRead: 4,
+        data: "KgAAAA==",
+        hex: "2a000000",
+      });
+
+      const result = await client.readMemory({ address: 0x1000, size: 4 });
+
+      expect(result.hex).toBe("2a000000");
+      expect(mockCall).toHaveBeenCalledWith("readMemory", {
+        address: 0x1000,
+        expression: undefined,
+        size: 4,
+        threadId: undefined,
+        frameIndex: undefined,
+      });
+    });
+
+    it("writes memory", async () => {
+      await client.connect();
+      mockCall.mockResolvedValueOnce({ address: 0x1000, bytesWritten: 4 });
+
+      const result = await client.writeMemory({ address: 0x1000, data: "2a000000", format: "hex" });
+
+      expect(result.bytesWritten).toBe(4);
+      expect(mockCall).toHaveBeenCalledWith("writeMemory", {
+        address: 0x1000,
+        data: "2a000000",
+        format: "hex",
+      });
+    });
+  });
+
+  describe("disassemble", () => {
+    it("disassembles instructions and normalizes optional fields", async () => {
+      await client.connect();
+      mockCall.mockResolvedValueOnce([
+        {
+          address: 0x1000,
+          mnemonic: "mov",
+          operands: "x0, #0",
+          comment: null,
+          symbol: "main",
+          file: "/src/main.c",
+          line: 5,
+        },
+      ]);
+
+      const instructions = await client.disassemble({ threadId: "1", frameIndex: 0, count: 1 });
+
+      expect(instructions).toHaveLength(1);
+      expect(instructions[0]!.mnemonic).toBe("mov");
+      expect(mockCall).toHaveBeenCalledWith("disassemble", {
+        threadId: 1,
+        frameIndex: 0,
+        startAddress: undefined,
+        count: 1,
+      });
+    });
+  });
+
+  describe("stepInstruction", () => {
+    it("steps machine instructions", async () => {
+      await client.connect();
+      mockCall.mockResolvedValueOnce({ success: true });
+
+      await client.stepInstruction("1", { count: 3, over: true });
+
+      expect(mockCall).toHaveBeenCalledWith("stepInstruction", {
+        threadId: 1,
+        count: 3,
+        over: true,
+      });
+    });
+  });
+
+  describe("native capability flags", () => {
+    it("advertises watchpoint/memory/disassembly/instruction step", async () => {
+      const caps = await client.capabilities();
+
+      expect(caps.supportsWatchpoint).toBe(true);
+      expect(caps.supportsMemory).toBe(true);
+      expect(caps.supportsDisassemble).toBe(true);
+      expect(caps.supportsInstructionStep).toBe(true);
+    });
+
+    it("reports the new extended features via supportsFeature", () => {
+      expect(client.supportsFeature("watchpoint")).toBe(true);
+      expect(client.supportsFeature("memory")).toBe(true);
+      expect(client.supportsFeature("disassemble")).toBe(true);
+      expect(client.supportsFeature("instructionStep")).toBe(true);
     });
   });
 });

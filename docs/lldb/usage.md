@@ -247,6 +247,71 @@ await client.setBreakpoint('main.c:100', 'x > 10');
 await client.setField('threadId:frameIndex:varName', 'field', 42);
 ```
 
+### 硬件观察点（Watchpoint）
+
+当变量/内存被读或写时立即停下，用于排查“野写”“越界写”等问题。
+
+```typescript
+// 在当前停下上下文按变量表达式设置写观察点（size 支持 1-8 字节）
+const wp = await client.setWatchpoint({ expression: 'g_counter', size: 4, write: true });
+console.log(wp.id, wp.address.toString(16));
+
+// 列出与删除
+const points = await client.watchpoints();
+await client.removeWatchpoint(wp.id);
+```
+
+```bash
+dap inspect watch add g_counter --size 4 --write
+dap inspect watch list
+dap inspect watch remove lldb_wp_1
+```
+
+### 内存读写
+
+```typescript
+// 读取 16 字节内存（返回 base64 与 hex 两种视图）
+const mem = await client.readMemory({ address: 0x7fffffffe000, size: 16 });
+console.log(mem.hex);
+
+// 写入内存（支持 hex / base64 / utf8 编码的数据）
+const written = await client.writeMemory({ address: 0x7fffffffe000, data: '2a000000', format: 'hex' });
+console.log(written.bytesWritten);
+```
+
+```bash
+dap inspect memory read 0x7fffffffe000 --size 16
+dap inspect memory write 0x7fffffffe000 2a000000 --data-format hex
+```
+
+> 内存写入会直接修改目标进程内存，属于高风险操作；执行前请确认地址与数据无误。
+
+### 反汇编
+
+```typescript
+const instructions = await client.disassemble({ threadId, frameIndex: 0, count: 10 });
+for (const insn of instructions) {
+  console.log(`${insn.address.toString(16)}: ${insn.mnemonic} ${insn.operands}`);
+}
+```
+
+```bash
+dap inspect disassemble --frame 0 --count 10
+dap inspect disassemble --start 0x1000 --count 20
+```
+
+### 汇编级单步
+
+```typescript
+// 单步一条机器指令；over=true 表示跨过调用（ni），否则进入调用（si）
+await client.stepInstruction(threadId, { count: 1, over: false });
+```
+
+```bash
+dap exec step --instruction
+dap exec step --instruction --count 3
+```
+
 ## 配置选项
 
 ### 完整配置示例

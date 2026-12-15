@@ -27,4 +27,14 @@ export interface Capabilities {
   supportsEvents: boolean;
   supportsWatchMode: boolean;
   supportsStreaming: boolean;
+  /** Hardware watchpoints (data breakpoints) are available */
+  supportsWatchpoint?: boolean;
+  /** Reading and writing process memory is available */
+  supportsMemory?: boolean;
+  /** Disassembling code at an address/frame is available */
+  supportsDisassemble?: boolean;
+  /** Instruction-level stepping (si/ni) is available */
+  supportsInstructionStep?: boolean;
+  /** Writing registers (including the program counter) is available */
+  supportsRegisterWrite?: boolean;
 }

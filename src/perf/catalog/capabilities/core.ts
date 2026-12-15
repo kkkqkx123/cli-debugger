@@ -123,7 +123,7 @@ export const CORE_CAPABILITIES: readonly PerfCapability[] = [
     preferred: true,
     group: "memory",
     description: "Heap growth / leak analysis between two samples",
-    runtimes: "all",
+    runtimes: ["jvm", "go", "js", "python"],
     outputKind: "HeapDiffResult",
     options: [
       { flag: "--interval", value: "<ms>", description: "Gap between samples" },
@@ -167,7 +167,7 @@ export const CORE_CAPABILITIES: readonly PerfCapability[] = [
     preferred: true,
     group: "thread",
     description: "Hang triage: deadlock, blocked or spinning",
-    runtimes: "all",
+    runtimes: ["jvm", "go", "python"],
     outputKind: "HangAnalysisResult",
     options: [
       { flag: "--samples", value: "<n>", description: "Number of dumps" },
@@ -239,8 +239,8 @@ export const CORE_CAPABILITIES: readonly PerfCapability[] = [
     name: "trace.run",
     preferred: true,
     group: "trace",
-    description: "Execution trace analysis (Go runtime/trace, JFR)",
-    runtimes: "all",
+    description: "Execution trace analysis (Go runtime/trace)",
+    runtimes: ["go"],
     outputKind: "TraceAnalysisResult",
     options: [
       DURATION,

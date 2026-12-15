@@ -4,3 +4,4 @@
  */
 
 export * from "./basic-debug.test.js";
+export * from "./extended-debug.test.js";

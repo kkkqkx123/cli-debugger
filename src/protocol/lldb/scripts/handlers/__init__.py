@@ -19,6 +19,9 @@ from .module import ModuleHandler
 from .type import TypeHandler
 from .io import IOHandler
 from .batch import BatchHandler
+from .watchpoint import WatchpointHandler
+from .memory import MemoryHandler
+from .disassemble import DisassembleHandler
 
 __all__ = [
     "ConnectionHandler",
@@ -38,4 +41,7 @@ __all__ = [
     "TypeHandler",
     "IOHandler",
     "BatchHandler",
+    "WatchpointHandler",
+    "MemoryHandler",
+    "DisassembleHandler",
 ]

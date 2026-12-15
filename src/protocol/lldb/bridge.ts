@@ -248,6 +248,11 @@ export class LLDBBridge {
         return ErrorType.ConnectionError;
       case "INVALID_INPUT":
         return ErrorType.InputError;
+      case "WATCHPOINT_FAILED":
+      case "WATCHPOINT_NOT_FOUND":
+      case "MEMORY_READ_FAILED":
+      case "MEMORY_WRITE_FAILED":
+        return ErrorType.CommandError;
       case "UNKNOWN_METHOD":
         return ErrorType.ProtocolError;
       default:

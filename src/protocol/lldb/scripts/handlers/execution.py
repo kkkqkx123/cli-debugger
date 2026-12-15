@@ -3,7 +3,12 @@ Execution Handler
 Handles execution control (suspend, resume, step operations)
 """
 
+import sys
+import os
 from typing import Any, Dict
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+from utils.errors import LLDBError
 
 
 class ExecutionHandler:
@@ -62,3 +67,18 @@ class ExecutionHandler:
         thread = self.state.get_thread_by_id(thread_id)
         thread.StepOut()
         return {"success": True}
+
+    def handle_step_instruction(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """Step a single machine instruction, optionally several and/or over calls"""
+        thread_id = params.get("threadId")
+        count = int(params.get("count", 1) or 1)
+        step_over = bool(params.get("over", False))
+
+        if count <= 0:
+            raise LLDBError("INVALID_INPUT", "Instruction step count must be positive")
+
+        thread = self.state.get_thread_by_id(thread_id)
+        for _ in range(count):
+            thread.StepInstruction(step_over)
+
+        return {"success": True, "count": count, "over": step_over}

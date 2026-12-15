@@ -14,12 +14,12 @@ import * as os from "node:os";
 /** Native fixture directory */
 export const FIXTURE_DIR = path.join(__dirname, "native");
 
-/** Compile the fixture program; returns the binary path or null */
-export async function compileSimpleProgram(): Promise<string | null> {
+/** Compile a native fixture with gcc; returns the binary path or null */
+export async function compileFixture(sourceFile: string, outputName: string): Promise<string | null> {
   try {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "native-debug-e2e-"));
-    const origin = path.join(FIXTURE_DIR, "simple_program.c");
-    const binary = path.join(dir, "simple_program");
+    const origin = path.join(FIXTURE_DIR, sourceFile);
+    const binary = path.join(dir, outputName);
     const compiled = spawnSync(
       "gcc",
       ["-g", "-O0", "-o", binary, origin],
@@ -32,6 +32,16 @@ export async function compileSimpleProgram(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/** Compile the simple_program fixture; returns the binary path or null */
+export function compileSimpleProgram(): Promise<string | null> {
+  return compileFixture("simple_program.c", "simple_program");
+}
+
+/** Compile the watch_program fixture (global counter for watchpoint tests) */
+export function compileWatchProgram(): Promise<string | null> {
+  return compileFixture("watch_program.c", "watch_program");
 }
 
 /** Check whether the LLDB toolchain is available for native debugging */

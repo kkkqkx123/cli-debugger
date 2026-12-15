@@ -15,6 +15,10 @@ export interface EvalOptions {
   timeout?: number;
   unwindOnError?: boolean;
   ignoreBreakpoints?: boolean;
+  /** Resolve dynamic (runtime) types instead of the static type */
+  useDynamicTypes?: boolean;
+  /** Fall back to evaluating in other threads when the current one fails */
+  tryAllThreads?: boolean;
 }
 
 /**
@@ -124,6 +128,118 @@ export interface ExpandedVariable {
 }
 
 /**
+ * Watchpoint creation options (native hardware data breakpoints)
+ */
+export interface WatchpointOptions {
+  /** Absolute address to watch */
+  address?: number;
+  /** Expression resolved in the current frame (ignored when address is set) */
+  expression?: string;
+  /** Number of bytes to watch (1-8, default 4) */
+  size?: number;
+  /** Stop on reads */
+  read?: boolean;
+  /** Stop on writes (default true) */
+  write?: boolean;
+  /** Thread context for expression resolution */
+  threadId?: string;
+  /** Frame context for expression resolution */
+  frameIndex?: number;
+}
+
+/**
+ * Watchpoint information
+ */
+export interface WatchpointInfo {
+  id: string;
+  address: number;
+  size: number;
+  read: boolean;
+  write: boolean;
+  hitCount: number;
+  enabled: boolean;
+}
+
+/**
+ * Memory read options
+ */
+export interface MemoryReadOptions {
+  /** Absolute address (mutually exclusive with expression) */
+  address?: number;
+  /** Expression resolved in the current frame */
+  expression?: string;
+  /** Number of bytes to read */
+  size: number;
+  /** Thread context for expression resolution */
+  threadId?: string;
+  /** Frame context for expression resolution */
+  frameIndex?: number;
+}
+
+/**
+ * Memory read result (data is base64 encoded, plus a hex view)
+ */
+export interface MemoryReadResult {
+  address: number;
+  requestedSize: number;
+  bytesRead: number;
+  data: string;
+  hex: string;
+}
+
+/**
+ * Memory write options; data is base64 by default, or hex/utf8
+ */
+export interface MemoryWriteOptions {
+  address: number;
+  data: string;
+  format?: "base64" | "hex" | "utf8";
+}
+
+/**
+ * Memory write result
+ */
+export interface MemoryWriteResult {
+  address: number;
+  bytesWritten: number;
+}
+
+/**
+ * Disassemble options
+ */
+export interface DisassembleOptions {
+  threadId?: string;
+  frameIndex?: number;
+  /** Start address (defaults to the current frame PC) */
+  startAddress?: number;
+  /** Number of instructions to disassemble (default 10) */
+  count?: number;
+}
+
+/**
+ * One disassembled instruction
+ */
+export interface InstructionInfo {
+  address: number;
+  mnemonic: string;
+  operands: string;
+  comment?: string | null;
+  symbol?: string | null;
+  file?: string | null;
+  line?: number;
+}
+
+/**
+ * Instruction step options
+ */
+export interface StepInstructionOptions {
+  /** Number of instructions to step (default 1) */
+  count?: number;
+  /** Step over calls instead of into them */
+  over?: boolean;
+}
+
+/**
  * Extended DebugProtocol interface
  * 
  * This interface extends the base DebugProtocol with optional advanced features.
@@ -201,6 +317,53 @@ export interface ExtendedDebugProtocol extends DebugProtocol {
   expandVariable?(objectId: string, depth?: number): Promise<ExpandedVariable[]>;
 
   /**
+   * Create a hardware watchpoint on an address or variable (optional)
+   * @param options - Watchpoint options
+   * @returns Created watchpoint
+   */
+  setWatchpoint?(options: WatchpointOptions): Promise<WatchpointInfo>;
+
+  /**
+   * List active watchpoints (optional)
+   * @returns Active watchpoints
+   */
+  watchpoints?(): Promise<WatchpointInfo[]>;
+
+  /**
+   * Remove a watchpoint by id (optional)
+   * @param id - Watchpoint ID
+   */
+  removeWatchpoint?(id: string): Promise<void>;
+
+  /**
+   * Read process memory (optional)
+   * @param options - Memory read options
+   * @returns Memory read result
+   */
+  readMemory?(options: MemoryReadOptions): Promise<MemoryReadResult>;
+
+  /**
+   * Write process memory (optional)
+   * @param options - Memory write options
+   * @returns Memory write result
+   */
+  writeMemory?(options: MemoryWriteOptions): Promise<MemoryWriteResult>;
+
+  /**
+   * Disassemble instructions around a frame or address (optional)
+   * @param options - Disassemble options
+   * @returns Disassembled instructions
+   */
+  disassemble?(options: DisassembleOptions): Promise<InstructionInfo[]>;
+
+  /**
+   * Step one or more machine instructions (optional)
+   * @param threadId - Thread ID
+   * @param options - Instruction step options
+   */
+  stepInstruction?(threadId: string, options?: StepInstructionOptions): Promise<void>;
+
+  /**
    * Reverse execution: continue backwards to the previous stop (optional)
    * @param threadId - Thread ID for reverse continue
    */
@@ -215,7 +378,7 @@ export interface ExtendedDebugProtocol extends DebugProtocol {
   /**
    * Check if a feature is supported (optional)
    * @param feature - Feature name
-   * @returns True if feature is supported
+   * @returns True if the feature is supported
    */
   supportsFeature?(feature: string): boolean;
 }
@@ -232,6 +395,10 @@ export const FeatureNames = {
   TargetMetadata: "targetMetadata",
   ThreadBatchInfo: "threadBatchInfo",
   ExpandVariable: "expandVariable",
+  Watchpoint: "watchpoint",
+  Memory: "memory",
+  Disassemble: "disassemble",
+  InstructionStep: "instructionStep",
   Reverse: "reverse",
 } as const;
 
@@ -263,6 +430,15 @@ export function hasFeature(protocol: ExtendedDebugProtocol, feature: FeatureName
       return typeof protocol.getThreadBatchInfo === "function";
     case FeatureNames.ExpandVariable:
       return typeof protocol.expandVariable === "function";
+    case FeatureNames.Watchpoint:
+      return typeof protocol.setWatchpoint === "function";
+    case FeatureNames.Memory:
+      return typeof protocol.readMemory === "function" &&
+             typeof protocol.writeMemory === "function";
+    case FeatureNames.Disassemble:
+      return typeof protocol.disassemble === "function";
+    case FeatureNames.InstructionStep:
+      return typeof protocol.stepInstruction === "function";
     case FeatureNames.Reverse:
       return typeof protocol.reverseContinue === "function" ||
              typeof protocol.stepBack === "function";

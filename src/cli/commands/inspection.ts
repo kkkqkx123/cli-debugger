@@ -28,6 +28,9 @@ export function registerInspectionCommands(program: Command): void {
   registerThreads(group, "inspect", false);
   registerThread(group, "inspect", false);
   registerInfo(group, "inspect", false);
+  registerWatch(group);
+  registerMemory(group);
+  registerDisassemble(group);
 
   // Former top-level commands remain as hidden compatibility aliases. The old
   // `inspect <variable>` form is served by the group action above.
@@ -423,4 +426,220 @@ function registerInfo(parent: Command, groupName: string, asAlias: boolean): voi
     });
 
   if (asAlias) markDeprecatedAlias(info, groupName);
+}
+
+/** Resolve the extended client or throw a command error when no session is active */
+function requireExtendedClient(): NonNullable<ReturnType<typeof context.sessionManager.getExtendedClient>> {
+  const client = context.sessionManager.getExtendedClient();
+  if (!client) {
+    throw commandError(ErrorCodes.ResourceNotFound, "No active debug session.");
+  }
+  return client;
+}
+
+/** Parse an address given as 0x-prefixed hex or decimal */
+function parseAddress(raw: string): number {
+  const trimmed = raw.trim();
+  const value = trimmed.toLowerCase().startsWith("0x")
+    ? Number.parseInt(trimmed.slice(2), 16)
+    : Number.parseInt(trimmed, 10);
+  if (!Number.isFinite(value) || value < 0) {
+    throw commandError(ErrorCodes.InvalidInput, `Invalid address: '${raw}'`);
+  }
+  return value;
+}
+
+function registerWatch(parent: Command): void {
+  const watch = parent.command("watch").description("Hardware watchpoints (data breakpoints)");
+
+  watch
+    .command("add")
+    .description("Add a watchpoint on a variable expression or an absolute address")
+    .argument("<target>", "Variable expression (e.g. g_counter) or address (0x1000)")
+    .option("--size <bytes>", "Number of bytes to watch (1-8)", "4")
+    .option("--read", "Stop on reads")
+    .option("--write", "Stop on writes (default)")
+    .option("--thread <id>", "Thread ID for expression resolution")
+    .option("--frame <index>", "Frame index for expression resolution")
+    .action(async (
+      target: string,
+      options: { size?: string; read?: boolean; write?: boolean; thread?: string; frame?: string },
+    ) => {
+      try {
+        const ext = requireExtendedClient();
+        if (typeof ext.setWatchpoint !== "function") {
+          throw commandError(ErrorCodes.UnsupportedCommand, "Watchpoints are not supported by this protocol.");
+        }
+        const isAddress = /^0x[0-9a-fA-F]+$/.test(target.trim()) || /^\d+$/.test(target.trim());
+        const size = Number.parseInt(options.size ?? "4", 10);
+        if (!Number.isInteger(size) || size < 1 || size > 8) {
+          writeError("--size must be an integer between 1 and 8.", context.outputMode);
+          return;
+        }
+        const info = await ext.setWatchpoint({
+          ...(isAddress ? { address: parseAddress(target) } : { expression: target }),
+          size,
+          read: options.read === true,
+          write: options.write !== false,
+          ...(options.thread === undefined ? {} : { threadId: options.thread }),
+          ...(options.frame === undefined ? {} : { frameIndex: Number.parseInt(options.frame, 10) }),
+        });
+        writeResult("Watchpoint", `${info.id} @ 0x${info.address.toString(16)} (size ${info.size})`, context.outputMode);
+      } catch (err) {
+        writeCliError(err, context.outputMode, "Add watchpoint failed");
+      }
+    });
+
+  watch
+    .command("list")
+    .description("List active watchpoints")
+    .action(async () => {
+      try {
+        const ext = requireExtendedClient();
+        if (typeof ext.watchpoints !== "function") {
+          throw commandError(ErrorCodes.UnsupportedCommand, "Watchpoints are not supported by this protocol.");
+        }
+        const points = await ext.watchpoints();
+        if (points.length === 0) {
+          writeMessage("No watchpoints", context.outputMode);
+          return;
+        }
+        writeTable(
+          ["ID", "Address", "Size", "Read", "Write", "HitCount", "Enabled"],
+          points.map((point) => [
+            point.id,
+            `0x${point.address.toString(16)}`,
+            String(point.size),
+            point.read ? "Yes" : "No",
+            point.write ? "Yes" : "No",
+            String(point.hitCount),
+            point.enabled ? "Yes" : "No",
+          ]),
+          context.outputMode,
+        );
+      } catch (err) {
+        writeCliError(err, context.outputMode, "List watchpoints failed");
+      }
+    });
+
+  watch
+    .command("remove")
+    .description("Remove a watchpoint by id")
+    .argument("<id>", "Watchpoint ID")
+    .action(async (id: string) => {
+      try {
+        const ext = requireExtendedClient();
+        if (typeof ext.removeWatchpoint !== "function") {
+          throw commandError(ErrorCodes.UnsupportedCommand, "Watchpoints are not supported by this protocol.");
+        }
+        await ext.removeWatchpoint(id);
+        writeSuccess(`Removed watchpoint ${id}`, context.outputMode);
+      } catch (err) {
+        writeCliError(err, context.outputMode, "Remove watchpoint failed");
+      }
+    });
+}
+
+function registerMemory(parent: Command): void {
+  const memory = parent.command("memory").description("Read or write process memory");
+
+  memory
+    .command("read")
+    .description("Read memory at an address")
+    .argument("<address>", "Address (0x...)")
+    .requiredOption("--size <bytes>", "Number of bytes to read")
+    .option("--thread <id>", "Thread ID for expression resolution")
+    .option("--frame <index>", "Frame index for expression resolution")
+    .action(async (address: string, options: { size: string; thread?: string; frame?: string }) => {
+      try {
+        const ext = requireExtendedClient();
+        if (typeof ext.readMemory !== "function") {
+          throw commandError(ErrorCodes.UnsupportedCommand, "Memory read is not supported by this protocol.");
+        }
+        const size = Number.parseInt(options.size, 10);
+        if (!Number.isInteger(size) || size <= 0) {
+          writeError("--size must be a positive integer.", context.outputMode);
+          return;
+        }
+        const result = await ext.readMemory({
+          address: parseAddress(address),
+          size,
+          ...(options.thread === undefined ? {} : { threadId: options.thread }),
+          ...(options.frame === undefined ? {} : { frameIndex: Number.parseInt(options.frame, 10) }),
+        });
+        writeResult("Address", `0x${result.address.toString(16)}`, context.outputMode);
+        writeResult("Bytes", String(result.bytesRead), context.outputMode);
+        writeResult("Hex", result.hex, context.outputMode);
+      } catch (err) {
+        writeCliError(err, context.outputMode, "Memory read failed");
+      }
+    });
+
+  memory
+    .command("write")
+    .description("Write memory at an address")
+    .argument("<address>", "Address (0x...)")
+    .argument("<data>", "Data payload")
+    .option("--data-format <format>", "base64, hex or utf8", "utf8")
+    .action(async (address: string, data: string, options: { dataFormat?: string }) => {
+      try {
+        const ext = requireExtendedClient();
+        if (typeof ext.writeMemory !== "function") {
+          throw commandError(ErrorCodes.UnsupportedCommand, "Memory write is not supported by this protocol.");
+        }
+        const format = (options.dataFormat ?? "utf8") as "base64" | "hex" | "utf8";
+        if (!["base64", "hex", "utf8"].includes(format)) {
+          writeError("--data-format must be base64, hex or utf8.", context.outputMode);
+          return;
+        }
+        const result = await ext.writeMemory({ address: parseAddress(address), data, format });
+        writeResult("Written", String(result.bytesWritten), context.outputMode);
+      } catch (err) {
+        writeCliError(err, context.outputMode, "Memory write failed");
+      }
+    });
+}
+
+function registerDisassemble(parent: Command): void {
+  parent
+    .command("disassemble")
+    .description("Disassemble instructions around a frame or address")
+    .option("--thread <id>", "Thread ID (defaults to active thread)")
+    .option("--frame <index>", "Stack frame index")
+    .option("--start <address>", "Start address (0x...)")
+    .option("--count <n>", "Number of instructions", "10")
+    .action(async (options: { thread?: string; frame?: string; start?: string; count?: string }) => {
+      try {
+        const ext = requireExtendedClient();
+        if (typeof ext.disassemble !== "function") {
+          throw commandError(ErrorCodes.UnsupportedCommand, "Disassembly is not supported by this protocol.");
+        }
+        const count = Number.parseInt(options.count ?? "10", 10);
+        if (!Number.isInteger(count) || count <= 0) {
+          writeError("--count must be a positive integer.", context.outputMode);
+          return;
+        }
+        const state = await context.loadSessionState();
+        const threadId = options.thread ?? state.activeThreadId;
+        const frameIndex = options.frame === undefined ? state.activeFrameIndex : Number.parseInt(options.frame, 10);
+        const instructions = await ext.disassemble({
+          ...(threadId === undefined ? {} : { threadId }),
+          frameIndex,
+          ...(options.start === undefined ? {} : { startAddress: parseAddress(options.start) }),
+          count,
+        });
+        writeTable(
+          ["Address", "Instruction", "Symbol", "Source"],
+          instructions.map((instruction) => [
+            `0x${instruction.address.toString(16)}`,
+            `${instruction.mnemonic} ${instruction.operands}`.trim(),
+            instruction.symbol ?? "",
+            instruction.file ? `${instruction.file}:${instruction.line ?? 0}` : "",
+          ]),
+          context.outputMode,
+        );
+      } catch (err) {
+        writeCliError(err, context.outputMode, "Disassemble failed");
+      }
+    });
 }
