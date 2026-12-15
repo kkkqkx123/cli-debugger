@@ -1,0 +1,119 @@
+hot_loop    3933  7890.694222:          1 cycles:Pu: 
+	          4006b4 main+0x30 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.694252:          1 cycles:Pu: 
+	          4006c8 main+0x44 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.694274:          1 cycles:Pu: 
+	          4006d0 main+0x4c (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.694301:         42 cycles:Pu: 
+	          4006c8 main+0x44 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.694324:       2455 cycles:Pu: 
+	          4006c8 main+0x44 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.694385:     114785 cycles:Pu: 
+	          4006c8 main+0x44 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.696703:    6437584 cycles:Pu: 
+	          4006b4 main+0x30 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.736680:  111846839 cycles:Pu: 
+	          4006c8 main+0x44 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.746923:   28674490 cycles:Pu: 
+	          4006c8 main+0x44 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.767231:   28358931 cycles:Pu: 
+	          4006c8 main+0x44 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.777389:   28309924 cycles:Pu: 
+	          4006b4 main+0x30 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.787411:   28172016 cycles:Pu: 
+	          4006c8 main+0x44 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.797504:   28352095 cycles:Pu: 
+	          4006bc main+0x38 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.807656:   28389281 cycles:Pu: 
+	          4006b4 main+0x30 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.817767:   28340912 cycles:Pu: 
+	          4006b4 main+0x30 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.827902:   28354137 cycles:Pu: 
+	          4006c8 main+0x44 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.837932:   28218621 cycles:Pu: 
+	          4006c8 main+0x44 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.848027:   28386667 cycles:Pu: 
+	          4006d8 main+0x54 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.858704:   28414354 cycles:Pu: 
+	          4006c8 main+0x44 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)
+
+hot_loop    3933  7890.869400:   30029305 cycles:Pu: 
+	          4006d8 main+0x54 (/tmp/fx0/hot_loop)
+	    ffaa86a27744 [unknown] (/usr/lib64/libc.so.6)
+	    ffaa86a27828 __libc_start_main+0x98 (/usr/lib64/libc.so.6)
+	          4005b0 _start+0x30 (/tmp/fx0/hot_loop)

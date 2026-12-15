@@ -6,7 +6,7 @@
  * and inspect the resulting debugger state. Skips gracefully when Go or
  * Delve is unavailable.
  *
- * Call injection is best-effort by design (see docs/dlv/execution.md);
+ * Call injection is best-effort by design;
  * the assertions here stay tolerant of Delve returning either a fresh
  * state or an injection-specific error shape.
  */

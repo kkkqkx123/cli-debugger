@@ -1,5 +1,5 @@
 /**
- * Perf Phase 2 E2E: Node.js toolchain (V8 flags and CDP sampling)
+ * E2E: Node.js toolchain (V8 flags and CDP sampling)
  *
  * Covers launch-time --cpu-prof parsing, --trace-gc parsing and runtime
  * CDP Profiler sampling against a --inspect fixture.
@@ -43,7 +43,7 @@ async function launchInspectFixture(): Promise<ChildProcess> {
   return child;
 }
 
-describe("Perf Phase 2 Node toolchain", () => {
+describe("Node.js toolchain", () => {
   afterAll(() => {
     if (nodeProc !== null) {
       try {

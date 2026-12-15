@@ -320,4 +320,69 @@ export const NATIVE_CAPABILITIES: readonly PerfCapability[] = [
     requires: ["perf", "perf_event"],
     fallback: "cpu.profile",
   },
+  {
+    name: "native.annotate",
+    group: "tool",
+    description:
+      "Instruction and source level hotspots inside one function (perf annotate)",
+    runtimes: ["native"],
+    outputKind: "AnnotateResult",
+    options: [
+      {
+        flag: "--file",
+        value: "<path>",
+        description: "perf.data file recorded from the target",
+      },
+      {
+        flag: "--symbol",
+        value: "<name>",
+        description: "Restrict annotation to one symbol",
+      },
+    ],
+    example: "dap perf run native.annotate --file perf.data --symbol main",
+    implemented: true,
+    platforms: ["linux"],
+    requires: ["perf", "debug-symbol"],
+    fallback: "cpu.profile",
+  },
+  {
+    name: "native.perf.script",
+    group: "tool",
+    description:
+      "Export perf.data samples as folded stacks or raw events (perf script)",
+    runtimes: ["native"],
+    outputKind: "ScriptExport",
+    options: [
+      {
+        flag: "--file",
+        value: "<path>",
+        description: "perf.data file to export",
+      },
+      {
+        flag: "--script-format",
+        value: "<format>",
+        description: "Output form: folded or raw",
+      },
+    ],
+    example:
+      "dap perf run native.perf.script --file perf.data --script-format folded",
+    implemented: true,
+    platforms: ["linux"],
+    requires: ["perf"],
+    fallback: "cpu.profile",
+  },
+  {
+    name: "native.perf.trace",
+    group: "trace",
+    description:
+      "Syscall timeline with per-call durations (perf trace)",
+    runtimes: ["native"],
+    outputKind: "TraceTimeline",
+    options: [DURATION],
+    example: "dap perf run native.perf.trace --pid 3421 --duration 5s",
+    implemented: true,
+    platforms: ["linux"],
+    requires: ["perf", "perf_event"],
+    fallback: "syscall.summary",
+  },
 ];

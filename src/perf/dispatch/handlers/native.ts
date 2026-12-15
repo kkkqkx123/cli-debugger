@@ -230,3 +230,51 @@ export async function handleNativePerfTop({
     ...(options.intervalMs === undefined ? {} : { intervalMs: options.intervalMs }),
   });
 }
+
+export async function handleNativeAnnotate({
+  analyzer,
+  options,
+  capabilityName,
+}: DispatchContext): Promise<unknown> {
+  {
+    const file = requireOption(
+      capabilityName,
+      "--file",
+      options.file,
+      "Pass a perf.data file recorded with `perf record -g`.",
+    );
+    return analyzer.native.annotate({
+      dataFile: file,
+      ...(options.symbol === undefined ? {} : { symbol: options.symbol }),
+    });
+  }
+}
+
+export async function handleNativePerfScript({
+  analyzer,
+  options,
+  capabilityName,
+}: DispatchContext): Promise<unknown> {
+  {
+    const file = requireOption(
+      capabilityName,
+      "--file",
+      options.file,
+      "Pass a perf.data file recorded with `perf record -g`.",
+    );
+    return analyzer.native.perfScript({
+      dataFile: file,
+      mode: options.scriptFormat ?? "folded",
+    });
+  }
+}
+
+export async function handleNativePerfTrace({
+  analyzer,
+  t,
+  options,
+}: DispatchContext): Promise<unknown> {
+  return analyzer.native.perfTrace(t, {
+    durationMs: options.durationMs ?? 5000,
+  });
+}

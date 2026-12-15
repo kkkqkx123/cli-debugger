@@ -119,6 +119,8 @@ export interface PerfTargetOptions {
   symbolize?: boolean;
   binary?: string;
   debuginfodUrl?: string;
+  symbol?: string;
+  scriptFormat?: string;
 }
 
 export interface PerfCommandContext {
@@ -344,6 +346,11 @@ export function toDispatchOptions(options: PerfTargetOptions, format: PerfFormat
     symbolize: options.symbolize,
     binary: options.binary,
     debuginfodUrl: options.debuginfodUrl,
+    symbol: options.symbol,
+    scriptFormat:
+      options.scriptFormat === "raw" || options.scriptFormat === "folded"
+        ? options.scriptFormat
+        : undefined,
     checkupFormat: format === "md" ? "markdown" : "json",
   };
 }

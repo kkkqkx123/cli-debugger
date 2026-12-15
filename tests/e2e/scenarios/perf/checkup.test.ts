@@ -1,5 +1,5 @@
 /**
- * Perf Phase 4 E2E: checkup composition and daemon perf commands
+ * E2E: checkup composition and daemon perf commands
  *
  * Runs performanceCheckup against the current process (native runtime)
  * and verifies the daemon perfResolveTarget / perfRun / perfArtifact
@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { createPerfAnalyzer } from "../../../../src/perf/index.js";
 
-describe("Perf Phase 4 checkup and daemon", () => {
+describe("Checkup and daemon", () => {
   it("runs checkup on the current process with degradations disclosed", async () => {
     const analyzer = createPerfAnalyzer({ config: { timeout: 15000 } });
     const target = await analyzer.probe.pid(process.pid);

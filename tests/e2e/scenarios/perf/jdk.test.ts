@@ -1,5 +1,5 @@
 /**
- * Perf Phase 1 E2E: JDK toolchain against a real JVM fixture
+ * E2E: JDK toolchain against a real JVM fixture
  *
  * Covers jps discovery, heap summary, histogram and thread dump on a live
  * SimpleProgram process. Skips gracefully when no JDK is available.
@@ -14,7 +14,7 @@ import {
   type LaunchedJVM,
 } from "../../fixtures/launch.js";
 
-describe("Perf Phase 1 JDK toolchain", () => {
+describe("JDK toolchain", () => {
   let jvm: LaunchedJVM | null = null;
   let javaAvailable = true;
 

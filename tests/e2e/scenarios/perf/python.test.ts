@@ -1,5 +1,5 @@
 /**
- * Perf Phase 2 E2E: Python toolchain (cProfile always, py-spy gated)
+ * E2E: Python toolchain (cProfile always, py-spy gated)
  *
  * cProfile needs no attach privileges and runs everywhere. py-spy attach
  * requires ptrace attach rights for the tracer process: CAP_SYS_PTRACE,
@@ -49,7 +49,7 @@ async function launchPythonSleeper(): Promise<ChildProcess> {
   throw new Error("No Python interpreter available");
 }
 
-describe("Perf Phase 2 Python toolchain", () => {
+describe("Python toolchain", () => {
   afterAll(() => {
     if (proc !== null) {
       try {

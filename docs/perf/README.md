@@ -21,10 +21,9 @@
 | `native.gperftools` | gperftools `pprof` + 已有 `.heap` | `MemoryProfile` |
 | `python.viztracer` | viztracer | `PerfArtifact` |
 
-## P1 高频工具第一批
+## 高频工具：解析与对比
 
-P1 按 `plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md` 分阶段落地。
-第一批以复用既有解析器与结果类型为主，配方表 `src/perf/recipes.ts` 与
+这些能力以复用既有解析器与结果类型为主，配方表 `src/perf/recipes.ts` 与
 `dispatch`、catalog、工具定义由一致性单测共同守护。
 
 | 能力 | 工具 | 结果 |
@@ -36,9 +35,9 @@ P1 按 `plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md` 分阶�
 | `node.prof` | `node --prof` + `node --prof-process` | `CpuProfile` |
 | `ruby.callgrind` | ruby-prof callgrind printer | `CallProfile` |
 
-## P1 第二批与平台工具批次
+## 平台工具与语言高频能力
 
-第二批次覆盖语言高频、.NET/Native 平台工具与 bcc/bpftrace 一级化，
+覆盖语言高频、.NET/Native 平台工具与 bcc/bpftrace 一级化，
 全部沿用配方表 + 解析器夹具 + dispatch 负向路径的一致性守护。
 
 | 能力 | 工具 | 结果 |
@@ -61,7 +60,7 @@ P1 按 `plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md` 分阶�
 | `native.bpftrace` | bpftrace 脚本一级化（需 consent） | `CommandResult` |
 | `native.bcc` | BCC 工具目录探测 + 透传（需 consent） | `CommandResult` |
 
-## Phase 3：原生 perf 能力接入
+## 原生 perf 能力接入
 
 将底层已实现但未暴露的原生工具接入能力目录、配方表与分发器：
 
@@ -74,9 +73,41 @@ P1 按 `plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md` 分阶�
 
 缺件时统一返回 `perf.tool_not_found`，并按各能力的 `fallback` 提示降级路径。
 
-## P2 in-process GC 采集器
+## perf annotate / script / trace
 
-两条 P2 能力以 in-process 注入方式采集 GC 统计，输出统一收敛到 `GcAnalysisResult`：
+补齐 `perf annotate` / `perf script` / `perf trace` 三个高频能力，
+并登记新的结果类型（`AnnotateResult`、`ScriptExport`、`TraceTimeline`）。
+这三个能力都需要 `perf` 工具链；`native.annotate` 还需要目标的调试符号。
+
+| 能力 | 工具 | 结果 | 前置 |
+| --- | --- | --- | --- |
+| `native.annotate` | `perf annotate --stdio -l`（可用 `--symbol` 限定函数） | `AnnotateResult` | perf / 调试符号 |
+| `native.perf.script` | `perf script -i perf.data`（`--script-format folded\|raw`） | `ScriptExport` | perf |
+| `native.perf.trace` | `perf trace -p <pid>`（逐调用 syscall 时间线） | `TraceTimeline` | perf / perf_event / tracefs |
+
+用法示例：
+
+```bash
+dap perf run native.annotate --file perf.data --symbol main
+dap perf run native.perf.script --file perf.data --script-format folded
+dap perf run native.perf.trace --pid 3421 --duration 5s
+```
+
+说明：
+
+- `native.annotate` 与 `native.perf.script` 以既有 `perf.data` 为输入，不需要解析目标；
+  先用 `perf record -g` 采集。`native.perf.script` 的 `folded` 输出可直接交给
+  `flame.render` 渲染火焰图。
+- `native.annotate` 按指令与源码行给出占比，用于定位“某函数内哪条指令/哪行最热”；
+  缺少调试符号时只能得到地址级结果。
+- `native.perf.trace` 依赖 tracefs（`/sys/kernel/tracing`），受限容器内会返回
+  结构化 `PerfError` 而不是崩溃。
+- 缺件或权限不足统一走 `perf.tool_not_found` / `perf.permission_denied`，并按
+  `fallback` 提示降级路径（`cpu.profile` / `syscall.summary`）。
+
+## in-process GC 采集器
+
+两条 in-process 能力以注入方式采集 GC 统计，输出统一收敛到 `GcAnalysisResult`：
 
 | 能力 | 工具 | 结果 |
 | --- | --- | --- |

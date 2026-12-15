@@ -63,7 +63,9 @@ export function registerRunCommands(perf: Command, context: PerfCommandContext):
       .option("--app-name <name>", "Application name for push.continuous")
       .option("--symbolize", "Post-process folded stacks with the native symbolization pipeline")
       .option("--binary <path>", "Explicit unstripped binary for symbolization")
-      .option("--debuginfod-url <url>", "debuginfod server URL for system-library symbols"),
+      .option("--debuginfod-url <url>", "debuginfod server URL for system-library symbols")
+      .option("--symbol <name>", "Symbol filter for native.annotate")
+      .option("--script-format <format>", "perf script output form: folded or raw"),
   ).action(async (capabilityName: string, options: PerfTargetOptions) => {
     const {
       PerfError,
@@ -95,6 +97,7 @@ export function registerRunCommands(perf: Command, context: PerfCommandContext):
       assertPerfEnum("--event", options.event, ["cpu", "wall", "alloc", "lock"]);
       assertPerfEnum("--mode", options.mode, ["cpu", "wall", "object"]);
       assertPerfEnum("--capture", options.capture, ["cpu", "memory", "gc", "system", "full"]);
+      assertPerfEnum("--script-format", options.scriptFormat, ["folded", "raw"]);
       validateCapabilityFlags(capability, options as unknown as Record<string, unknown>);
       if (capability.destructive === true || (capability.name === "mem.histo" && options.live === true)) {
         confirmDestructive(options, capability.name, outputMode);

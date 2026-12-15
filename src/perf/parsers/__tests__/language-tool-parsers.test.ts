@@ -1,5 +1,5 @@
 /**
- * P1-3b parser fixtures
+ * Language tool parser fixtures
  *
  * Covers the python.memray, php.trace, jvm.jmh and jvm.jfr.events
  * parsers with normal output plus drift/empty rejection classes derived

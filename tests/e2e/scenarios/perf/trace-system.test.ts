@@ -1,5 +1,5 @@
 /**
- * Perf Phase 2.5/3 E2E: Go trace, syscalls and system snapshots
+ * E2E: Go trace, syscalls and system snapshots
  *
  * Covers /debug/pprof/trace fetching, strace summaries and process
  * baselines. Each case skips gracefully when the fixture or tool is
@@ -41,7 +41,7 @@ async function launchPprofFixture(): Promise<ChildProcess> {
   return child;
 }
 
-describe("Perf Phase 2.5/3 trace and system toolchain", () => {
+describe("Trace and system toolchain", () => {
   afterAll(() => {
     if (proc !== null) {
       try {

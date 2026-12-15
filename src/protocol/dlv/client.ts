@@ -375,7 +375,7 @@ export class DlvClient implements ExtendedDebugProtocol {
    *
    * Executes an arbitrary expression in the target goroutine. Best-effort
    * by design: Delve injects the call into the running target, which can
-   * leave it in an unexpected state (see docs/dlv/execution.md). Requires
+   * leave it in an unexpected state. Requires
    * a suspended goroutine.
    */
   async callFunction(expr: string, threadId?: string, unsafe = false): Promise<DlvCommandResult> {

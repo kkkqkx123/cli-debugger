@@ -1,5 +1,5 @@
 /**
- * Perf Phase 2 E2E: Go pprof toolchain against a live fixture
+ * E2E: Go pprof toolchain against a live fixture
  *
  * Launches the pprof_program fixture with net/http/pprof enabled and
  * verifies detect / goroutine / cpu / heap through the GoProfiler.
@@ -89,7 +89,7 @@ async function launchFgprofFixture(): Promise<ChildProcess> {
   return child;
 }
 
-describe("Perf Phase 2 Go toolchain", () => {
+describe("Go pprof toolchain", () => {
   afterAll(async () => {
     await stopTree(proc);
     await stopTree(fgprofProc);

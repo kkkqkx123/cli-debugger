@@ -1,5 +1,5 @@
 /**
- * P1 dispatcher tests
+ * Baseline tool dispatcher tests
  *
  * Targets target-free capabilities that read local files or accept a
  * wrapped command, plus the injected profiler methods for Go/Node/Ruby.
@@ -15,7 +15,7 @@ import type { PerfAnalyzer } from "../analysis/analyzer.js";
 const dirs: string[] = [];
 
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "perf-p1-"));
+  const dir = await mkdtemp(join(tmpdir(), "perf-baseline-"));
   dirs.push(dir);
   return dir;
 }
@@ -35,7 +35,7 @@ const BENCH_CURRENT = JSON.stringify({
   benchmarks: [{ name: "BenchmarkFoo", metrics: [{ name: "ns/op", value: 150 }] }],
 });
 
-describe("P1 target-free capabilities", () => {
+describe("Baseline target-free capabilities", () => {
   it("marks file-based and launch-based capabilities target-free", () => {
     for (const name of [
       "benchmark.compare",

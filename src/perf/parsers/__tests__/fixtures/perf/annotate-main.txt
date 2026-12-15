@@ -1,0 +1,78 @@
+
+Sorted summary for file /tmp/fx0/hot_loop
+----------------------------------------------
+
+   51.67 hot_loop.c:13
+   47.30 hot_loop.c:12
+    1.03 hot_loop.c:11
+ Percent |	Source code & Disassembly of hot_loop for cycles:Pu (105 samples, percent: local period)
+--------------------------------------------------------------------------------------------------------
+         :
+         :
+         :
+         : 3      Disassembly of section .text:
+         :
+         : 5      0000000000400684 <main>:
+         : 6      main():
+         : 9      * All samples land in main() itself, so --symbol=main always yields
+         : 10     * annotated source and instruction rows without libc frames drowning
+         : 11     * out the fixture. */
+         : 12     volatile long sink = 0;
+         :
+         : 14     int main(void) {
+    0.00 :   400684: stp     x29, x30, [sp, #-32]!
+    0.00 :   400688: mov     x29, sp
+         : 10     long acc = 0;
+    0.00 :   40068c: str     xzr, [sp, #24]
+         : 11     for (long i = 0; i < 4000000000L; i++) {
+    0.00 :   400690: str     xzr, [sp, #16]
+    0.00 :   400694: b       400708 <main+0x84>
+         : 12     acc += (i * 31) ^ (acc >> 3);
+    0.00 :   400698: ldr     x1, [sp, #16]
+    0.00 :   40069c: mov     x0, x1
+    0.00 :   4006a0: lsl     x0, x0, #5
+    0.00 :   4006a4: sub     x1, x0, x1
+    0.00 :   4006a8: ldr     x0, [sp, #24]
+    0.00 :   4006ac: asr     x0, x0, #3
+    0.00 :   4006b0: eor     x0, x1, x0
+   35.17 :   4006b4: ldr     x1, [sp, #24] // hot_loop.c:12
+    0.00 :   4006b8: add     x0, x1, x0
+   12.13 :   4006bc: str     x0, [sp, #24]
+         : 13     acc ^= (acc << 7) + i;
+    0.00 :   4006c0: ldr     x0, [sp, #24]
+    0.00 :   4006c4: lsl     x1, x0, #7
+   45.43 :   4006c8: ldr     x0, [sp, #16] // hot_loop.c:13
+    0.00 :   4006cc: add     x0, x1, x0
+    0.00 :   4006d0: ldr     x1, [sp, #24]
+    0.00 :   4006d4: eor     x0, x1, x0
+    6.24 :   4006d8: str     x0, [sp, #24]
+         : 14     if ((i & 0xFFFFF) == 0) {
+    0.00 :   4006dc: ldr     x0, [sp, #16]
+    0.00 :   4006e0: and     x0, x0, #0xfffff
+    0.00 :   4006e4: cmp     x0, #0x0
+    0.00 :   4006e8: b.ne    4006fc <main+0x78>  // b.any
+         : 15     sink = acc;
+    0.00 :   4006ec: adrp    x0, 420000 <__libc_start_main@GLIBC_2.34>
+    0.00 :   4006f0: add     x0, x0, #0x38
+    0.00 :   4006f4: ldr     x1, [sp, #24]
+    0.00 :   4006f8: str     x1, [x0]
+         : 11     for (long i = 0; i < 4000000000L; i++) {
+    0.00 :   4006fc: ldr     x0, [sp, #16]
+    0.00 :   400700: add     x0, x0, #0x1
+    0.00 :   400704: str     x0, [sp, #16]
+    1.03 :   400708: ldr     x1, [sp, #16] // hot_loop.c:11
+    0.00 :   40070c: mov     x0, #0x27ff                     // #10239
+    0.00 :   400710: movk    x0, #0xee6b, lsl #16
+    0.00 :   400714: cmp     x1, x0
+    0.00 :   400718: b.le    400698 <main+0x14>
+         : 18     }
+         : 19     }
+         : 20     printf("%ld\n", acc);
+    0.00 :   40071c: ldr     x1, [sp, #24]
+    0.00 :   400720: adrp    x0, 400000 <__abi_tag-0x278>
+    0.00 :   400724: add     x0, x0, #0x758
+    0.00 :   400728: bl      400540 <printf@plt>
+         : 19     return 0;
+    0.00 :   40072c: mov     w0, #0x0                        // #0
+    0.00 :   400730: ldp     x29, x30, [sp], #32
+    0.00 :   400734: ret

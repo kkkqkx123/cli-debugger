@@ -133,6 +133,65 @@ export interface SchedulerAnalysis {
   }>;
 }
 
+/** perf annotate result: per-instruction/source percentage inside one function */
+export interface AnnotateResult {
+  tool: "perf";
+  durationMs: number;
+  dso?: string;
+  event?: string;
+  function?: string;
+  sampleCount: number;
+  lines: Array<{
+    percentage: number;
+    address?: string;
+    instruction?: string;
+    source?: string;
+    sourceLine?: number;
+  }>;
+  sourceSummary: Array<{ file: string; line: number; percentage: number }>;
+  hotSpots: Array<{ instruction: string; percentage: number; sourceLine?: number }>;
+}
+
+/** perf script export: raw event samples or folded stacks */
+export interface ScriptExport {
+  tool: "perf";
+  durationMs: number;
+  mode: "raw" | "folded";
+  eventCount: number;
+  sampleCount: number;
+  foldedStacks: string[];
+  events?: Array<{
+    comm: string;
+    pid: number;
+    timeMs: number;
+    period: number;
+    event: string;
+    stack: string[];
+  }>;
+}
+
+/** perf trace syscall timeline (per-call events plus aggregation) */
+export interface TraceTimeline {
+  tool: "perf";
+  durationMs: number;
+  totalCalls: number;
+  syscalls: Array<{
+    syscall: string;
+    count: number;
+    errors: number;
+    totalMs: number;
+    avgMs: number;
+  }>;
+  events: Array<{
+    timeMs: number;
+    comm: string;
+    pid: number;
+    syscall: string;
+    durationMs: number;
+    result: string;
+  }>;
+}
+
 /** Process IO profile from /proc/<pid>/io plus syscall aggregation */
 export interface IoProfile {
   durationMs: number;

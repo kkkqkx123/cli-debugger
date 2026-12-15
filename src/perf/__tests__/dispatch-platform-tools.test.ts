@@ -1,8 +1,8 @@
 /**
- * P1-4 dispatcher tests
+ * Platform tool dispatcher tests
  *
- * Covers the .NET, Go/Node diff, native and bcc/bpftrace capabilities
- * added in the platform-tool batch: target-free file paths, dispatch
+ * Covers the .NET, Go/Node diff, native and bcc/bpftrace capabilities:
+ * target-free file paths, dispatch
  * routing into the profiler facades, and negative paths.
  */
 
@@ -17,7 +17,7 @@ import type { PerfAnalyzer } from "../analysis/analyzer.js";
 const dirs: string[] = [];
 
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "perf-p4-"));
+  const dir = await mkdtemp(join(tmpdir(), "perf-platform-"));
   dirs.push(dir);
   return dir;
 }
@@ -36,7 +36,7 @@ const TOP_TEXT = [
   "     3.00s 30.00% 80.00%     2.00s 20.00%  lib.parse",
 ];
 
-describe("P1-4 target-free capabilities", () => {
+describe("Platform target-free capabilities", () => {
   it("marks the platform-tool batch target-free", () => {
     for (const name of [
       "go.pprof.diff",

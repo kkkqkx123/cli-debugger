@@ -86,7 +86,7 @@ export const ERROR_CODE_STRING_FALLBACK = "debugger.unknown";
 /**
  * JDWP error code mapping
  * Maps JDWP protocol error codes to our internal error codes and types
- * Reference: https://docs.oracle.com/javase/8/docs/technotes/guides/jpda/jdwp-spec.html
+ * Reference: JDWP 1.8 specification.
  */
 export const JDWPErrorCodes = {
   // VM errors

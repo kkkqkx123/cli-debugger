@@ -1,5 +1,5 @@
 /**
- * Phase 3 perf capability e2e (real toolchains)
+ * Native profiler capability e2e (real toolchains)
  *
  * Exercises the newly exposed native perf capabilities against real tools:
  *   - native.dhat         (valgrind DHAT)
@@ -43,7 +43,7 @@ function compileFixture(sourceName: string, outputName: string): string | null {
   return binary;
 }
 
-describe("Phase 3 perf capabilities (real toolchain)", () => {
+describe("Native profiler capabilities (real toolchain)", () => {
   it("collects a DHAT allocation profile with valgrind", async () => {
     if (!hasTool("valgrind")) {
       return;

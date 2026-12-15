@@ -45,6 +45,7 @@ export type PerfRequirement =
   | "perf"
   | "heaptrack"
   | "ltrace"
+  | "debug-symbol"
   | "dotnet-dump"
   | "dotnet-trace"
   | "bcc"
@@ -70,6 +71,7 @@ export type PerfRequirement =
  * capabilities cannot quietly invent a new result shape.
  */
 export const PERF_RESULT_KINDS = [
+  "AnnotateResult",
   "BaselineResult",
   "BenchmarkResult",
   "C2cProfile",
@@ -112,12 +114,14 @@ export const PERF_RESULT_KINDS = [
   "ProfilerOutput",
   "PyStackTrace[]",
   "SchedulerAnalysis",
+  "ScriptExport",
   "SymbolQuality",
   "SymbolizedProfile",
   "SyscallSummary",
   "SystemSnapshot",
   "ThreadDump",
   "TraceAnalysisResult",
+  "TraceTimeline",
   "string[]",
 ] as const;
 

@@ -1,5 +1,5 @@
 /**
- * Unit tests for Phase 2.5 / 3 tool guards and capability probes
+ * Unit tests for extended tool guards and capability probes
  *
  * Tool execution itself needs real binaries; these tests cover endpoint
  * resolution, permission probes and guided errors without spawning.

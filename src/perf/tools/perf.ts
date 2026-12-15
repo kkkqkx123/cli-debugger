@@ -359,3 +359,75 @@ export async function runPerfSchedReport(
   }
   return result;
 }
+
+/** Run `perf annotate --stdio` (source lines included by default) */
+export async function runPerfAnnotate(
+  dataFile: string,
+  options: RunPerfOptions & { symbol?: string; source?: boolean } = {},
+): Promise<CommandResult> {
+  const executable = await ensurePerfAvailable(options);
+  const args = ["annotate", "-i", dataFile, "--stdio"];
+  if (options.source !== false) {
+    args.push("-l");
+  }
+  if (options.symbol !== undefined && options.symbol.trim() !== "") {
+    args.push("--symbol", options.symbol.trim());
+  }
+  const result = await runRaw(executable, args, options);
+  if (result.exitCode !== 0) {
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `perf annotate failed: ${result.stderr.trim().split("\n").slice(0, 3).join(" ")}`,
+      [
+        "Verify the perf.data file is readable.",
+        "Rebuild the target with debug info so symbols and source lines resolve.",
+      ],
+    );
+  }
+  return result;
+}
+
+/** Run `perf script -i <dataFile>` to dump per-sample events */
+export async function runPerfScript(
+  dataFile: string,
+  options: RunPerfOptions = {},
+): Promise<CommandResult> {
+  const executable = await ensurePerfAvailable(options);
+  const result = await runRaw(executable, ["script", "-i", dataFile], options);
+  if (result.exitCode !== 0) {
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `perf script failed: ${result.stderr.trim().split("\n").slice(0, 3).join(" ")}`,
+      ["Verify the perf.data file contains samples with call graphs."],
+    );
+  }
+  return result;
+}
+
+/** Run `perf trace -p <pid>` for one syscall timeline window */
+export async function runPerfTrace(
+  pid: number,
+  options: RunPerfOptions & { durationMs?: number } = {},
+): Promise<CommandResult> {
+  const executable = await ensurePerfAvailable(options);
+  const durationSecs = Math.max(
+    1,
+    Math.round((options.durationMs ?? 5000) / 1000),
+  );
+  const result = await runRaw(
+    executable,
+    ["trace", "-p", String(pid), "--", "sleep", String(durationSecs)],
+    options,
+  );
+  if (result.exitCode !== 0) {
+    throw new PerfError(
+      PerfErrorCode.CommandFailed,
+      `perf trace failed for PID ${pid}: ${result.stderr.trim().split("\n").slice(0, 3).join(" ")}`,
+      [
+        "perf trace needs tracefs mounted at /sys/kernel/tracing.",
+        "Run as root or with CAP_PERFMON.",
+      ],
+    );
+  }
+  return result;
+}

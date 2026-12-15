@@ -6,17 +6,27 @@ import type { NativeContext } from "./context.js";
 import { removeArtifact } from "../../store/artifacts.js";
 import { parsePerfOffCpu } from "../../parsers/native/perf-offcpu.js";
 import { parsePerfSchedReport } from "../../parsers/native/perf-sched.js";
+import { parsePerfAnnotate } from "../../parsers/native/perf-annotate.js";
+import { parsePerfScript } from "../../parsers/native/perf-script.js";
+import { parsePerfTrace } from "../../parsers/native/perf-trace.js";
 import {
   ensurePerfAvailable,
+  runPerfAnnotate,
   runPerfRecord,
   runPerfReport,
+  runPerfScript,
+  runPerfTrace,
 } from "../../tools/perf.js";
 import { parsePerfReport } from "../../parsers/native/perf-report.js";
+import { PerfError, PerfErrorCode } from "../../errors.js";
 import type {
+  AnnotateResult,
   CpuProfile,
   OffCpuProfile,
   PerfTarget,
   SchedulerAnalysis,
+  ScriptExport,
+  TraceTimeline,
 } from "../../types/index.js";
 
 export class PerfOps {
@@ -161,6 +171,120 @@ export class PerfOps {
       await removeArtifact(this.ctx.runner, dataFile);
       throw error;
     }
+  }
+
+  /** Resolve an existing perf.data file or record a short window for a PID */
+  private async ensureDataSource(options: {
+    dataFile?: string;
+    pid?: number;
+    durationMs?: number;
+    timeout?: number;
+  }): Promise<{ dataFile: string; cleanup: boolean }> {
+    if (options.dataFile !== undefined && options.dataFile.trim() !== "") {
+      return { dataFile: options.dataFile, cleanup: false };
+    }
+    if (options.pid === undefined) {
+      throw new PerfError(
+        PerfErrorCode.InvalidInput,
+        "A perf.data file (--file) or a PID is required",
+        [
+          "Record first: perf record -g -p <pid> -- sleep 5",
+          "Then pass the resulting perf.data with --file.",
+        ],
+      );
+    }
+    const durationMs = options.durationMs ?? 1000;
+    const { dataFile } = await runPerfRecord(options.pid, {
+      durationMs,
+      frequency: 99,
+      callGraph: true,
+      ...(this.ctx.config.outputDir === undefined
+        ? {}
+        : { outputDir: this.ctx.config.outputDir }),
+      timeout: this.ctx.timeoutFor(options.timeout) + durationMs,
+      ...(this.ctx.toolPaths() === undefined
+        ? {}
+        : { toolPaths: this.ctx.toolPaths() }),
+      ...(this.ctx.runner === undefined ? {} : { runner: this.ctx.runner }),
+    });
+    return { dataFile, cleanup: this.ctx.config.keepArtifacts !== true };
+  }
+
+  /** Instruction/source level annotation from perf.data (or a fresh sample) */
+  async annotate(
+    options: {
+      dataFile?: string;
+      pid?: number;
+      symbol?: string;
+      durationMs?: number;
+      timeout?: number;
+    } = {},
+  ): Promise<AnnotateResult> {
+    const { dataFile, cleanup } = await this.ensureDataSource(options);
+    try {
+      const result = await runPerfAnnotate(dataFile, {
+        timeout: this.ctx.timeoutFor(options.timeout),
+        ...(options.symbol === undefined ? {} : { symbol: options.symbol }),
+        ...(this.ctx.toolPaths() === undefined
+          ? {}
+          : { toolPaths: this.ctx.toolPaths() }),
+        ...(this.ctx.runner === undefined ? {} : { runner: this.ctx.runner }),
+      });
+      return parsePerfAnnotate(`${result.stdout}\n${result.stderr}`, {
+        durationMs: options.durationMs ?? 0,
+      });
+    } finally {
+      if (cleanup) {
+        await removeArtifact(this.ctx.runner, dataFile);
+      }
+    }
+  }
+
+  /** Export samples from perf.data as folded stacks or raw events */
+  async perfScript(
+    options: {
+      dataFile?: string;
+      pid?: number;
+      mode?: "raw" | "folded";
+      durationMs?: number;
+      timeout?: number;
+    } = {},
+  ): Promise<ScriptExport> {
+    const { dataFile, cleanup } = await this.ensureDataSource(options);
+    try {
+      const result = await runPerfScript(dataFile, {
+        timeout: this.ctx.timeoutFor(options.timeout),
+        ...(this.ctx.toolPaths() === undefined
+          ? {}
+          : { toolPaths: this.ctx.toolPaths() }),
+        ...(this.ctx.runner === undefined ? {} : { runner: this.ctx.runner }),
+      });
+      return parsePerfScript(`${result.stdout}\n${result.stderr}`, {
+        mode: options.mode ?? "folded",
+        durationMs: options.durationMs ?? 0,
+      });
+    } finally {
+      if (cleanup) {
+        await removeArtifact(this.ctx.runner, dataFile);
+      }
+    }
+  }
+
+  /** Syscall timeline from `perf trace -p <pid>` */
+  async perfTrace(
+    target: PerfTarget,
+    options: { durationMs?: number; timeout?: number } = {},
+  ): Promise<TraceTimeline> {
+    const durationMs = options.durationMs ?? 5000;
+    const result = await runPerfTrace(target.pid, {
+      durationMs,
+      timeout: this.ctx.timeoutFor(options.timeout) + durationMs,
+      ...(this.ctx.toolPaths() === undefined
+        ? {}
+        : { toolPaths: this.ctx.toolPaths() }),
+      ...(this.ctx.runner === undefined ? {} : { runner: this.ctx.runner }),
+    });
+    return parsePerfTrace(`${result.stdout}\n${result.stderr}`, { durationMs });
   }
 
   /** Live stack dump via eu-stack (elfutils) */

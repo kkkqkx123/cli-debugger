@@ -5,7 +5,7 @@
 ① 原生调试（`lldb` 协议）；② 原生性能监控（`src/perf` 的 native/rust 域）。
 不评估 JVM/Go/Python/Node/dotnet/ruby/php 的完整度，仅在它们与通用能力交叉时顺带说明。
 关联文档：`docs/perf/README.md`、`docs/lldb/usage.md`、`docs/lldb/advanced-features-guide.md`、
-`docs/plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md`、
+`docs/plan/active/2026-12-12-high-frequency-tools-design.md`、
 配套计划：`docs/plan/active/2026-12-15-native-debugging-perf-completion-plan.md`。
 
 ## 一、范围与方法

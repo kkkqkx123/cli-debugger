@@ -31,6 +31,8 @@ const TARGET_FREE_CAPABILITIES: readonly string[] = [
   "native.massif",
   "native.heaptrack",
   "native.dhat",
+  "native.annotate",
+  "native.perf.script",
   "native.drd",
   "benchmark.compare",
   "profile.diff",
@@ -126,6 +128,9 @@ export const REMOTE_SUPPORT: Readonly<Record<string, RemoteSupport>> = {
   "native.heaptrack": { ssh: true, daemon: true, runner: true, artifacts: true },
   "native.dhat": { ssh: true, daemon: true, runner: true, artifacts: true },
   "native.perf.top": { ssh: true, daemon: true, runner: true },
+  "native.annotate": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "native.perf.script": { ssh: true, daemon: true, runner: true, artifacts: true },
+  "native.perf.trace": { ssh: true, daemon: true, runner: true },
   "syscall.library": { ssh: true, daemon: true, runner: true },
   "native.symbols": { ssh: true, daemon: true, runner: true },
   "native.gdbstack": { ssh: true, daemon: true, runner: true },
@@ -269,6 +274,10 @@ export interface DispatchOptions {
   symbolize?: boolean;
   binary?: string;
   debuginfodUrl?: string;
+  /** Symbol filter for native.annotate */
+  symbol?: string;
+  /** Export form for native.perf.script */
+  scriptFormat?: "raw" | "folded";
   checkupFormat?: "markdown" | "json";
 }
 

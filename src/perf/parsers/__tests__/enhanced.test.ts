@@ -1,5 +1,5 @@
 /**
- * Unit tests for Phase 2.5 / 3 parsers (enhanced toolchains)
+ * Unit tests for enhanced toolchain parsers
  *
  * All parsers are pure text transforms; fixtures are minimal but
  * representative samples of real tool output.

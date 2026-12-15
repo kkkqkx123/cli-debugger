@@ -1,5 +1,5 @@
 /**
- * Tests for protocol perf target hints (Phase 0.5)
+ * Tests for protocol perf target hints
  */
 
 import { describe, expect, it } from "vitest";

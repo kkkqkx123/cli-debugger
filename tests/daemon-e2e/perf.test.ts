@@ -1,5 +1,5 @@
 /**
- * Daemon perf IPC tests (Phase 4)
+ * Daemon perf IPC tests
  *
  * Verifies daemon-side perfRun / perfArtifact over a real daemon socket
  * plus the built CLI `dap perf` command group.

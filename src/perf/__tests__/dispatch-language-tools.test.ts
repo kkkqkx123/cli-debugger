@@ -1,8 +1,7 @@
 /**
- * P1-3b dispatcher tests
+ * Language tool dispatcher tests
  *
- * Covers the target-free language capabilities added in the second
- * language batch: python.memray, python.tracemalloc, php.trace,
+ * Covers the target-free language capabilities: python.memray, python.tracemalloc, php.trace,
  * jvm.jmh and jvm.jfr.events.
  */
 
@@ -16,7 +15,7 @@ import type { PerfAnalyzer } from "../analysis/analyzer.js";
 const dirs: string[] = [];
 
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "perf-p3b-"));
+  const dir = await mkdtemp(join(tmpdir(), "perf-language-"));
   dirs.push(dir);
   return dir;
 }
@@ -29,7 +28,7 @@ const MEMRAY_JSON = JSON.stringify({
   flamegraph: [{ name: "root", children: [{ name: "app.py:5", value: 100 }] }],
 });
 
-describe("P1-3b target-free capabilities", () => {
+describe("Language target-free capabilities", () => {
   it("marks the second language batch target-free", () => {
     for (const name of [
       "python.memray",

@@ -1,5 +1,5 @@
 /**
- * Perf Phase 3.5 E2E: remote JVM (jstatd), JFR streaming and remote targets
+ * E2E: remote JVM (jstatd), JFR streaming and remote targets
  *
  * Starts a real jstatd registry locally and samples a live fixture JVM
  * through RMI (no local Attach). Covers JFR streaming polls, remote
@@ -75,7 +75,7 @@ afterAll(async () => {
   }
 });
 
-describe("Perf Phase 3.5 remote targets", () => {
+describe("Remote perf targets", () => {
   it("samples GC through jstatd without local Attach", async ({ skip }) => {
     if (!javaAvailable || jvm === null || jstatd === null) {
       skip();

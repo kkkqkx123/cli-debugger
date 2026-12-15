@@ -181,7 +181,7 @@ export async function rewind(
  *
  * Executes an arbitrary expression in the target process; Delve may inject
  * a function call into the running goroutine. Documented as best-effort
- * with caveats in docs/dlv/execution.md: injection can leave the target in
+ * with caveats: injection can leave the target in
  * an unexpected state, so callers should treat failures as recoverable
  * session errors, not protocol faults.
  */

@@ -1,5 +1,5 @@
 /**
- * P1-4 parser fixtures
+ * Platform tool parser fixtures
  *
  * Covers node.heap.diff, dotnet.gcdump.diff, dotnet.bench,
  * native.gprof, native.perf.sched and native.eu-stack/pstack parsers

@@ -1,5 +1,5 @@
 /**
- * Perf Phase 2.5 E2E: JFR and async-profiler against a real JVM
+ * E2E: JFR and async-profiler against a real JVM
  *
  * Covers JFR capture (JDK 14+) and async-profiler wall sampling.
  * Skips gracefully when the JDK, JFR or async-profiler is unavailable.
@@ -14,7 +14,7 @@ import {
   type LaunchedJVM,
 } from "../../fixtures/launch.js";
 
-describe("Perf Phase 2.5 JFR toolchain", () => {
+describe("JFR toolchain", () => {
   let jvm: LaunchedJVM | null = null;
   let javaAvailable = true;
 

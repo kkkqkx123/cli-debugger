@@ -98,6 +98,7 @@ import {
   handleDotnetTraceProviders,
 } from "./dotnet.js";
 import {
+  handleNativeAnnotate,
   handleNativeBcc,
   handleNativeBpftrace,
   handleNativeCachegrind,
@@ -114,7 +115,9 @@ import {
   handleNativeMemcheck,
   handleNativePerfMem,
   handleNativePerfSched,
+  handleNativePerfScript,
   handleNativePerfTop,
+  handleNativePerfTrace,
   handleNativePstack,
   handleNativeSymbols,
 } from "./native.js";
@@ -236,6 +239,9 @@ export const HANDLERS: Readonly<Record<string, CapabilityHandler>> = {
   "native.heaptrack": handleNativeHeaptrack,
   "native.dhat": handleNativeDhat,
   "native.perf.top": handleNativePerfTop,
+  "native.annotate": handleNativeAnnotate,
+  "native.perf.script": handleNativePerfScript,
+  "native.perf.trace": handleNativePerfTrace,
   // Ruby
   "ruby.cpu": handleRubyCpu,
   "ruby.dump": handleRubyDump,

@@ -1,8 +1,8 @@
 /**
  * Generic command-backed perf tool
  *
- * Phase 0 / 0.5 tools only need discovery plus raw command execution.
- * Structured parsers are added in later phases.
+ * Discovery-only tools need raw command execution.
+ * Structured parsers live in dedicated tool modules.
  */
 
 import process from "node:process";

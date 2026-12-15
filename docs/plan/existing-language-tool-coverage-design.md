@@ -1,6 +1,6 @@
 # 现有语言工具补齐设计方案
 
-状态：**部分实施**（2026-12-12：P0-1 至 P0-7 已落地；P1 分阶段实施见 `plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md`；P2 待实施）
+状态：**部分实施**（2026-12-12：P0-1 至 P0-7 已落地；P1 分阶段实施见 `plan/active/2026-12-12-high-frequency-tools-design.md`；P2 待实施）
 范围：**只补齐已有语言/运行时的工具与能力，不新增语言、不新增运行时枚举、不新增调试协议族**。
 关联文档：`docs/perf/README.md`、`docs/architecture/perf-domain.md`、
 `docs/tests/language-prerequisites.md`、`docs/archive/remote-support-matrix.md`。

@@ -1,7 +1,7 @@
 # 实验性功能问题清单与正式化方案
 
 状态：**实测完成**（2026-12-13；工具链实测：Go/Ruby 全绿，dotnet 本机待 SDK，PHP 适配器生态缺位）
-前置：`plan/active/2026-12-12-p1-high-frequency-tools-phased-design.md`（P1-5 已交付实验协议最小封装与托管拉起）
+前置：`plan/active/2026-12-12-high-frequency-tools-design.md`（P1-5 已交付实验协议最小封装与托管拉起）
 关联：`docs/plan/existing-language-tool-coverage-design.md`（目标 4：三个实验性协议提升到可验证状态）
 
 ## 1. 背景与目标

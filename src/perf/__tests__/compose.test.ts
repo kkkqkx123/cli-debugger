@@ -1,5 +1,5 @@
 /**
- * Unit tests for Phase 4 composition, rules, security, report and remote
+ * Unit tests for perf composition, rules, security, report and remote
  */
 
 import { describe, expect, it } from "vitest";

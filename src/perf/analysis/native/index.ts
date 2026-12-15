@@ -130,6 +130,24 @@ export class NativeProfiler {
     return this.perf.perfSched(...args);
   }
 
+  annotate(
+    ...args: Parameters<PerfOps["annotate"]>
+  ): ReturnType<PerfOps["annotate"]> {
+    return this.perf.annotate(...args);
+  }
+
+  perfScript(
+    ...args: Parameters<PerfOps["perfScript"]>
+  ): ReturnType<PerfOps["perfScript"]> {
+    return this.perf.perfScript(...args);
+  }
+
+  perfTrace(
+    ...args: Parameters<PerfOps["perfTrace"]>
+  ): ReturnType<PerfOps["perfTrace"]> {
+    return this.perf.perfTrace(...args);
+  }
+
   gprof(...args: Parameters<ToolOps["gprof"]>): ReturnType<ToolOps["gprof"]> {
     return this.tools.gprof(...args);
   }

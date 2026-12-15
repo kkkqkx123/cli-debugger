@@ -877,7 +877,7 @@ describe("LLDBClient", () => {
       expect(client.supportsFeature("instructionStep")).toBe(true);
     });
 
-    it("reports the new Phase 2 features via supportsFeature", () => {
+    it("reports the new lldb features via supportsFeature", () => {
       expect(client.supportsFeature("registerWrite")).toBe(true);
       expect(client.supportsFeature("signalPolicy")).toBe(true);
       expect(client.supportsFeature("saveCore")).toBe(true);
