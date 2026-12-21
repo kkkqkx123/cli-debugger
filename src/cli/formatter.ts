@@ -8,6 +8,25 @@
 import type { AutoContext } from "../session/manager.js";
 import type { OutputMode } from "../session/manager.js";
 import { APIError, ErrorType, formatErrorSummary, isPerfErrorLike } from "../protocol/errors.js";
+import {
+  MAX_OUTPUT_LINES,
+  MAX_VALUE_LENGTH,
+  MAX_ARRAY_PREVIEW,
+  truncateValue,
+  truncateLines,
+  normalizeLimit,
+  matchesPattern,
+  isSensitiveKey,
+  redactContent,
+  redactValue,
+  summarizeContext as summarizeContextCore,
+} from "../format-core/index.js";
+import { buildGridTable } from "../format-core/table.js";
+
+/** One-line machine-friendly summary of an auto-context */
+export function summarizeContext(ctx: AutoContext): string {
+  return summarizeContextCore(ctx);
+}
 
 // ─── Format Control ─────────────────────────────────────────────────────────
 
@@ -88,38 +107,7 @@ export interface TableView {
   redact?: boolean;
 }
 
-// ─── Truncation Strategy ────────────────────────────────────────────────────
-
-/** Maximum number of output lines to display */
-const MAX_OUTPUT_LINES = 200;
-
-/** Maximum length of a single value string */
-const MAX_VALUE_LENGTH = 500;
-
-/** Maximum number of items in an array preview */
-const MAX_ARRAY_PREVIEW = 10;
-
-/**
- * Truncate a string value to a maximum length
- */
-function truncateValue(val: string, maxLen = MAX_VALUE_LENGTH): string {
-  if (val.length <= maxLen) return val;
-  return val.slice(0, maxLen) + `... [truncated, ${val.length} chars total]`;
-}
-
-/**
- * Truncate an array of output lines to a maximum count
- */
-function truncateLines(lines: string[], maxLines = MAX_OUTPUT_LINES): string[] {
-  if (lines.length <= maxLines) return lines;
-  if (maxLines <= 0) return [`... [${lines.length} lines omitted]`];
-  const headCount = Math.floor(maxLines / 2);
-  const tailCount = maxLines - headCount;
-  const head = lines.slice(0, headCount);
-  const tail = lines.slice(lines.length - tailCount);
-  const omitted = lines.length - maxLines;
-  return [...head, `... [${omitted} lines omitted]`, ...tail];
-}
+// ─── Variable display helpers ───────────────────────────────────────────────
 
 /**
  * Truncate variable values for display, redacting secrets first
@@ -135,7 +123,7 @@ function truncateVariables(vars: Array<{ name: string; type: string; value: unkn
       return v;
     }
     if (Array.isArray(v.value)) {
-      const cleanedItems = redact ? (redactDeepValue(v.value) as unknown[]) : v.value;
+      const cleanedItems = redact ? (redactValue(v.value) as unknown[]) : v.value;
       if (cleanedItems.length > maxArray) {
         const items = cleanedItems.slice(0, maxArray);
         return { ...v, value: [...items, `... [${cleanedItems.length - maxArray} more items]`] };
@@ -147,58 +135,10 @@ function truncateVariables(vars: Array<{ name: string; type: string; value: unkn
     }
     if (typeof v.value === "object" && v.value !== null) {
       if (!redact) return v;
-      return { ...v, value: redactDeepValue(v.value) };
+      return { ...v, value: redactValue(v.value) };
     }
     return v;
   });
-}
-
-/** Normalize an optional limit into a safe non-negative integer */
-function normalizeLimit(value: number | undefined, fallback: number): number {
-  if (value === undefined) return fallback;
-  if (!Number.isFinite(value)) return fallback;
-  return Math.max(0, Math.floor(value));
-}
-
-/** Whether a haystack contains the view pattern (empty pattern matches all) */
-function matchesPattern(haystack: string, pattern: string | undefined): boolean {
-  if (pattern === undefined || pattern === "") return true;
-  return haystack.includes(pattern);
-}
-
-/** Whether a variable name looks like it holds a secret */
-function isSensitiveKey(name: string): boolean {
-  return /password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|bearer|authorization/i.test(name);
-}
-
-/** Remove home directories and credential query fragments from shown text */
-function redactContent(text: string): string {
-  let out = text;
-  const home = process.env["HOME"] ?? process.env["USERPROFILE"];
-  if (home !== undefined && home !== "") {
-    out = out.split(home).join("~");
-  }
-  out = out.replace(/([?&](?:password|passwd|secret|token|credential|api[_-]?key|auth[_-]?token)=)[^&\s]+/gi, "$1[redacted]");
-  out = out.replace(/((?:password|passwd|secret|token|credential|api[_-]?key|private[_-]?key|bearer|authorization)["']?\s*[:=]\s*["']?)([^"',\s}]+)/gi, "$1[redacted]");
-  return out;
-}
-
-/** Recursively redact nested objects while keeping their shape usable */
-function redactDeepValue(value: unknown): unknown {
-  if (typeof value === "string") return redactContent(value);
-  if (Array.isArray(value)) return value.map(redactDeepValue);
-  if (typeof value === "object" && value !== null) {
-    const out: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (isSensitiveKey(key)) {
-        out[key] = "[redacted]";
-      } else {
-        out[key] = redactDeepValue(entry);
-      }
-    }
-    return out;
-  }
-  return value;
 }
 
 /** Render a variable value for text output without losing object shape */
@@ -292,24 +232,6 @@ function applyTableView(rows: string[][], view: TableView): string[][] {
     : rows.filter((row) => row.some((cell) => matchesPattern(cell, pattern)));
   const limit = normalizeLimit(view.limit, filtered.length);
   return filtered.slice(0, Math.min(filtered.length, limit));
-}
-
-/** One-line machine-friendly summary of an auto-context */
-export function summarizeContext(ctx: AutoContext): string {
-  const status = ctx.thread ? (ctx.thread.isSuspended ? "paused" : "running") : "unknown";
-  const threadId = ctx.thread?.id ?? "-";
-  const location = ctx.location ? `${ctx.location.file}:${ctx.location.line}` : "-";
-  const stack = ctx.stack?.length ?? 0;
-  const locals = ctx.locals?.length ?? 0;
-  const output = ctx.output?.length ?? 0;
-  const threads = ctx.threads?.length ?? 0;
-  const breakpoints = ctx.breakpoints?.length ?? 0;
-  const base = `${status} thread=${threadId} location=${location} stack=${stack} locals=${locals} output=${output} threads=${threads} breakpoints=${breakpoints}`;
-  const top = ctx.stack?.[0];
-  const topPart = top === undefined ? "" : ` top=${top.method}@${top.location}:${top.line}`;
-  const ids = ctx.breakpoints?.map((bp) => bp.id) ?? [];
-  const bpPart = ids.length === 0 ? "" : ` breakpointIds=${ids.join(",")}`;
-  return `${base}${topPart}${bpPart}`;
 }
 
 /** Formatted output writer */
@@ -648,27 +570,10 @@ export function writeTable(
     return;
   }
 
-  // Calculate column widths from visible rows only
-  const widths = headers.map((h, i) =>
-    Math.max(h.length, ...shownRows.map((r) => r[i]?.length ?? 0)),
-  );
-
-  let buffer = "";
-  // Header
-  const headerLine = headers
-    .map((h, i) => h.padEnd(widths[i] ?? 0))
-    .join(" | ");
-  buffer += `${headerLine}\n`;
-
-  // Separator
-  const separator = widths.map((w) => "-".repeat(w ?? 0)).join("-+-");
-  buffer += separator + "\n";
-
-  // Rows
-  for (const row of shownRows) {
-    const line = row
-      .map((cell, i) => cell.padEnd(widths[i] ?? 0))
-      .join(" | ");
+  // Build the aligned grid from the visible rows only
+  const { headerLine, separator, bodyLines } = buildGridTable(headers, shownRows);
+  let buffer = `${headerLine}\n${separator}\n`;
+  for (const line of bodyLines) {
     buffer += line + "\n";
   }
 

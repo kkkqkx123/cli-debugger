@@ -4,6 +4,8 @@
  * Value formatting and table building without perf domain knowledge.
  */
 
+import { renderMarkdownTable } from "../../../format-core/table.js";
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -53,14 +55,7 @@ export function formatCell(value: unknown): string {
 }
 
 export function table(headers: string[], rows: string[][]): string[] {
-  const lines = [
-    `| ${headers.join(" | ")} |`,
-    `| ${headers.map(() => "---").join(" | ")} |`,
-  ];
-  for (const row of rows) {
-    lines.push(`| ${row.join(" | ")} |`);
-  }
-  return lines;
+  return renderMarkdownTable(headers, rows);
 }
 
 export function findNumber(record: Record<string, unknown>, keys: string[]): number | undefined {

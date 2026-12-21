@@ -64,6 +64,7 @@ import type { PerfTarget } from "../../../perf/types/index.js";
 import type { DispatchOptions } from "../../../perf/dispatch.js";
 import { validateTargetSelection } from "./options.js";
 import { writeError, writeMessage, writeResult, writeSuccess, writeTable } from "../../formatter.js";
+import { renderMarkdownTable } from "../../../format-core/table.js";
 
 /** Shared target options for every perf subcommand */
 export interface PerfTargetOptions {
@@ -605,12 +606,8 @@ export function emitResult(label: string, value: unknown, outputMode: OutputMode
 /** Render a table honoring the active perf format (text / json / md) */
 export function emitTable(headers: string[], rows: string[][], outputMode: OutputMode): void {
   if (perfCommandState.format === "md") {
-    const lines = [
-      `| ${headers.join(" | ")} |`,
-      `| ${headers.map(() => "---").join(" | ")} |`,
-      ...rows.map((row) => `| ${row.map((cell) => String(cell).replace(/\|/g, "\\|")).join(" | ")} |`),
-    ];
-    process.stdout.write(`${lines.join("\n")}\n`);
+    const escaped = rows.map((row) => row.map((cell) => String(cell).replace(/\|/g, "\\|")));
+    process.stdout.write(`${renderMarkdownTable(headers, escaped).join("\n")}\n`);
     return;
   }
   writeTable(headers, rows, outputMode);
