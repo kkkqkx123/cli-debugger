@@ -11,6 +11,7 @@ import { PERF_SCHEMA_VERSION } from "../../schema.js";
 import type { Degradation, Finding } from "../../types/index.js";
 import { isRecord, asArray, formatBytes, formatCell, formatNumber, table } from "./table.js";
 import { NAMED_ARRAYS, renderDegradations, renderDoctorSections, renderFindings, renderNamedArray, renderNextActions, renderSummary, renderTarget } from "./sections.js";
+import { RESULT_RENDER_SPECS, renderSection } from "./registry.js";
 
 const TOP_N = 10;
 
@@ -84,8 +85,19 @@ export function renderResultMarkdown(
     lines.push(...renderDoctorSections(redacted));
     lines.push(...renderNextActions(redacted));
 
-    for (const spec of NAMED_ARRAYS) {
-      lines.push(...renderNamedArray(spec, asArray(redacted[spec.key]), top));
+    const spec = RESULT_RENDER_SPECS[kind];
+    const handledKeys = new Set<string>();
+    if (spec !== undefined) {
+      for (const section of spec.sections) {
+        handledKeys.add(section.key);
+        lines.push(...renderSection(section, asArray(redacted[section.key]), top));
+      }
+    }
+    for (const general of NAMED_ARRAYS) {
+      if (handledKeys.has(general.key)) {
+        continue;
+      }
+      lines.push(...renderNamedArray(general, asArray(redacted[general.key]), top));
     }
   }
 

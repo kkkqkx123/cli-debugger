@@ -43,6 +43,21 @@ export function setFormatControl(control: FormatControl): void {
   formatControl = { ...control };
 }
 
+/** A single machine-readable event emitted in JSON output mode (one per line) */
+export type CliEvent =
+  | { type: "context"; context: Record<string, unknown> }
+  | { type: "table"; headers: string[]; rows: Array<Record<string, string>> }
+  | { type: "summary"; [key: string]: unknown }
+  | { type: "result"; key: string; value: unknown }
+  | { type: "message"; message: string }
+  | { type: "success"; message: string }
+  | { type: "error"; errorType?: string; code?: string; message: string };
+
+/** Emit a single NDJSON event on stdout */
+function emitEvent(event: CliEvent): void {
+  process.stdout.write(JSON.stringify(event) + "\n");
+}
+
 /** Whether ANSI colors may be used for text output */
 function useColor(): boolean {
   if (formatControl.noColor === true) return false;
@@ -240,10 +255,10 @@ export function writeContext(ctx: AutoContext, mode: OutputMode, view: ContextVi
   const colorEnabled = view.noColor === true ? false : useColor();
   const redact = view.redact ?? controlRedact();
   if (mode === "json") {
-    writeJsonContext(filtered, view, redact);
-  } else {
-    writeTextContext(filtered, view, colorEnabled, redact);
+    emitEvent({ type: "context", context: buildJsonContext(filtered, view, redact) });
+    return;
   }
+  writeTextContext(filtered, view, colorEnabled, redact);
 }
 
 /** Write a one-line summary instead of the full auto-context */
@@ -270,7 +285,7 @@ export function writeSummary(ctx: AutoContext, mode: OutputMode, noColor?: boole
       ...(top === undefined ? {} : { top: `${top.method}@${top.location}:${top.line}` }),
       ...(ids.length === 0 ? {} : { breakpointIds: ids }),
     };
-    process.stdout.write(JSON.stringify(payload) + "\n");
+    emitEvent(payload as unknown as CliEvent);
   } else if (colorEnabled) {
     process.stdout.write(renderText() + "\n");
   } else {
@@ -278,7 +293,8 @@ export function writeSummary(ctx: AutoContext, mode: OutputMode, noColor?: boole
   }
 }
 
-function writeJsonContext(ctx: AutoContext, view: ContextView, redact: boolean): void {
+/** Build the redacted, capped context payload carried by the JSON event */
+function buildJsonContext(ctx: AutoContext, view: ContextView, redact: boolean): Record<string, unknown> {
   const output: Record<string, unknown> = {};
   const caps = resolveValueCaps(view);
   const cleanLines = (lines: string[]): string[] => {
@@ -322,7 +338,7 @@ function writeJsonContext(ctx: AutoContext, view: ContextView, redact: boolean):
       : ctx.breakpoints;
   }
 
-  process.stdout.write(JSON.stringify(output, null, 2) + "\n");
+  return output;
 }
 
 function writeTextContext(ctx: AutoContext, view: ContextView, colorEnabled = true, redact = true): void {
@@ -422,7 +438,7 @@ function writeTextContext(ctx: AutoContext, view: ContextView, colorEnabled = tr
 /** Write a simple message; JSON mode carries a type discriminator */
 export function writeMessage(msg: string, mode: OutputMode): void {
   if (mode === "json") {
-    process.stdout.write(JSON.stringify({ type: "message", message: msg }) + "\n");
+    emitEvent({ type: "message", message: msg });
   } else if (useColor()) {
     process.stdout.write(msg + "\n");
   } else {
@@ -512,9 +528,7 @@ export function writeCliError(err: unknown, mode: OutputMode, prefix?: string): 
 /** Write success message */
 export function writeSuccess(msg: string, mode: OutputMode): void {
   if (mode === "json") {
-    process.stdout.write(
-      JSON.stringify({ type: "success", message: msg }) + "\n",
-    );
+    emitEvent({ type: "success", message: msg });
   } else if (useColor()) {
     process.stdout.write(`\x1b[32m${msg}\x1b[0m\n`);
   } else {
@@ -541,10 +555,8 @@ export function toMachineKey(key: string): string {
 /** Write a result value */
 export function writeResult(key: string, value: unknown, mode: OutputMode): void {
   if (mode === "json") {
-    // Emit a typed NDJSON event so labels with spaces never become JSON keys.
-    process.stdout.write(
-      JSON.stringify({ type: "result", key: toMachineKey(key), value }) + "\n",
-    );
+    // Emit a typed event so labels with spaces never become JSON keys.
+    emitEvent({ type: "result", key: toMachineKey(key), value });
   } else if (useColor()) {
     process.stdout.write(`\x1b[1m${key}:\x1b[0m ${String(value)}\n`);
   } else {
@@ -562,11 +574,11 @@ export function writeTable(
   const displayRows = applyTableView(rows, view);
   const redact = view.redact ?? controlRedact();
   const shownRows = redact ? displayRows.map((row) => row.map(redactContent)) : displayRows;
+  const data = shownRows.map((row) =>
+    Object.fromEntries(headers.map((h, i) => [h, row[i] ?? ""])),
+  );
   if (mode === "json") {
-    const data = shownRows.map((row) =>
-      Object.fromEntries(headers.map((h, i) => [h, row[i] ?? ""])),
-    );
-    process.stdout.write(JSON.stringify(data) + "\n");
+    emitEvent({ type: "table", headers, rows: data });
     return;
   }
 

@@ -21,7 +21,9 @@ import { fullContext } from "./format-cases.js";
 
 function cliJsonOutput(): Record<string, unknown> {
   const text = stdoutWrite.mock.calls.map((call) => String(call[0])).join("");
-  return JSON.parse(text) as Record<string, unknown>;
+  const event = JSON.parse(text) as { type: string; context: Record<string, unknown> };
+  expect(event.type).toBe("context");
+  return event.context;
 }
 
 describe("CLI and SDK parity", () => {

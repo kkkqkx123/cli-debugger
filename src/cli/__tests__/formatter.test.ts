@@ -301,13 +301,13 @@ describe("Agent view options", () => {
       output: ["1", "2", "3"],
     };
     writeContext(ctx, "json", { sourceLimit: 1, outputLimit: 2 });
-    let output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
-    expect(output).toContain('"sourceContext": [\n    "a"');
-    expect(output).not.toContain('"b"');
+    let payload = JSON.parse(stdoutWrite.mock.calls.map((c: any) => String(c[0])).join(""));
+    expect(payload.context.sourceContext).toEqual(["a"]);
+    expect(payload.context.output).toEqual(["1", "2"]);
     stdoutWrite.mockClear();
     writeContext(ctx, "json", { outputLimit: 1 });
-    output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
-    expect(output).toContain('"sourceContext": [\n    "a"');
+    payload = JSON.parse(stdoutWrite.mock.calls.map((c: any) => String(c[0])).join(""));
+    expect(payload.context.sourceContext).toEqual(["a"]);
   });
 
   it("should append an omitted marker for truncated text tables", () => {
@@ -383,8 +383,8 @@ describe("Formatter hardening", () => {
       { sourceLimit: 4 },
     );
     const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
-    const parsed = JSON.parse(output) as { sourceContext: string[] };
-    expect(parsed.sourceContext.length).toBeLessThanOrEqual(4);
+    const parsed = JSON.parse(output) as { context: { sourceContext: string[] } };
+    expect(parsed.context.sourceContext.length).toBeLessThanOrEqual(4);
     expect(output).not.toContain("rows omitted");
     expect(output).not.toContain("lines omitted");
   });
@@ -411,8 +411,8 @@ describe("Formatter hardening", () => {
   it("emits parseable JSON tables with pattern filtering", () => {
     writeTable(["ID", "Name"], [["1", "main"], ["2", "worker"]], "json", { pattern: "work" });
     const output = stdoutWrite.mock.calls.map((c: any) => String(c[0])).join("");
-    const parsed = JSON.parse(output) as Array<Record<string, string>>;
-    expect(parsed).toHaveLength(1);
-    expect(parsed[0]).toMatchObject({ Name: "worker" });
+    const parsed = JSON.parse(output) as { rows: Array<Record<string, string>> };
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.rows[0]).toMatchObject({ Name: "worker" });
   });
 });
