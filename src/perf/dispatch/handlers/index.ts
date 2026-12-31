@@ -106,6 +106,7 @@ import {
   handleNativeDhat,
   handleNativeDrd,
   handleNativeEuStack,
+  handleNativeFtrace,
   handleNativeGdbstack,
   handleNativeGperftools,
   handleNativeGprof,
@@ -242,6 +243,7 @@ export const HANDLERS: Readonly<Record<string, CapabilityHandler>> = {
   "native.annotate": handleNativeAnnotate,
   "native.perf.script": handleNativePerfScript,
   "native.perf.trace": handleNativePerfTrace,
+  "native.ftrace": handleNativeFtrace,
   // Ruby
   "ruby.cpu": handleRubyCpu,
   "ruby.dump": handleRubyDump,

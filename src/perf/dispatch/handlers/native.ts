@@ -278,3 +278,15 @@ export async function handleNativePerfTrace({
     durationMs: options.durationMs ?? 5000,
   });
 }
+
+export async function handleNativeFtrace({
+  analyzer,
+  t,
+  options,
+}: DispatchContext): Promise<unknown> {
+  const tracer = options.tracer === "function" ? "function" : "function_graph";
+  return analyzer.native.ftrace(t, {
+    tracer,
+    durationMs: options.durationMs ?? 5000,
+  });
+}

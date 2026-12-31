@@ -50,6 +50,7 @@ export const PERF_RUN_FLAG_KEYS: Readonly<Record<string, string>> = {
   "--debuginfod-url": "debuginfodUrl",
   "--symbol": "symbol",
   "--script-format": "scriptFormat",
+  "--tracer": "tracer",
 };
 
 /** Output formats accepted by perf commands */

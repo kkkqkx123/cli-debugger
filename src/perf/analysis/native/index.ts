@@ -14,6 +14,7 @@ import { StackOps } from "./stacks.js";
 import { SymbolizerOps } from "./symbolizer.js";
 import { PerfOps } from "./perf-ops.js";
 import { ToolOps } from "./tool-ops.js";
+import { FtraceOps } from "./ftrace-ops.js";
 import type { NativeProfilerOptions } from "./types.js";
 
 export class NativeProfiler {
@@ -22,6 +23,7 @@ export class NativeProfiler {
   private readonly symbolizer: SymbolizerOps;
   private readonly perf: PerfOps;
   private readonly tools: ToolOps;
+  private readonly ftraceOps: FtraceOps;
 
   constructor(options: NativeProfilerOptions = {}) {
     const ctx = createNativeContext(options.config ?? {}, options.runner);
@@ -30,6 +32,7 @@ export class NativeProfiler {
     this.symbolizer = new SymbolizerOps(ctx);
     this.perf = new PerfOps(ctx);
     this.tools = new ToolOps(ctx);
+    this.ftraceOps = new FtraceOps(ctx);
   }
 
   cachegrind(
@@ -146,6 +149,12 @@ export class NativeProfiler {
     ...args: Parameters<PerfOps["perfTrace"]>
   ): ReturnType<PerfOps["perfTrace"]> {
     return this.perf.perfTrace(...args);
+  }
+
+  ftrace(
+    ...args: Parameters<FtraceOps["ftrace"]>
+  ): ReturnType<FtraceOps["ftrace"]> {
+    return this.ftraceOps.ftrace(...args);
   }
 
   gprof(...args: Parameters<ToolOps["gprof"]>): ReturnType<ToolOps["gprof"]> {

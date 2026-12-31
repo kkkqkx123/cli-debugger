@@ -44,6 +44,14 @@ export const DEFAULT_TOOLS: CommandToolDefinition[] = [
     suggestions: ["Check kernel.perf_event_paranoid and CAP_PERFMON."],
   },
   {
+    name: "trace-cmd",
+    platforms: ["linux"],
+    overhead: "high",
+    suggestions: [
+      "Install trace-cmd (e.g. apt install trace-cmd) and mount tracefs.",
+    ],
+  },
+  {
     name: "valgrind",
     platforms: ["linux", "darwin"],
     overhead: "high",

@@ -122,6 +122,7 @@ export interface PerfTargetOptions {
   debuginfodUrl?: string;
   symbol?: string;
   scriptFormat?: string;
+  tracer?: string;
 }
 
 export interface PerfCommandContext {
@@ -351,6 +352,10 @@ export function toDispatchOptions(options: PerfTargetOptions, format: PerfFormat
     scriptFormat:
       options.scriptFormat === "raw" || options.scriptFormat === "folded"
         ? options.scriptFormat
+        : undefined,
+    tracer:
+      options.tracer === "function" || options.tracer === "function_graph"
+        ? options.tracer
         : undefined,
     checkupFormat: format === "md" ? "markdown" : "json",
   };

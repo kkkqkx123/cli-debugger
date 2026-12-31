@@ -43,6 +43,9 @@ export type PerfRequirement =
   | "gprof"
   | "elfutils"
   | "perf"
+  | "trace-cmd"
+  | "tracefs"
+  | "cap_bpf"
   | "heaptrack"
   | "ltrace"
   | "debug-symbol"
@@ -86,6 +89,7 @@ export const PERF_RESULT_KINDS = [
   "DoctorReport",
   "DotnetCounters",
   "EventLoopDelay",
+  "FunctionTrace",
   "GcAnalysisResult",
   "GcStats",
   "GoProfile",

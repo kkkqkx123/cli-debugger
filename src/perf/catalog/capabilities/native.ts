@@ -382,7 +382,29 @@ export const NATIVE_CAPABILITIES: readonly PerfCapability[] = [
     example: "dap perf run native.perf.trace --pid 3421 --duration 5s",
     implemented: true,
     platforms: ["linux"],
-    requires: ["perf", "perf_event"],
+    requires: ["perf", "perf_event", "tracefs"],
     fallback: "syscall.summary",
+  },
+  {
+    name: "native.ftrace",
+    group: "trace",
+    description: "Function-level ftrace tracing (trace-cmd function/function_graph)",
+    runtimes: ["native"],
+    destructive: true,
+    outputKind: "FunctionTrace",
+    options: [
+      DURATION,
+      {
+        flag: "--tracer",
+        value: "<tracer>",
+        description: "ftrace tracer: function or function_graph",
+      },
+    ],
+    example:
+      "dap perf run native.ftrace --pid 3421 --tracer function_graph --duration 5s",
+    implemented: true,
+    platforms: ["linux"],
+    requires: ["trace-cmd", "tracefs"],
+    fallback: "native.perf.trace",
   },
 ];

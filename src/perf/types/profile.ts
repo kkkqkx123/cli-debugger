@@ -192,6 +192,20 @@ export interface TraceTimeline {
   }>;
 }
 
+/** Function-level trace produced by ftrace via trace-cmd */
+export interface FunctionTrace {
+  tool: "trace-cmd";
+  tracer: "function" | "function_graph";
+  durationMs: number;
+  totalEvents: number;
+  functions: Array<{
+    name: string;
+    calls: number;
+    totalMs: number;
+    selfMs: number;
+  }>;
+}
+
 /** Process IO profile from /proc/<pid>/io plus syscall aggregation */
 export interface IoProfile {
   durationMs: number;

@@ -30,6 +30,7 @@ export const OVERHEAD_LEVELS: Record<string, PerfOverhead> = {
   heaptrack: "high",
   strace: "high",
   ltrace: "high",
+  "trace-cmd": "high",
   bpftrace: "high",
   jfr: "low",
   "jmx-jfr-streaming": "low",

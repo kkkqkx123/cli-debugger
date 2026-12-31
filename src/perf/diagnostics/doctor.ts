@@ -74,8 +74,7 @@ const RUNTIME_TOOLS: Record<PerfRuntime, string[]> = {
   dotnet: ["dotnet-trace", "dotnet-counters", "dotnet-dump", "dotnet-gcdump"],
   ruby: ["rbspy", "stackprof", "ruby-prof", "memory_profiler"],
   php: ["phpspy"],
-  native: ["perf", "valgrind", "strace", "ltrace", "bpftrace", "heaptrack"],
-  unknown: ["perf", "valgrind", "jps", "py-spy", "node-prof"],
+  native: ["perf", "valgrind", "strace", "ltrace", "bpftrace", "heaptrack"],  unknown: ["perf", "valgrind", "jps", "py-spy", "node-prof"],
 };
 
 const PERF_ENV_KEYS = [
@@ -265,6 +264,35 @@ export async function runDoctor(options: DoctorOptions = {}): Promise<DoctorRepo
         name: "ptrace_scope",
         status: "ok",
         detail: `kernel.yama.ptrace_scope=${ptraceScope}`,
+      });
+    }
+
+    const tracefsRoots = [
+      "/sys/kernel/tracing/events",
+      "/sys/kernel/debug/tracing/events",
+    ];
+    const tracefs = tracefsRoots.find((root) => fs.existsSync(root));
+    if (tracefs === undefined) {
+      checks.push({
+        name: "tracefs",
+        status: "warn",
+        detail: "tracefs events directory is not readable; trace-cmd / perf trace may fail",
+        fix: "Mount tracefs at /sys/kernel/tracing (or /sys/kernel/debug/tracing) and grant CAP_SYS_ADMIN.",
+      });
+    } else {
+      checks.push({
+        name: "tracefs",
+        status: "ok",
+        detail: `tracefs available at ${tracefs.replace(/\/events$/, "")}`,
+      });
+    }
+
+    if (!fs.existsSync("/sys/kernel/btf/vmlinux")) {
+      checks.push({
+        name: "btf",
+        status: "warn",
+        detail: "kernel BTF (/sys/kernel/btf/vmlinux) is unavailable; bpftrace/bcc require CONFIG_DEBUG_INFO_BTF",
+        fix: "Use a BTF-enabled kernel or fall back to perf trace / strace.",
       });
     }
   }

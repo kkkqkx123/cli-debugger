@@ -131,6 +131,7 @@ export const REMOTE_SUPPORT: Readonly<Record<string, RemoteSupport>> = {
   "native.annotate": { ssh: true, daemon: true, runner: true, artifacts: true },
   "native.perf.script": { ssh: true, daemon: true, runner: true, artifacts: true },
   "native.perf.trace": { ssh: true, daemon: true, runner: true },
+  "native.ftrace": { ssh: true, daemon: true, runner: true },
   "syscall.library": { ssh: true, daemon: true, runner: true },
   "native.symbols": { ssh: true, daemon: true, runner: true },
   "native.gdbstack": { ssh: true, daemon: true, runner: true },
@@ -278,6 +279,8 @@ export interface DispatchOptions {
   symbol?: string;
   /** Export form for native.perf.script */
   scriptFormat?: "raw" | "folded";
+  /** ftrace tracer for native.ftrace */
+  tracer?: "function" | "function_graph";
   checkupFormat?: "markdown" | "json";
 }
 

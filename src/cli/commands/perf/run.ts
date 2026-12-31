@@ -65,7 +65,8 @@ export function registerRunCommands(perf: Command, context: PerfCommandContext):
       .option("--binary <path>", "Explicit unstripped binary for symbolization")
       .option("--debuginfod-url <url>", "debuginfod server URL for system-library symbols")
       .option("--symbol <name>", "Symbol filter for native.annotate")
-      .option("--script-format <format>", "perf script output form: folded or raw"),
+      .option("--script-format <format>", "perf script output form: folded or raw")
+      .option("--tracer <tracer>", "ftrace tracer: function or function_graph"),
   ).action(async (capabilityName: string, options: PerfTargetOptions) => {
     const {
       PerfError,
@@ -98,6 +99,7 @@ export function registerRunCommands(perf: Command, context: PerfCommandContext):
       assertPerfEnum("--mode", options.mode, ["cpu", "wall", "object"]);
       assertPerfEnum("--capture", options.capture, ["cpu", "memory", "gc", "system", "full"]);
       assertPerfEnum("--script-format", options.scriptFormat, ["folded", "raw"]);
+      assertPerfEnum("--tracer", options.tracer, ["function", "function_graph"]);
       validateCapabilityFlags(capability, options as unknown as Record<string, unknown>);
       if (capability.destructive === true || (capability.name === "mem.histo" && options.live === true)) {
         confirmDestructive(options, capability.name, outputMode);

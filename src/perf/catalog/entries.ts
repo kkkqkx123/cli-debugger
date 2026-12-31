@@ -116,6 +116,7 @@ const CAPABILITY_ORDER: readonly string[] = [
   "native.annotate",
   "native.perf.script",
   "native.perf.trace",
+  "native.ftrace",
   "native.perf.mem",
   "native.perf.sched",
   "native.eu-stack",

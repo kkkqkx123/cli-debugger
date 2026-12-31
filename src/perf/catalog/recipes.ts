@@ -307,6 +307,15 @@ export const CAPABILITY_RECIPES: readonly CapabilityRecipe[] = [
     fallback: "syscall.summary",
   },
   {
+    capability: "native.ftrace",
+    tools: ["trace-cmd"],
+    parser: "trace-cmd",
+    output: "FunctionTrace",
+    platforms: ["linux"],
+    fallback: "native.perf.trace",
+    consent: "high-overhead",
+  },
+  {
     capability: "syscall.library",
     tools: ["ltrace"],
     parser: "strace-summary",
