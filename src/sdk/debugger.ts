@@ -70,136 +70,44 @@ import type { RemoteSessionMeta, SessionCapabilities, TargetController } from ".
 import { STOP_EVENT_TYPES } from "../daemon/eventBuffer.js";
 import { resolveSocketPath } from "../ipc/index.js";
 
-// ─── Watch Types ─────────────────────────────────────────────────────────────
+// ─── Public Watch / Option Types ─────────────────────────────────────────────
+// Declarations live in `debugger-types.ts`; imported here for use in method
+// signatures and re-exported so `import { ... } from "<sdk>/debugger"` keeps
+// working unchanged.
+import type {
+  BreakpointHitStat,
+  BreakpointOptions,
+  ContinueToOptions,
+  DaemonConnectOptions,
+  DataBreakpointOptions,
+  DisconnectOptions,
+  InspectOptions,
+  LocalsOptions,
+  SavedBreakpoint,
+  SdkSessionInfo,
+  SymbolQueryOptions,
+  TypeInfoOptions,
+  WatchHandle,
+  WatchOptions,
+} from "./debugger-types.js";
 
-/** Options for connecting through the daemon */
-export interface DaemonConnectOptions {
-  /** Start a daemon automatically when the endpoint is unavailable */
-  autoStart?: boolean;
-}
-
-/** Options for variable/expression watching */
-export interface WatchOptions {
-  /** Poll interval in milliseconds (default: 200 for variables, 500 for expressions) */
-  intervalMs?: number;
-  /**
-   * Watch expiry timeout in milliseconds; <= 0 keeps the watch alive
-   * indefinitely (default: 30000)
-   */
-  timeoutMs?: number;
-  /** @deprecated Use `intervalMs`. Milliseconds; kept for backward compatibility. */
-  interval?: number;
-  /** @deprecated Use `timeoutMs`. Milliseconds; kept for backward compatibility. */
-  timeout?: number;
-  threadId?: string;
-  frameIndex?: number;
-}
-
-/** Handle returned by watchVariable/watchExpression for cancellation */
-export interface WatchHandle {
-  /** Cancel the watch */
-  cancel(): void;
-  /** Whether the watch is still active */
-  active: boolean;
-}
-
-/** Options for breakpoint setting */
-export interface BreakpointOptions {
-  condition?: string;
-  /** Stop on the Nth hit (protocol dependent) */
-  hitCount?: number;
-  type?:
-    | "line"
-    | "method-entry"
-    | "method-exit"
-    | "exception"
-    | "field-access"
-    | "field-modify"
-    | "class-load"
-    | "class-unload"
-    | "thread-start"
-    | "thread-death";
-}
-
-/** Options for disconnecting from a session */
-export interface DisconnectOptions {
-  /** Keep the daemon-hosted session alive (daemon mode only) */
-  keepSession?: boolean;
-  /** Stop an SDK-managed target process (default: true) */
-  terminateTarget?: boolean;
-}
-
-/** Options for variable inspection */
-export interface InspectOptions {
-  threadId?: string;
-  frameIndex?: number;
-  depth?: number;
-}
-
-/** Options for continue-to-location */
-export interface ContinueToOptions {
-  /** Timeout for the stop wait in milliseconds (default: 30000) */
-  timeoutMs?: number;
-  /** @deprecated Use `timeoutMs`. Milliseconds; kept for backward compatibility. */
-  timeout?: number;
-  /** Optional breakpoint condition */
-  condition?: string;
-  /** Thread to continue (defaults to the active thread) */
-  threadId?: string;
-}
-
-/** Serializable snapshot of a breakpoint for export/restore */
-export interface SavedBreakpoint {
-  location: string;
-  condition?: string;
-  hitCount?: number;
-  enabled?: boolean;
-}
-
-/** Aggregated hit statistics for a breakpoint */
-export interface BreakpointHitStat {
-  id: string;
-  location: string;
-  hitCount: number;
-  hitCondition?: string;
-  enabled: boolean;
-}
-
-/** A single daemon/session listing entry surfaced by the SDK */
-export interface SdkSessionInfo {
-  id: string;
-  protocol: string;
-  target: string;
-  status?: string;
-  activeThreadId?: string;
-  createdAt?: Date;
-}
-
-/** Options for data breakpoints */
-export interface DataBreakpointOptions {
-  condition?: string;
-  hitCount?: number;
-}
-
-/** Options for symbol lookup (preferred over positional arguments) */
-export interface SymbolQueryOptions {
-  threadId?: string;
-  frameIndex?: number;
-  symbolName?: string;
-  fuzzyMatch?: boolean;
-}
-
-/** Options for type information lookup (preferred over positional flags) */
-export interface TypeInfoOptions {
-  includeFields?: boolean;
-  includeTemplateArgs?: boolean;
-}
-
-/** Options for local variable inspection (preferred over positional arguments) */
-export interface LocalsOptions {
-  threadId?: string;
-  frameIndex?: number;
-}
+export type {
+  BreakpointHitStat,
+  BreakpointOptions,
+  ContinueToOptions,
+  DaemonConnectOptions,
+  DataBreakpointOptions,
+  DisconnectOptions,
+  InspectOptions,
+  LocalsOptions,
+  SavedBreakpoint,
+  SdkSessionInfo,
+  SymbolQueryOptions,
+  TypeInfoOptions,
+  WatchHandle,
+  WatchOptions,
+} from "./debugger-types.js";
+import { startWatch } from "./debugger-watch.js";
 
 // ─── Debugger Main Class ─────────────────────────────────────────────────────
 
@@ -2085,7 +1993,7 @@ export class Debugger {
   ): Promise<WatchHandle> {
     let lastValue: unknown = undefined;
 
-    return this.startWatch(
+    return startWatch(
       async () => {
         const tid = options?.threadId ?? this.manager.getActiveThread();
         const frameIndex = options?.frameIndex ?? this.manager.getActiveFrameIndex();
@@ -2131,7 +2039,7 @@ export class Debugger {
     }
 
     let lastResult: EvalResult | undefined;
-    return this.startWatch(
+    return startWatch(
       async () => {
         const tid = options?.threadId ?? this.manager.getActiveThread();
         const frameIndex = options?.frameIndex ?? this.manager.getActiveFrameIndex();
@@ -2159,49 +2067,6 @@ export class Debugger {
    */
   unwatch(handle: WatchHandle): void {
     handle.cancel();
-  }
-
-  /**
-   * Shared watch scaffolding: runs `poll` on an interval, ignores poll
-   * errors (transient state during suspend/resume is expected), and
-   * auto-expires after the configured timeout.
-   */
-  private startWatch(
-    poll: () => Promise<void>,
-    opts: { interval: number; timeout: number },
-  ): WatchHandle {
-    let active = true;
-    let timer: ReturnType<typeof setInterval> | null = null;
-
-    const wrappedPoll = async () => {
-      if (!active) return;
-      try {
-        await poll();
-      } catch {
-        // Ignore poll errors
-      }
-    };
-
-    timer = setInterval(wrappedPoll, opts.interval);
-
-    if (opts.timeout > 0) {
-      setTimeout(() => {
-        if (active) {
-          active = false;
-          if (timer) clearInterval(timer);
-        }
-      }, opts.timeout);
-    }
-
-    return {
-      cancel: () => {
-        active = false;
-        if (timer) clearInterval(timer);
-      },
-      get active() {
-        return active;
-      },
-    };
   }
 }
 
