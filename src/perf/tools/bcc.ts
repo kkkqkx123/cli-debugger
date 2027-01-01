@@ -8,7 +8,9 @@
 
 import fs from "node:fs/promises";
 import { resolveExecutable } from "../runners/executable.js";
+import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
+import type { CommandResult } from "../types/index.js";
 
 /** Common BCC tool directories on Linux distributions */
 export const BCC_TOOL_DIRS = [
@@ -55,4 +57,57 @@ export async function resolveBccTool(
     ...(options.toolPaths === undefined ? {} : { toolPaths: options.toolPaths }),
     ...(options.runner === undefined ? {} : { runner: options.runner }),
   });
+}
+
+/** Options shared by BCC tool invocations */
+export interface BccRunOptions {
+  timeout?: number;
+  maxOutputBytes?: number;
+  runner?: ExternalCommandRunner;
+}
+
+/**
+ * Validate a bare bcc tool name. Rejects empty strings and path-like values so
+ * a caller cannot smuggle in an arbitrary executable.
+ */
+export function isValidBccToolName(tool: string): boolean {
+  return tool.trim() !== "" && !tool.includes("/") && !tool.includes("..");
+}
+
+/** Run a bcc tool attached to a target (argv-style) and wait for it to exit */
+export async function runBccAttach(
+  executable: string,
+  args: string[],
+  options: BccRunOptions = {},
+): Promise<CommandResult> {
+  const runner = options.runner ?? new LocalCommandRunner();
+  return runner.run(executable, args, {
+    ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    ...(options.maxOutputBytes === undefined
+      ? {}
+      : { maxOutputBytes: options.maxOutputBytes }),
+    rawArgs: true,
+  });
+}
+
+/**
+ * Run a bcc tool for a bounded sampling window, then cancel it. Used by the
+ * syscall tracer path where a duration (not a PID) defines the window.
+ */
+export async function runBccSample(
+  executable: string,
+  args: string[],
+  options: BccRunOptions & { durationMs?: number } = {},
+): Promise<CommandResult> {
+  const runner = options.runner ?? new LocalCommandRunner();
+  const handle = await runner.runAsync(executable, args, {
+    ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+    ...(options.maxOutputBytes === undefined
+      ? {}
+      : { maxOutputBytes: options.maxOutputBytes }),
+    rawArgs: true,
+  });
+  await new Promise((resolve) => setTimeout(resolve, options.durationMs ?? 5000));
+  await handle.cancel();
+  return handle.wait();
 }

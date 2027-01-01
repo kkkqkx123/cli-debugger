@@ -131,6 +131,26 @@ async function collectDumps(
     }
     return dumps;
   }
+  if (target.runtime === "native") {
+    const { NativeProfiler } = await import("../analysis/native/index.js");
+    const native = new NativeProfiler({
+      config,
+      ...(runner === undefined ? {} : { runner }),
+    });
+    const dumps: ThreadDump[] = [];
+    for (let index = 0; index < samples; index += 1) {
+      try {
+        dumps.push(await native.euStack(target));
+      } catch {
+        // eu-stack missing or blocked: pstack/gstack yields the same shape.
+        dumps.push(await native.pstack(target));
+      }
+      if (index + 1 < samples && intervalMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
+      }
+    }
+    return dumps;
+  }
   throw new (await import("../errors.js")).PerfError(
     (await import("../errors.js")).PerfErrorCode.InvalidTarget,
     `hangAnalysis does not support runtime ${target.runtime} dumps`,

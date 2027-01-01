@@ -115,4 +115,13 @@ describe("DebugPyClient", () => {
       await expect(client.version()).resolves.toBeDefined();
     });
   });
+
+  describe("hit condition", () => {
+    it("formats hitCondition as a plain integer for debugpy", () => {
+      const client = new DebugPyClient(baseConfig);
+      // debugpy parses hitCondition with int(); the `=N` form fails.
+      expect(client.formatHitCondition(1)).toBe("1");
+      expect(client.formatHitCondition(3)).toBe("3");
+    });
+  });
 });

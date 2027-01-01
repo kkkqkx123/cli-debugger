@@ -170,6 +170,19 @@ export async function handleThreadDump({
   t,
   options,
 }: DispatchContext): Promise<unknown> {
+  if (t.runtime === "native") {
+    // Native targets have no JVM jstack; prefer eu-stack and fall back to
+    // pstack/gstack (from gdb) when elfutils is not installed.
+    try {
+      return await analyzer.native.euStack(t);
+    } catch (error) {
+      try {
+        return await analyzer.native.pstack(t);
+      } catch {
+        throw error;
+      }
+    }
+  }
   return analyzer.threads.dump(t, { onlyDeadlocks: options.onlyDeadlocks });
 }
 

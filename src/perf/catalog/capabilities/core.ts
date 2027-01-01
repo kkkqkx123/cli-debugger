@@ -154,7 +154,7 @@ export const CORE_CAPABILITIES: readonly PerfCapability[] = [
     name: "thread.dump",
     group: "thread",
     description: "Thread / stack dump",
-    runtimes: ["jvm"],
+    runtimes: ["jvm", "native"],
     outputKind: "ThreadDump",
     options: [
       { flag: "--only-deadlocks", description: "Only report deadlocks" },
@@ -167,7 +167,7 @@ export const CORE_CAPABILITIES: readonly PerfCapability[] = [
     preferred: true,
     group: "thread",
     description: "Hang triage: deadlock, blocked or spinning",
-    runtimes: ["jvm", "go", "python"],
+    runtimes: ["jvm", "go", "python", "native"],
     outputKind: "HangAnalysisResult",
     options: [
       { flag: "--samples", value: "<n>", description: "Number of dumps" },

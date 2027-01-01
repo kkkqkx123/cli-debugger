@@ -25,9 +25,9 @@ export async function setBreakpoint(
     | "thread-death",
   hitCount?: number,
 ): Promise<string> {
-  // DAP hitCondition is an expression: "=N" means the exact nth hit.
+  // Adapter-specific hitCondition syntax (default `=N`; debugpy uses `N`).
   const hitCondition =
-    hitCount && hitCount > 0 ? `=${Math.floor(hitCount)}` : undefined;
+    hitCount && hitCount > 0 ? client.formatHitCondition(hitCount) : undefined;
   // Handle method-entry breakpoints via DAP setFunctionBreakpoints
   if (type === "method-entry") {
     const bpId = `function_bp_${client.nextBreakpointId++}`;

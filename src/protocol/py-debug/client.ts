@@ -90,4 +90,12 @@ export class DebugPyClient extends BaseDAPClient {
     const runtimeVersion = await this.getPythonVersion();
     return runtimeVersion === "unknown" ? base : { ...base, runtimeVersion };
   }
+
+  /**
+   * debugpy parses `hitCondition` with int(), so the VS Code `=N` form fails.
+   * Send a plain integer hit count instead.
+   */
+  override formatHitCondition(hitCount: number): string {
+    return String(Math.floor(hitCount));
+  }
 }

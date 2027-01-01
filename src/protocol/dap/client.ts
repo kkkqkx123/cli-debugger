@@ -95,6 +95,15 @@ export abstract class BaseDAPClient implements DebugProtocol, ExtendedDebugProto
     this.adapterConfig = adapterConfig;
   }
 
+  /**
+   * Format a breakpoint hit count into this adapter's hitCondition syntax.
+   * Adapters differ: the VS Code default (`=N`) is not understood by every
+   * adapter, so subclasses may override (e.g. debugpy expects a plain integer).
+   */
+  formatHitCondition(hitCount: number): string {
+    return `=${Math.floor(hitCount)}`;
+  }
+
   // ==================== Lifecycle ====================
 
   async connect(): Promise<void> {

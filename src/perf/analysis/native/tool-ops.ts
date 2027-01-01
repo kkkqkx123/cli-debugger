@@ -9,7 +9,9 @@ import { resolveExecutable } from "../../runners/executable.js";
 import {
   isBpftracePermissionError,
   resolveBpftraceExecutable,
+  runBpftraceAttach,
 } from "../../tools/bpftrace.js";
+import { runBccAttach } from "../../tools/bcc.js";
 import type { CallProfile, PerfTarget } from "../../types/index.js";
 
 export class ToolOps {
@@ -103,13 +105,10 @@ export class ToolOps {
         ],
       );
     }
-    const { LocalCommandRunner } = await import("../../runners/runner.js");
-    const runner = this.ctx.runner ?? new LocalCommandRunner();
-    const result = await runner.run(
-      executable,
-      ["-e", script, "-p", String(target.pid)],
-      { timeout: this.ctx.timeoutFor(options.timeout), rawArgs: true },
-    );
+    const result = await runBpftraceAttach(executable, target.pid, script, {
+      timeout: this.ctx.timeoutFor(options.timeout),
+      ...(this.ctx.runner === undefined ? {} : { runner: this.ctx.runner }),
+    });
     if (result.exitCode !== 0) {
       const detail = result.stderr.trim().split("\n").slice(0, 3).join(" ");
       const permission = isBpftracePermissionError(result.stderr);
@@ -164,13 +163,11 @@ export class ToolOps {
         ],
       );
     }
-    const { LocalCommandRunner } = await import("../../runners/runner.js");
-    const runner = this.ctx.runner ?? new LocalCommandRunner();
     const args = options.args ?? (target.pid > 0 ? [String(target.pid)] : []);
     try {
-      const result = await runner.run(executable, args, {
+      const result = await runBccAttach(executable, args, {
         timeout: this.ctx.timeoutFor(options.timeout),
-        rawArgs: true,
+        ...(this.ctx.runner === undefined ? {} : { runner: this.ctx.runner }),
       });
       return { tool, output: `${result.stdout}\n${result.stderr}`.trim() };
     } catch (error) {

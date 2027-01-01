@@ -11,6 +11,8 @@ import { PerfError, PerfErrorCode } from "../errors.js";
 import { LocalCommandRunner } from "../runners/runner.js";
 import type { ExternalCommandRunner } from "../runners/runner.js";
 import type { CommandResult } from "../types/index.js";
+import { isValidBccToolName, runBccSample } from "./bcc.js";
+import { runBpftraceSample, validateBpftraceScript } from "./bpftrace.js";
 
 /**
  * Fail fast when a tracer cannot attach instead of letting the caller
@@ -155,7 +157,7 @@ export async function runBcc(
   args: string[],
   options: RunSyscallOptions & { durationMs?: number } = {},
 ): Promise<string> {
-  if (tool.trim() === "" || tool.includes("/") || tool.includes("..")) {
+  if (!isValidBccToolName(tool)) {
     throw new PerfError(
       PerfErrorCode.InvalidInput,
       `Invalid bcc tool name: '${tool}'`,
@@ -163,17 +165,14 @@ export async function runBcc(
     );
   }
   const executable = ensure(`bcc-${tool}`, options);
-  const runner = options.runner ?? new LocalCommandRunner();
-  const handle = await runner.runAsync(executable, args, {
+  const result = await runBccSample(executable, args, {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     ...(options.maxOutputBytes === undefined
       ? {}
       : { maxOutputBytes: options.maxOutputBytes }),
-    rawArgs: true,
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
+    ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
   });
-  await new Promise((resolve) => setTimeout(resolve, options.durationMs ?? 5000));
-  await handle.cancel();
-  const result = await handle.wait();
   return result.stdout.trim() === "" ? result.stderr : result.stdout;
 }
 
@@ -182,27 +181,16 @@ export async function runBpftrace(
   script: string,
   options: RunSyscallOptions & { durationMs?: number } = {},
 ): Promise<string> {
-  if (script.trim() === "") {
-    throw new PerfError(
-      PerfErrorCode.InvalidInput,
-      "bpftrace script cannot be empty",
-      ["Pass a probe script such as 'tracepoint:syscalls:sys_enter_* { @[probe] = count(); }'."],
-    );
-  }
+  validateBpftraceScript(script);
   const executable = ensure("bpftrace", options);
-  const runner = options.runner ?? new LocalCommandRunner();
-  const startedAt = Date.now();
-  const handle = await runner.runAsync(executable, ["-e", script], {
+  const result = await runBpftraceSample(executable, script, {
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     ...(options.maxOutputBytes === undefined
       ? {}
       : { maxOutputBytes: options.maxOutputBytes }),
-    rawArgs: true,
+    ...(options.runner === undefined ? {} : { runner: options.runner }),
+    ...(options.durationMs === undefined ? {} : { durationMs: options.durationMs }),
   });
-  await new Promise((resolve) => setTimeout(resolve, options.durationMs ?? 5000));
-  await handle.cancel();
-  const result = await handle.wait();
-  void startedAt;
   if (result.stdout.trim() === "" && result.stderr.trim() !== "") {
     return result.stderr;
   }

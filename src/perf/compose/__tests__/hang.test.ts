@@ -37,12 +37,32 @@ vi.mock("../../profilers/jvm.js", () => ({
   },
 }));
 
+const euStackMock = vi.fn();
+const pstackMock = vi.fn();
+vi.mock("../../analysis/native/index.js", () => ({
+  NativeProfiler: class {
+    euStack = euStackMock;
+    pstack = pstackMock;
+  },
+}));
+
 const { hangAnalysis } = await import("../hang.js");
 
 const jvmTarget = { pid: 1, runtime: "jvm", source: "pid" } as never;
 const goTarget = { pid: 2, runtime: "go", source: "pid" } as never;
 const pythonTarget = { pid: 3, runtime: "python", source: "pid" } as never;
 const rustTarget = { pid: 4, runtime: "rust", source: "pid" } as never;
+const nativeTarget = { pid: 5, runtime: "native", source: "pid" } as never;
+
+function nativeDump(top: string) {
+  return {
+    timestamp: new Date(),
+    threads: [
+      { name: "main", id: "1", state: "RUNNABLE" as const, native: true, frames: [{ line: top }] },
+    ],
+    deadlocks: [],
+  };
+}
 
 function thread(
   id: string,
@@ -57,6 +77,8 @@ beforeEach(() => {
   goroutineMock.mockReset();
   pythonDumpMock.mockReset();
   wallMock.mockReset();
+  euStackMock.mockReset();
+  pstackMock.mockReset();
 });
 
 describe("hangAnalysis classification", () => {
@@ -242,5 +264,22 @@ describe("hangAnalysis runtime dispatch", () => {
       suggestions: ["Use JVM, Go or Python targets for hang triage."],
     });
     await expect(hangAnalysis(rustTarget)).rejects.toBeInstanceOf(PerfError);
+  });
+
+  it("samples native targets via eu-stack", async () => {
+    euStackMock.mockResolvedValue(nativeDump("main+0x10"));
+    const result = await hangAnalysis(nativeTarget, { samples: 2, intervalMs: 0 });
+    expect(euStackMock).toHaveBeenCalledTimes(2);
+    expect(result.dumps).toHaveLength(2);
+    expect(result.dumps[0]?.threads[0]).toMatchObject({ id: "1", native: true });
+  });
+
+  it("falls back to pstack for native targets when eu-stack fails", async () => {
+    euStackMock.mockRejectedValue(new Error("no eu-stack"));
+    pstackMock.mockResolvedValue(nativeDump("pstack-frame"));
+    const result = await hangAnalysis(nativeTarget, { samples: 1, intervalMs: 0 });
+    expect(euStackMock).toHaveBeenCalledTimes(1);
+    expect(pstackMock).toHaveBeenCalledTimes(1);
+    expect(result.dumps[0]?.threads[0]?.frames).toEqual([{ line: "pstack-frame" }]);
   });
 });
