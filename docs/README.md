@@ -45,6 +45,7 @@
 
 | 状态 | 文档 |
 | --- | --- |
+| 进行中 | [plan/active/2026-12-31-remaining-tasks-design.md](./plan/active/2026-12-31-remaining-tasks-design.md) |
 | 进行中 | [plan/active/2026-12-09-sdk-perf-remaining-tasks-design.md](./plan/active/2026-12-09-sdk-perf-remaining-tasks-design.md) |
 | 进行中 | [plan/active/2026-12-12-high-frequency-tools-design.md](./plan/active/2026-12-12-high-frequency-tools-design.md) |
 | 待实施 | [plan/backlog/remote-debugging.md](./plan/backlog/remote-debugging.md) |

@@ -89,8 +89,10 @@ import { JsDebugClient } from "./js-debug/client.js";
 registerProtocol("jdwp", (config) => new JDWPClient(config));
 registerProtocol("dlv", (config) => new DlvClient(config));
 registerProtocol("lldb", (config) => new LLDBClient(config));
-registerProtocol("debugpy", (config) => new DebugPyClient(config));
+// `py-debug` is the canonical name (matches the module directory).
 registerProtocol("py-debug", (config) => new DebugPyClient(config));
+// `debugpy` is kept as a backward-compatible alias; prefer `py-debug`.
+registerProtocol("debugpy", (config) => new DebugPyClient(config));
 registerProtocol("dotnet", (config) => new DotnetClient(config));
 registerProtocol("ruby", (config) => new RubyClient(config));
 registerProtocol("php", (config) => new PhpClient(config));

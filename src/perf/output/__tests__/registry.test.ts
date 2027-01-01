@@ -4,6 +4,7 @@ import { RESULT_RENDER_SPECS, renderSection } from "../markdown/registry.js";
 describe("perf render registry", () => {
   it("registers typed sections for the strongly-typed core kinds", () => {
     expect(RESULT_RENDER_SPECS["cpu.profile"]?.sections[0]?.key).toBe("hotSpots");
+    expect(RESULT_RENDER_SPECS["cpu.offcpu"]?.sections[0]?.key).toBe("hotSpots");
     expect(RESULT_RENDER_SPECS["mem.diff"]?.sections[0]?.key).toBe("growth");
     expect(RESULT_RENDER_SPECS["cpu.diff"]?.sections.map((s) => s.key)).toEqual([
       "added",

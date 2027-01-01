@@ -69,9 +69,9 @@ export type PerfRequirement =
 /**
  * Controlled result-kind vocabulary.
  *
- * `PerfCapability.outputKind` stays a string for backward compatibility;
- * the catalog test asserts every value is present in this list so new
- * capabilities cannot quietly invent a new result shape.
+ * `PerfCapability.outputKind` is typed as `PerfResultKind` so new capabilities
+ * cannot quietly invent a new result shape; every catalog entry must use one of
+ * these kinds, enforced at compile time and by the catalog consistency test.
  */
 export const PERF_RESULT_KINDS = [
   "AnnotateResult",
@@ -150,7 +150,7 @@ export interface PerfCapability {
   /** Whether the capability needs --allow-destructive and --yes */
   destructive?: boolean;
   /** Human-readable shape of the result */
-  outputKind: string;
+  outputKind: PerfResultKind;
   /** Extra flags accepted by `dap perf run <capability>` */
   options?: PerfCapabilityOption[];
   /** Copy-paste example */

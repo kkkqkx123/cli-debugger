@@ -6,6 +6,10 @@ import type { NativeContext } from "./context.js";
 import { PerfError, PerfErrorCode } from "../../errors.js";
 import { readArtifactText } from "../../store/artifacts.js";
 import { resolveExecutable } from "../../runners/executable.js";
+import {
+  isBpftracePermissionError,
+  resolveBpftraceExecutable,
+} from "../../tools/bpftrace.js";
 import type { CallProfile, PerfTarget } from "../../types/index.js";
 
 export class ToolOps {
@@ -83,7 +87,7 @@ export class ToolOps {
       );
     }
     this.ctx.requireConsent("bpftrace");
-    const executable = resolveExecutable("bpftrace", {
+    const executable = resolveBpftraceExecutable({
       ...(this.ctx.toolPaths() === undefined
         ? {}
         : { toolPaths: this.ctx.toolPaths() }),
@@ -108,9 +112,7 @@ export class ToolOps {
     );
     if (result.exitCode !== 0) {
       const detail = result.stderr.trim().split("\n").slice(0, 3).join(" ");
-      const permission = /permission|denied|cap_bpf|cap_perfmon/i.test(
-        result.stderr,
-      );
+      const permission = isBpftracePermissionError(result.stderr);
       throw new PerfError(
         permission
           ? PerfErrorCode.PermissionDenied

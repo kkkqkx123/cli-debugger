@@ -14,9 +14,9 @@ describe("protocol registry", () => {
     expect(protocols).toContain("php");
   });
 
-  it("registers py-debug as an alias for debugpy", () => {
+  it("registers py-debug as canonical with debugpy kept as a deprecated alias", () => {
     const protocols = getRegisteredProtocols();
-    expect(protocols).toContain("debugpy");
     expect(protocols).toContain("py-debug");
+    expect(protocols).toContain("debugpy");
   });
 });

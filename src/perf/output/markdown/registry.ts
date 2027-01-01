@@ -80,6 +80,18 @@ export const RESULT_RENDER_SPECS: Record<string, ResultRenderSpec> = {
       },
     ],
   },
+  "cpu.offcpu": {
+    sections: [
+      {
+        key: "hotSpots",
+        title: "CPU hot spots",
+        toCells: (row) => {
+          const r = row as { symbol?: string; percentage?: number };
+          return [formatCell(r.symbol), formatCell(r.percentage)];
+        },
+      },
+    ],
+  },
   "mem.diff": {
     sections: [
       {
