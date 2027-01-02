@@ -21,23 +21,31 @@ import { APIError, ErrorType, ErrorCodes } from "../errors.js";
 import { EventChannel } from "../events.js";
 import { performHandshake } from "./handshake.js";
 import { decodeReplyPacket } from "./codec.js";
-import {
-  type IDSizes,
-  type InternalBreakpointInfo,
-  SuspendPolicy,
-  StepKind,
-  StepSize,
-  EventType,
-} from "./protocol/index.js";
+import { type IDSizes, StepKind } from "./protocol/index.js";
 import * as vm from "./vm.js";
-import * as referenceType from "./reference-type.js";
-import * as method from "./method.js";
-import * as thread from "./thread.js";
-import * as stackFrame from "./stack-frame.js";
-import * as objectReference from "./object-reference.js";
 import * as event from "./event.js";
-import { getThreadStateString, isPrimitiveTag, parseLineLocation, parseMethodLocation } from "./location.js";
-import { jdwpSignatureToType } from "./type-map.js";
+import { JDWPBreakpoints } from "./breakpoints.js";
+import {
+  evalExpression,
+  getTypeInfo as getTypeInfoImpl,
+  getSymbol as getSymbolImpl,
+  getTargetMetadata as getTargetMetadataImpl,
+  getThreadBatchInfo as getThreadBatchInfoImpl,
+} from "./extended.js";
+import {
+  locals as localsImpl,
+  fields as fieldsImpl,
+  expandVariable as expandVariableImpl,
+  setField as setFieldImpl,
+} from "./inspection.js";
+import {
+  threads as threadsImpl,
+  stack as stackImpl,
+  threadState as threadStateImpl,
+  suspend as suspendImpl,
+  resume as resumeImpl,
+  step as stepImpl,
+} from "./thread-commands.js";
 
 interface BufferedReply {
   errorCode: number;
@@ -59,9 +67,7 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
   private socket: net.Socket | null = null;
   private connected = false;
   private idSizes: IDSizes | null = null;
-  private breakpointMap: Map<string, InternalBreakpointInfo> = new Map();
-  /** Stores breakpoint creation parameters for enable/disable via remove+recreate */
-  private breakpointParams: Map<string, { type: string; location: string; condition?: string; params: Record<string, unknown> }> = new Map();
+  private readonly breakpointManager: JDWPBreakpoints;
   private packetBuffer: Buffer = Buffer.alloc(0);
   private readerStarted = false;
   private readerBuffer: Buffer = Buffer.alloc(0);
@@ -75,6 +81,11 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
   constructor(config: DebugConfig) {
     // Validate configuration
     this.config = DebugConfigSchema.parse(config);
+    this.breakpointManager = new JDWPBreakpoints({
+      executeCommand: <T>(fn: (executor: vm.JDWPCommandExecutor) => Promise<T>) =>
+        this.executeCommand(fn),
+      isConnected: () => this.isConnected(),
+    });
   }
 
   // ==================== Lifecycle ====================
@@ -213,175 +224,55 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
 
   // ==================== Thread Management ====================
 
-  /**
-   * Get all threads
-   * @param options.keepSuspended - If true, keep VM suspended after getting threads (default: false)
-   * @param options.autoSuspend - If true, automatically suspend VM before getting threads (default: true)
-   */
+  /** Get all threads. */
   async threads(options?: { keepSuspended?: boolean; autoSuspend?: boolean }): Promise<ThreadInfo[]> {
-    const keepSuspended = options?.keepSuspended ?? false;
-    const autoSuspend = options?.autoSuspend ?? true;
-    return this.executeCommand(async (executor) => {
-      // Suspend VM to get consistent thread info (if autoSuspend is true)
-      if (autoSuspend) {
-        await vm.suspendVM(executor);
-      }
-
-      try {
-        const threadIDs = await vm.getAllThreads(executor);
-        const threads: ThreadInfo[] = [];
-
-        for (const threadID of threadIDs) {
-          const name = await thread.getThreadName(executor, threadID);
-          const { threadStatus, suspendStatus } = await thread.getThreadStatus(
-            executor,
-            threadID,
-          );
-
-          threads.push({
-            id: threadID,
-            name,
-            state: getThreadStateString(threadStatus),
-            status: getThreadStateString(threadStatus),
-            isSuspended: suspendStatus > 0,
-            isDaemon: false,
-            priority: 5,
-            createdAt: new Date(),
-          });
-        }
-
-        return threads;
-      } finally {
-        // Resume VM only if we auto-suspended and not keeping suspended
-        if (autoSuspend && !keepSuspended) {
-          await vm.resumeVM(executor);
-        }
-      }
-    });
+    return threadsImpl((fn) => this.executeCommand(fn), options);
   }
 
-  /**
-   * Get stack frames for a thread
-   * @param threadId - Thread ID
-   * @param options.autoSuspend - If true, automatically suspend thread if not suspended (default: false)
-   */
+  /** Get stack frames for a thread. */
   async stack(threadId: string, options?: { autoSuspend?: boolean }): Promise<StackFrame[]> {
-    const autoSuspend = options?.autoSuspend ?? false;
-    return this.executeCommand(async (executor) => {
-      // Check if thread is suspended before getting stack
-      const { suspendStatus } = await thread.getThreadStatus(executor, threadId);
-      const wasSuspended = suspendStatus > 0;
-
-      if (!wasSuspended) {
-        if (autoSuspend) {
-          await thread.suspendThread(executor, threadId);
-        } else {
-          throw new APIError(
-            ErrorType.InputError,
-            ErrorCodes.ThreadNotSuspended,
-            `Thread ${threadId} is not suspended. Use 'suspend' command first or set autoSuspend option.`,
-            { threadId },
-          );
-        }
-      }
-
-      try {
-        return thread.getThreadStack(executor, threadId);
-      } finally {
-        // Resume thread if we auto-suspended it
-        if (!wasSuspended && autoSuspend) {
-          await thread.resumeThread(executor, threadId);
-        }
-      }
-    });
+    return stackImpl((fn) => this.executeCommand(fn), threadId, options);
   }
 
   async threadState(threadId: string): Promise<string> {
-    return this.executeCommand((executor) =>
-      thread.getThreadState(executor, threadId),
-    );
+    return threadStateImpl((fn) => this.executeCommand(fn), threadId);
   }
 
   // ==================== Execution Control ====================
 
   async suspend(threadId?: string): Promise<void> {
-    return this.executeCommand(async (executor) => {
-      if (threadId) {
-        await thread.suspendThread(executor, threadId);
-      } else {
-        await vm.suspendVM(executor);
-      }
-    });
+    return suspendImpl((fn) => this.executeCommand(fn), threadId);
   }
 
   async resume(threadId?: string): Promise<void> {
-    return this.executeCommand(async (executor) => {
-      if (threadId) {
-        await thread.resumeThread(executor, threadId);
-      } else {
-        await vm.resumeVM(executor);
-      }
-    });
+    return resumeImpl((fn) => this.executeCommand(fn), threadId);
   }
 
   async stepInto(threadId: string): Promise<void> {
-    return this.executeCommand(async (executor) => {
-      const requestID = await event.setStepRequest(
-        executor,
-        threadId,
-        StepSize.Line,
-        StepKind.Into,
-        SuspendPolicy.All,
-      );
-
-      await vm.resumeVM(executor);
-
-      // Wait for step event
-      await this.waitForEventInternal(executor, this.config.timeout);
-
-      // Clear event request
-      await event.clearBreakpointRequest(executor, requestID);
-    });
+    return stepImpl(
+      (fn) => this.executeCommand(fn),
+      threadId,
+      StepKind.Into,
+      (executor) => this.waitForEventInternal(executor, this.config.timeout),
+    );
   }
 
   async stepOver(threadId: string): Promise<void> {
-    return this.executeCommand(async (executor) => {
-      const requestID = await event.setStepRequest(
-        executor,
-        threadId,
-        StepSize.Line,
-        StepKind.Over,
-        SuspendPolicy.All,
-      );
-
-      await vm.resumeVM(executor);
-
-      // Wait for step event
-      await this.waitForEventInternal(executor, this.config.timeout);
-
-      // Clear event request
-      await event.clearBreakpointRequest(executor, requestID);
-    });
+    return stepImpl(
+      (fn) => this.executeCommand(fn),
+      threadId,
+      StepKind.Over,
+      (executor) => this.waitForEventInternal(executor, this.config.timeout),
+    );
   }
 
   async stepOut(threadId: string): Promise<void> {
-    return this.executeCommand(async (executor) => {
-      const requestID = await event.setStepRequest(
-        executor,
-        threadId,
-        StepSize.Line,
-        StepKind.Out,
-        SuspendPolicy.All,
-      );
-
-      await vm.resumeVM(executor);
-
-      // Wait for step event
-      await this.waitForEventInternal(executor, this.config.timeout);
-
-      // Clear event request
-      await event.clearBreakpointRequest(executor, requestID);
-    });
+    return stepImpl(
+      (fn) => this.executeCommand(fn),
+      threadId,
+      StepKind.Out,
+      (executor) => this.waitForEventInternal(executor, this.config.timeout),
+    );
   }
 
   // ==================== Breakpoint Management ====================
@@ -392,661 +283,51 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
     type?: 'line' | 'method-entry' | 'method-exit' | 'exception' | 'field-access' | 'field-modify' | 'class-load' | 'class-unload' | 'thread-start' | 'thread-death',
     hitCount?: number,
   ): Promise<string> {
-    const breakpointType = type ?? 'line';
-
-    // Handle method entry/exit breakpoints
-    if (breakpointType === 'method-entry' || breakpointType === 'method-exit') {
-      return this.setMethodBreakpoint(location, breakpointType, condition);
-    }
-
-    // Handle exception breakpoints
-    if (breakpointType === 'exception') {
-      return this.setExceptionBreakpoint(location, condition);
-    }
-
-    // Handle field breakpoints
-    if (breakpointType === 'field-access' || breakpointType === 'field-modify') {
-      return this.setFieldBreakpoint(location, breakpointType);
-    }
-
-    // Handle class load/unload breakpoints
-    if (breakpointType === 'class-load' || breakpointType === 'class-unload') {
-      return this.setClassBreakpoint(location, breakpointType);
-    }
-
-    // Handle thread start/death breakpoints
-    if (breakpointType === 'thread-start' || breakpointType === 'thread-death') {
-      return this.setThreadBreakpoint(location, breakpointType);
-    }
-
-    // Handle line breakpoints (existing logic)
-    return this.setLineBreakpoint(location, condition, hitCount);
-  }
-
-  private async setLineBreakpoint(
-    location: string,
-    condition?: string,
-    hitCount?: number,
-  ): Promise<string> {
-    return this.executeCommand(async (executor) => {
-      const { className, methodName, lineNumber } = parseLineLocation(location);
-
-      // Find class
-      const classInfo = await vm.classByName(executor, className);
-      if (!classInfo) {
-        throw new APIError(
-          ErrorType.CommandError,
-          ErrorCodes.ResourceNotFound,
-          `Class not found: ${className}`,
-          { className, location },
-        );
-      }
-
-      // Get methods
-      const methods = await referenceType.getMethods(executor, classInfo.refID);
-      const targetMethod = methods.find((m) => m.name === methodName);
-      if (!targetMethod) {
-        throw new APIError(
-          ErrorType.CommandError,
-          ErrorCodes.ResourceNotFound,
-          `Method not found: ${methodName}`,
-          { className, methodName, location },
-        );
-      }
-
-      // Get line table
-      const lineTable = await method.getLineTable(
-        executor,
-        classInfo.refID,
-        targetMethod.methodID,
-      );
-
-      const lineLocation = lineTable.find(
-        (loc) => loc.lineNumber === lineNumber,
-      );
-      if (!lineLocation) {
-        throw new APIError(
-          ErrorType.CommandError,
-          ErrorCodes.ResourceNotFound,
-          `Line number not found: ${lineNumber}`,
-          { className, methodName, lineNumber, location },
-        );
-      }
-
-      // Set breakpoint request
-      const requestID = await event.setBreakpointRequest(
-        executor,
-        classInfo.refID,
-        targetMethod.methodID,
-        lineLocation.lineCodeIndex,
-        SuspendPolicy.EventThread,
-        hitCount,
-        condition,
-      );
-
-      // Generate breakpoint ID
-      const bpID = `bp_${this.breakpointMap.size + 1}`;
-      this.breakpointMap.set(bpID, {
-        id: bpID,
-        requestID,
-        location,
-        enabled: true,
-        hitCount: 0,
-      });
-      this.breakpointParams.set(bpID, {
-        type: "line",
-        location,
-        params: { classInfo: { refID: classInfo.refID }, targetMethod: { methodID: targetMethod.methodID }, lineLocation: { lineCodeIndex: lineLocation.lineCodeIndex }, condition: condition ?? null },
-      });
-
-      return bpID;
-    });
-  }
-
-  private async setMethodBreakpoint(location: string, type: 'method-entry' | 'method-exit', _condition?: string): Promise<string> {
-    return this.executeCommand(async (executor) => {
-      const { className, methodName } = parseMethodLocation(location);
-
-      // Find class
-      const classInfo = await vm.classByName(executor, className);
-      if (!classInfo) {
-        throw new APIError(
-          ErrorType.CommandError,
-          ErrorCodes.ResourceNotFound,
-          `Class not found: ${className}`,
-          { className, location },
-        );
-      }
-
-      // Get methods
-      const methods = await referenceType.getMethods(executor, classInfo.refID);
-      const targetMethod = methods.find((m) => m.name === methodName);
-      if (!targetMethod) {
-        throw new APIError(
-          ErrorType.CommandError,
-          ErrorCodes.ResourceNotFound,
-          `Method not found: ${methodName}`,
-          { className, methodName, location },
-        );
-      }
-
-      // Set method entry/exit request
-      const eventType = type === 'method-entry' ? EventType.MethodEntry : EventType.MethodExit;
-      const requestID = await event.setMethodRequest(
-        executor,
-        eventType,
-        classInfo.refID,
-        targetMethod.methodID,
-        SuspendPolicy.EventThread,
-      );
-
-      // Generate breakpoint ID
-      const bpID = `bp_${this.breakpointMap.size + 1}`;
-      this.breakpointMap.set(bpID, {
-        id: bpID,
-        requestID,
-        location,
-        enabled: true,
-        hitCount: 0,
-      });
-      this.breakpointParams.set(bpID, {
-        type,
-        location,
-        params: { classInfo: { refID: classInfo.refID }, targetMethod: { methodID: targetMethod.methodID } },
-      });
-
-      return bpID;
-    });
-  }
-
-  private async setExceptionBreakpoint(
-    exceptionClassName: string,
-    _condition?: string,
-  ): Promise<string> {
-    return this.executeCommand(async (executor) => {
-      // Handle '*' as all exceptions (null referenceTypeID)
-      let exceptionRefTypeID: string | null = null;
-
-      if (exceptionClassName !== '*') {
-        // Find exception class by name
-        const classInfo = await vm.classByName(executor, exceptionClassName);
-        if (!classInfo) {
-          throw new APIError(
-            ErrorType.CommandError,
-            ErrorCodes.ResourceNotFound,
-            `Exception class not found: ${exceptionClassName}`,
-            { exceptionClassName },
-          );
-        }
-        exceptionRefTypeID = classInfo.refID;
-      }
-
-      // Set exception request (caught and uncaught)
-      const requestID = await event.setExceptionRequest(
-        executor,
-        exceptionRefTypeID,
-        true,  // caught
-        true,  // uncaught
-        SuspendPolicy.All,
-      );
-
-      const bpID = `bp_${this.breakpointMap.size + 1}`;
-      this.breakpointMap.set(bpID, {
-        id: bpID,
-        requestID,
-        location: exceptionClassName,
-        enabled: true,
-        hitCount: 0,
-      });
-      this.breakpointParams.set(bpID, {
-        type: "exception",
-        location: exceptionClassName,
-        params: { exceptionRefTypeID },
-      });
-
-      return bpID;
-    });
-  }
-
-  private async setFieldBreakpoint(
-    fieldLocation: string,
-    type: 'field-access' | 'field-modify',
-  ): Promise<string> {
-    return this.executeCommand(async (executor) => {
-      // Parse field location format: "ClassName.fieldName"
-      const lastDot = fieldLocation.lastIndexOf('.');
-      if (lastDot === -1) {
-        throw new APIError(
-          ErrorType.InputError,
-          ErrorCodes.InvalidInput,
-          `Invalid field location format: ${fieldLocation}. Expected: ClassName.fieldName`,
-          { fieldLocation, expectedFormat: "ClassName.fieldName" },
-        );
-      }
-
-      const className = fieldLocation.substring(0, lastDot);
-      const fieldName = fieldLocation.substring(lastDot + 1);
-
-      // Find class
-      const classInfo = await vm.classByName(executor, className);
-      if (!classInfo) {
-        throw new APIError(
-          ErrorType.CommandError,
-          ErrorCodes.ResourceNotFound,
-          `Class not found: ${className}`,
-          { className, fieldLocation },
-        );
-      }
-
-      // Get fields
-      const fields = await referenceType.getFields(executor, classInfo.refID);
-      const targetField = fields.find((f) => f.name === fieldName);
-      if (!targetField) {
-        throw new APIError(
-          ErrorType.CommandError,
-          ErrorCodes.ResourceNotFound,
-          `Field not found: ${fieldName}`,
-          { className, fieldName, fieldLocation },
-        );
-      }
-
-      // Set field request
-      const eventType = type === 'field-access' ? EventType.FieldAccess : EventType.FieldModification;
-      const requestID = await event.setFieldRequest(
-        executor,
-        eventType,
-        classInfo.refID,
-        targetField.fieldID,
-        SuspendPolicy.EventThread,
-      );
-
-      const bpID = `bp_${this.breakpointMap.size + 1}`;
-      this.breakpointMap.set(bpID, {
-        id: bpID,
-        requestID,
-        location: fieldLocation,
-        enabled: true,
-        hitCount: 0,
-      });
-      this.breakpointParams.set(bpID, {
-        type: `field-${type}`,
-        location: fieldLocation,
-        params: { className, fieldName },
-      });
-
-      return bpID;
-    });
-  }
-
-  private async setClassBreakpoint(
-    classPattern: string,
-    type: 'class-load' | 'class-unload',
-  ): Promise<string> {
-    return this.executeCommand(async (executor) => {
-      // Set class request
-      const eventType = type === 'class-load' ? EventType.ClassLoad : EventType.ClassUnload;
-      const requestID = await event.setClassRequest(
-        executor,
-        eventType,
-        classPattern,
-        SuspendPolicy.EventThread,
-      );
-
-      const bpID = `bp_${this.breakpointMap.size + 1}`;
-      this.breakpointMap.set(bpID, {
-        id: bpID,
-        requestID,
-        location: classPattern,
-        enabled: true,
-        hitCount: 0,
-      });
-      this.breakpointParams.set(bpID, {
-        type,
-        location: classPattern,
-        params: { classPattern },
-      });
-
-      return bpID;
-    });
-  }
-
-  private async setThreadBreakpoint(
-    threadID: string,
-    type: 'thread-start' | 'thread-death',
-  ): Promise<string> {
-    return this.executeCommand(async (executor) => {
-      // Set thread request
-      const eventType = type === 'thread-start' ? EventType.ThreadStart : EventType.ThreadDeath;
-      const requestID = await event.setThreadRequest(
-        executor,
-        eventType,
-        threadID,
-        SuspendPolicy.EventThread,
-      );
-
-      const bpID = `bp_${this.breakpointMap.size + 1}`;
-      this.breakpointMap.set(bpID, {
-        id: bpID,
-        requestID,
-        location: threadID,
-        enabled: true,
-        hitCount: 0,
-      });
-      this.breakpointParams.set(bpID, {
-        type,
-        location: threadID,
-        params: { threadID },
-      });
-
-      return bpID;
-    });
+    return this.breakpointManager.setBreakpoint(location, condition, type, hitCount);
   }
 
   async removeBreakpoint(id: string): Promise<void> {
-    const bp = this.breakpointMap.get(id);
-    if (!bp) {
-      return;
-    }
-
-    await this.executeCommand(async (executor) => {
-      await event.clearBreakpointRequest(executor, bp.requestID);
-    });
-
-    this.breakpointMap.delete(id);
-    this.breakpointParams.delete(id);
+    return this.breakpointManager.removeBreakpoint(id);
   }
 
   async clearBreakpoints(): Promise<void> {
-    await this.executeCommand((executor) =>
-      event.clearAllBreakpoints(executor),
-    );
-    this.breakpointMap.clear();
-    this.breakpointParams.clear();
+    return this.breakpointManager.clearBreakpoints();
   }
 
   async breakpoints(): Promise<BreakpointInfo[]> {
-    return Array.from(this.breakpointMap.values()).map((bp) => ({
-      id: bp.id,
-      location: bp.location,
-      enabled: bp.enabled,
-      hitCount: bp.hitCount,
-    }));
+    return this.breakpointManager.breakpoints();
+  }
+
+  async enableBreakpoint(id: string): Promise<void> {
+    return this.breakpointManager.enableBreakpoint(id);
+  }
+
+  async disableBreakpoint(id: string): Promise<void> {
+    return this.breakpointManager.disableBreakpoint(id);
+  }
+
+  async getBreakpointInfo(id: string): Promise<ExtendedBreakpointInfo> {
+    return this.breakpointManager.getBreakpointInfo(id);
   }
 
   // ==================== Variable Inspection ====================
 
   async locals(threadId: string, frameIndex: number): Promise<Variable[]> {
-    return this.executeCommand(async (executor) => {
-      // Check if thread is suspended before getting locals
-      const { suspendStatus } = await thread.getThreadStatus(executor, threadId);
-      if (suspendStatus === 0) {
-        throw new APIError(
-          ErrorType.InputError,
-          ErrorCodes.ThreadNotSuspended,
-          `Thread ${threadId} is not suspended. Use 'suspend' command first.`,
-          { threadId },
-        );
-      }
-
-      // Get frame count
-      const frameCount = await thread.getThreadFrameCount(executor, threadId);
-      if (frameIndex >= frameCount) {
-        throw new APIError(
-          ErrorType.InputError,
-          ErrorCodes.InvalidInput,
-          `Invalid frame index: ${frameIndex}`,
-          { threadId, frameIndex, frameCount },
-        );
-      }
-
-      // Get frames
-      const frames = await thread.getThreadFrames(
-        executor,
-        threadId,
-        frameIndex,
-        1,
-      );
-      if (frames.length === 0) {
-        return [];
-      }
-
-      const firstFrame = frames[0];
-      if (!firstFrame) {
-        return [];
-      }
-
-      // Get variable table from method to get proper variable names
-      const varTable = await method.getVariableTable(
-        executor,
-        firstFrame.location,
-        firstFrame.method,
-      );
-
-      // Get frame values
-      const slotCount = varTable.length > 0 ? varTable.length : 10;
-      const rawVars = await stackFrame.getStackFrameValues(
-        executor,
-        threadId,
-        firstFrame.frameID,
-        slotCount,
-      );
-
-      // Map slot index to variable name from variable table
-      const varMap = new Map<number, Variable>();
-      for (const varInfo of varTable) {
-        const rawVar = rawVars[varInfo.slot];
-        if (rawVar) {
-          varMap.set(varInfo.slot, {
-            name: varInfo.name,
-            type: varInfo.signature,
-            value: rawVar.value,
-            isPrimitive: rawVar.isPrimitive,
-            isNull: rawVar.isNull,
-          });
-        }
-      }
-
-      // Include any variables not in the variable table (e.g., compiler-generated)
-      for (let i = 0; i < rawVars.length; i++) {
-        if (!varMap.has(i)) {
-          const rawVar = rawVars[i];
-          if (rawVar) {
-            varMap.set(i, rawVar);
-          }
-        }
-      }
-
-      return Array.from(varMap.values());
-    });
+    return localsImpl((fn) => this.executeCommand(fn), threadId, frameIndex);
   }
 
   async fields(objectId: string): Promise<Variable[]> {
-    return this.executeCommand(async (executor) => {
-      // Parse object ID (format: "tag:id")
-      const parts = objectId.split(":");
-      if (parts.length !== 2) {
-        throw new APIError(
-          ErrorType.InputError,
-          ErrorCodes.InvalidObjectId,
-          `Invalid object ID: ${objectId}`,
-          { objectId, expectedFormat: "tag:id" },
-        );
-      }
-
-      const refTypeID = parts[1];
-      if (!refTypeID) {
-        throw new APIError(
-          ErrorType.InputError,
-          ErrorCodes.InvalidInput,
-          `Invalid object ID: ${objectId}`,
-          { objectId },
-        );
-      }
-
-      // Get fields
-      const fields = await referenceType.getFields(executor, refTypeID);
-      if (fields.length === 0) {
-        return [];
-      }
-
-      // Get field values
-      const fieldIDs = fields.map((f) => f.fieldID);
-      const { tags, values } = await referenceType.getValuesWithTags(
-        executor,
-        refTypeID,
-        fieldIDs,
-      );
-
-      return fields.map((field, i) => {
-        const tag = tags[i] ?? 0;
-        const value = values[i];
-        return {
-          name: field.name,
-          type: field.signature,
-          value,
-          isPrimitive: isPrimitiveTag(tag),
-          isNull: value === null || value === undefined,
-        };
-      });
-    });
+    return fieldsImpl((fn) => this.executeCommand(fn), objectId);
   }
 
   // ==================== Variable Expansion ====================
 
   async expandVariable(objectId: string, depth: number = 1): Promise<ExpandedVariable[]> {
-    return this.executeCommand((executor) =>
-      this.expandVariableRecursive(executor, objectId, depth),
-    );
-  }
-
-  /**
-   * Recursively expand variable fields using the JDWP executor
-   */
-  private async expandVariableRecursive(
-    executor: vm.JDWPCommandExecutor,
-    objectId: string,
-    depth: number,
-  ): Promise<ExpandedVariable[]> {
-    const parts = objectId.split(":");
-    if (parts.length !== 2) {
-      throw new APIError(
-        ErrorType.InputError,
-        ErrorCodes.InvalidObjectId,
-        `Invalid object ID: ${objectId}`,
-        { objectId, expectedFormat: "tag:id" },
-      );
-    }
-
-    const refTypeID = parts[1] ?? "";
-    const fields = await referenceType.getFields(executor, refTypeID);
-    if (fields.length === 0) {
-      return [];
-    }
-
-    const fieldIDs = fields.map((f) => f.fieldID);
-    const { tags, values } = await referenceType.getValuesWithTags(
-      executor,
-      refTypeID,
-      fieldIDs,
-    );
-
-    const result: ExpandedVariable[] = [];
-    for (let i = 0; i < fields.length; i++) {
-      const field = fields[i];
-      if (field === undefined) {
-        continue;
-      }
-      const tag = tags[i] ?? 0;
-      const value = values[i];
-      const isPrimitive = isPrimitiveTag(tag);
-      const isNull = value === null || value === undefined;
-
-      const entry: ExpandedVariable = {
-        name: field.name,
-        type: jdwpSignatureToType(field.signature),
-        value,
-        isPrimitive,
-        isNull,
-      };
-
-      // For non-primitive, non-null fields, attach objectId for further expansion
-      if (!isPrimitive && !isNull) {
-        const childObjectId = `${tag}:${value}`;
-        entry.objectId = childObjectId;
-        if (depth > 1) {
-          entry.children = await this.expandVariableRecursive(executor, childObjectId, depth - 1);
-        }
-      }
-
-      result.push(entry);
-    }
-
-    return result;
+    return expandVariableImpl((fn) => this.executeCommand(fn), objectId, depth);
   }
 
   async setField(objectId: string, fieldId: string, value: unknown): Promise<void> {
-    return this.executeCommand(async (executor) => {
-      // Parse object ID (format: "tag:id")
-      const parts = objectId.split(":");
-      if (parts.length !== 2) {
-        throw new APIError(
-          ErrorType.InputError,
-          ErrorCodes.InvalidObjectId,
-          `Invalid object ID: ${objectId}`,
-          { objectId, expectedFormat: "tag:id" },
-        );
-      }
-
-      const objectID = parts[1];
-      if (!objectID) {
-        throw new APIError(
-          ErrorType.InputError,
-          ErrorCodes.InvalidInput,
-          `Invalid object ID: ${objectId}`,
-          { objectId },
-        );
-      }
-
-      // Get object reference type to determine if static field
-      const { refTypeID } = await objectReference.getReferenceType(
-        executor,
-        objectID,
-      );
-
-      // Check if field is static by getting field info
-      const fields = await referenceType.getFields(executor, refTypeID);
-      const targetField = fields.find((f) => f.fieldID === fieldId);
-
-      if (!targetField) {
-        throw new APIError(
-          ErrorType.CommandError,
-          ErrorCodes.ResourceNotFound,
-          `Field not found: ${fieldId}`,
-          { objectId, fieldId },
-        );
-      }
-
-      // Check if field is static (modifier bit 0x0008)
-      const isStatic = (targetField.modifiers & 0x0008) !== 0;
-
-      if (isStatic) {
-        // For static fields, use ReferenceType.SetValues
-        await referenceType.setStaticFieldValue(
-          executor,
-          refTypeID,
-          fieldId,
-          value,
-        );
-      } else {
-        // For instance fields, use ObjectReference.SetValues
-        await objectReference.setInstanceFieldValue(
-          executor,
-          objectID,
-          fieldId,
-          value,
-        );
-      }
-    });
+    return setFieldImpl((fn) => this.executeCommand(fn), objectId, fieldId, value);
   }
 
   // ==================== Event Handling ====================
@@ -1448,562 +729,16 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
 
   // ==================== Extended Interface ====================
 
-  async eval(expression: string, threadId: string, frameIndex: number, _options?: EvalOptions): Promise<EvalResult> {
-    return this.executeCommand(async (executor) => {
-      // Check if thread is suspended
-      const { suspendStatus } = await thread.getThreadStatus(executor, threadId);
-      if (suspendStatus === 0) {
-        throw new APIError(
-          ErrorType.InputError,
-          ErrorCodes.ThreadNotSuspended,
-          `Thread ${threadId} is not suspended. Suspend the thread before evaluation.`,
-          { threadId },
-        );
-      }
-
-      // Get frame count and frames
-      const frameCount = await thread.getThreadFrameCount(executor, threadId);
-      if (frameIndex >= frameCount) {
-        throw new APIError(
-          ErrorType.InputError,
-          ErrorCodes.InvalidInput,
-          `Invalid frame index: ${frameIndex}`,
-          { threadId, frameIndex, frameCount },
-        );
-      }
-
-      const frames = await thread.getThreadFrames(executor, threadId, frameIndex, 1);
-      if (frames.length === 0 || !frames[0]) {
-        throw new APIError(
-          ErrorType.CommandError,
-          ErrorCodes.ResourceNotFound,
-          "No stack frame found",
-          { threadId, frameIndex },
-        );
-      }
-
-      const firstFrame = frames[0];
-
-      // Check if expression contains parentheses (method call)
-      if (expression.includes("(")) {
-        return this.evalMethodCall(executor, threadId, firstFrame, expression);
-      }
-
-      // Check if expression contains dot (field access)
-      if (expression.includes(".")) {
-        return this.evalFieldAccess(executor, threadId, firstFrame, expression);
-      }
-
-      // Simple variable lookup in locals
-      return this.evalVariable(executor, threadId, firstFrame, expression);
-    });
+  async eval(expression: string, threadId: string, frameIndex: number, options?: EvalOptions): Promise<EvalResult> {
+    return evalExpression((fn) => this.executeCommand(fn), expression, threadId, frameIndex, options);
   }
 
-  /**
-   * Evaluate a simple variable name by looking up in the current frame's locals
-   */
-  private async evalVariable(
-    executor: vm.JDWPCommandExecutor,
-    threadId: string,
-    frame: { frameID: string; location: string; method: string },
-    variableName: string,
-  ): Promise<EvalResult> {
-    // Try to get variable table for proper names
-    try {
-      const varTable = await method.getVariableTable(executor, frame.location, frame.method);
-
-      // Find the variable by name
-      const varInfo = varTable.find((v) => v.name === variableName);
-      if (varInfo) {
-        const rawVars = await stackFrame.getStackFrameValues(executor, threadId, frame.frameID, 10);
-        const rawVar = rawVars[varInfo.slot];
-        if (rawVar) {
-          return {
-            value: rawVar.value,
-            type: jdwpSignatureToType(rawVar.type),
-            error: undefined,
-          };
-        }
-      }
-    } catch {
-      // Fall through to generic approach
-    }
-
-    // Fallback: get all frame values and find by name index
-    const rawVars = await stackFrame.getStackFrameValues(executor, threadId, frame.frameID, 20);
-    for (const v of rawVars) {
-      if (v.name === variableName || v.name === `var_0`) {
-        return {
-          value: v.value,
-          type: jdwpSignatureToType(v.type),
-          error: undefined,
-        };
-      }
-    }
-
-    throw new APIError(
-      ErrorType.CommandError,
-      ErrorCodes.ResourceNotFound,
-      `Variable '${variableName}' not found in current frame`,
-      { threadId, variableName },
-    );
-  }
-
-  /**
-   * Evaluate a field access expression like "this.fieldName" or "object.fieldName"
-   */
-  private async evalFieldAccess(
-    executor: vm.JDWPCommandExecutor,
-    threadId: string,
-    frame: { frameID: string; location: string; method: string },
-    expression: string,
-  ): Promise<EvalResult> {
-    const parts = expression.split(".");
-    const objectExpr = parts[0];
-    const fieldName = parts.slice(1).join(".");
-
-    // Get "this" object from the frame
-    const { objectID } = await stackFrame.getThisObject(executor, threadId, frame.frameID);
-    if (!objectID) {
-      throw new APIError(
-        ErrorType.CommandError,
-        ErrorCodes.ResourceNotFound,
-        "Cannot evaluate field access without 'this' reference",
-        { expression },
-      );
-    }
-
-    // Get the reference type of the object
-    const { refTypeID } = await objectReference.getReferenceType(executor, objectID);
-
-    // Get fields of the class
-    const fields = await referenceType.getFields(executor, refTypeID);
-    const targetField = fields.find((f) => f.name === fieldName);
-
-    if (!targetField) {
-      throw new APIError(
-        ErrorType.CommandError,
-        ErrorCodes.ResourceNotFound,
-        `Field '${fieldName}' not found`,
-        { expression, objectExpr, fieldName },
-      );
-    }
-
-    // Get field value
-    const values = await objectReference.getInstanceFieldValues(executor, objectID, [targetField.fieldID]);
-    const value = values[0];
-
-    return {
-      value,
-      type: jdwpSignatureToType(targetField.signature),
-      error: undefined,
-    };
-  }
-
-  /**
-   * Evaluate a method call expression
-   */
-  private async evalMethodCall(
-    executor: vm.JDWPCommandExecutor,
-    threadId: string,
-    frame: { frameID: string; location: string; method: string },
-    expression: string,
-  ): Promise<EvalResult> {
-    // Parse method call: methodName(args) or object.methodName(args)
-    const parenIndex = expression.indexOf("(");
-    const methodCallEnd = expression.lastIndexOf(")");
-
-    if (parenIndex === -1 || methodCallEnd === -1) {
-      throw new APIError(
-        ErrorType.InputError,
-        ErrorCodes.InvalidInput,
-        `Invalid method call expression: ${expression}`,
-        { expression },
-      );
-    }
-
-    const methodNamePortion = expression.substring(0, parenIndex).trim();
-    const argsStr = expression.substring(parenIndex + 1, methodCallEnd).trim();
-    const args = argsStr ? argsStr.split(",").map((a) => a.trim()) : [];
-
-    // Get "this" object
-    const { objectID } = await stackFrame.getThisObject(executor, threadId, frame.frameID);
-    if (!objectID) {
-      throw new APIError(
-        ErrorType.CommandError,
-        ErrorCodes.ResourceNotFound,
-        "Cannot evaluate method call without 'this' reference",
-        { expression },
-      );
-    }
-
-    // Get the reference type and find the method
-    const { refTypeID } = await objectReference.getReferenceType(executor, objectID);
-    const methods = await referenceType.getMethods(executor, refTypeID);
-
-    const targetMethod = methods.find((m) => m.name === methodNamePortion);
-    if (!targetMethod) {
-      throw new APIError(
-        ErrorType.CommandError,
-        ErrorCodes.ResourceNotFound,
-        `Method '${methodNamePortion}' not found`,
-        { expression, methodName: methodNamePortion },
-      );
-    }
-
-    // Invoke the method
-    const { returnValue, exception } = await objectReference.invokeInstanceMethod(
-      executor,
-      objectID,
-      threadId,
-      targetMethod.methodID,
-      args,
-      0, // default invoke options
-    );
-
-    if (exception) {
-      return {
-        value: undefined,
-        type: "object",
-        error: `Method threw exception: ${exception}`,
-      };
-    }
-
-    return {
-      value: returnValue,
-      type: typeof returnValue === "string" ? "string" : typeof returnValue,
-      error: undefined,
-    };
-  }
-
-  /**
-   * Convert JDWP type signature to human-readable type name
-   */
-  async enableBreakpoint(id: string): Promise<void> {
-    const bp = this.breakpointMap.get(id);
-    if (!bp) {
-      throw new APIError(
-        ErrorType.InputError,
-        ErrorCodes.InvalidInput,
-        `Breakpoint ${id} not found`,
-        { id },
-      );
-    }
-    if (bp.enabled) {
-      return; // Already enabled
-    }
-
-    // Recreate the EventRequest using stored params
-    await this.executeCommand(async (executor) => {
-      const stored = this.breakpointParams.get(id);
-      if (!stored) {
-        throw new APIError(
-          ErrorType.InternalError,
-          ErrorCodes.InternalError,
-          `Breakpoint ${id} params not found for re-creation`,
-          { id },
-        );
-      }
-
-      let newRequestID: number;
-
-      switch (stored.type) {
-        case "line": {
-          const p = stored.params as Record<string, unknown>;
-          const ci = p["classInfo"] as { refID: string };
-          const tm = p["targetMethod"] as { methodID: string };
-          const ll = p["lineLocation"] as { lineCodeIndex: bigint };
-          newRequestID = await event.setBreakpointRequest(
-            executor,
-            ci.refID,
-            tm.methodID,
-            ll.lineCodeIndex,
-            SuspendPolicy.EventThread,
-          );
-          break;
-        }
-        case "method-entry":
-        case "method-exit": {
-          const p = stored.params as Record<string, unknown>;
-          const ci = p["classInfo"] as { refID: string };
-          const tm = p["targetMethod"] as { methodID: string };
-          const evtType = stored.type === "method-entry" ? EventType.MethodEntry : EventType.MethodExit;
-          newRequestID = await event.setMethodRequest(
-            executor,
-            evtType,
-            ci.refID,
-            tm.methodID,
-            SuspendPolicy.EventThread,
-          );
-          break;
-        }
-        case "exception": {
-          const p = stored.params as { exceptionRefTypeID: string | null };
-          newRequestID = await event.setExceptionRequest(
-            executor,
-            p.exceptionRefTypeID,
-            true,
-            true,
-            SuspendPolicy.All,
-          );
-          break;
-        }
-        case "field-access":
-        case "field-modify": {
-          const p = stored.params as { className: string; fieldName: string };
-          const evtType = stored.type === "field-access" ? EventType.FieldAccess : EventType.FieldModification;
-          newRequestID = await event.setFieldRequest(
-            executor,
-            evtType,
-            p.className,
-            p.fieldName,
-            SuspendPolicy.EventThread,
-          );
-          break;
-        }
-        case "class-load":
-        case "class-unload": {
-          const p = stored.params as { classPattern: string };
-          const evtType = stored.type === "class-load" ? EventType.ClassLoad : EventType.ClassUnload;
-          newRequestID = await event.setClassRequest(
-            executor,
-            evtType,
-            p.classPattern,
-            SuspendPolicy.EventThread,
-          );
-          break;
-        }
-        case "thread-start":
-        case "thread-death": {
-          const p = stored.params as { threadID: string };
-          const evtType = stored.type === "thread-start" ? EventType.ThreadStart : EventType.ThreadDeath;
-          newRequestID = await event.setThreadRequest(
-            executor,
-            evtType,
-            p.threadID,
-            SuspendPolicy.EventThread,
-          );
-          break;
-        }
-        default:
-          throw new APIError(
-            ErrorType.InternalError,
-            ErrorCodes.InternalError,
-            `Unknown breakpoint type: ${stored.type}`,
-            { id, type: stored.type },
-          );
-      }
-
-      bp.requestID = newRequestID;
-      bp.enabled = true;
-    });
-  }
-
-  async disableBreakpoint(id: string): Promise<void> {
-    const bp = this.breakpointMap.get(id);
-    if (!bp) {
-      throw new APIError(
-        ErrorType.InputError,
-        ErrorCodes.InvalidInput,
-        `Breakpoint ${id} not found`,
-        { id },
-      );
-    }
-    if (!bp.enabled) {
-      return; // Already disabled
-    }
-
-    await this.executeCommand(async (executor) => {
-      await event.clearBreakpointRequest(executor, bp.requestID);
-    });
-
-    bp.enabled = false;
-  }
-
-  async getBreakpointInfo(id: string): Promise<ExtendedBreakpointInfo> {
-    if (!this.isConnected()) {
-      throw new APIError(
-        ErrorType.ConnectionError,
-        ErrorCodes.ConnectionClosed,
-        "Not connected",
-      );
-    }
-    const bp = this.breakpointMap.get(id);
-    if (!bp) {
-      throw new APIError(
-        ErrorType.InputError,
-        ErrorCodes.InvalidInput,
-        `Breakpoint ${id} not found`,
-        { id },
-      );
-    }
-
-    return {
-      id: id,
-      location: bp.location,
-      enabled: bp.enabled,
-      hitCount: bp.hitCount || 0,
-      ignoreCount: 0,
-      condition: null,
-    };
-  }
-
-  async getTypeInfo(typeName: string, includeFields?: boolean, _includeTemplateArgs?: boolean): Promise<TypeInfo> {
-    return this.executeCommand(async (executor) => {
-      // Convert type name to JDWP signature format if needed
-      const signature = typeName.startsWith("L") && typeName.endsWith(";")
-        ? typeName
-        : `L${typeName.replace(/\./g, "/")};`;
-
-      // Find class by signature
-      const classInfo = await vm.classByName(executor, signature);
-      if (!classInfo) {
-        throw new APIError(
-          ErrorType.CommandError,
-          ErrorCodes.ResourceNotFound,
-          `Type '${typeName}' not found`,
-          { typeName },
-        );
-      }
-
-      // Get class signature for human-readable name
-      const classSignature = await referenceType.getSignature(executor, classInfo.refID);
-      const readableName = classSignature
-        ? classSignature.replace(/^L|;$/g, "").replace(/\//g, ".")
-        : typeName;
-
-      // Get fields for enum detection (always, even without includeFields)
-      const rawFields = await referenceType.getFields(executor, classInfo.refID);
-
-      // Detect enum type: Java compiler adds a synthetic $VALUES field to enum classes
-      const isEnumeration = rawFields.some(f => f.name === "$VALUES" || f.name === "ENUM$VALUES");
-
-      // Get fields for display if requested
-      let fields: FieldInfo[] = [];
-      if (includeFields) {
-        fields = rawFields.map((f) => ({
-          name: f.name,
-          typeName: jdwpSignatureToType(f.signature),
-          offset: 0,
-          byteSize: 0,
-          isStatic: (f.modifiers & 0x0008) !== 0,
-        }));
-      }
-
-      return {
-        name: readableName,
-        byteSize: 0, // JDWP doesn't provide byte size directly
-        isPointer: false,
-        isArray: signature.startsWith("["),
-        isStruct: false,
-        isClass: !signature.startsWith("["),
-        isUnion: false,
-        isEnumeration,
-        numTemplateArgs: 0,
-        templateArgs: [],
-        fields,
-        baseClasses: [], // JDWP provides interfaces but not base classes through simple API
-        enumValues: isEnumeration
-          ? rawFields
-              .filter(f => (f.modifiers & 0x0019) === 0x0019) // ACC_STATIC | ACC_FINAL | ACC_PUBLIC = enum constants
-              .map(f => ({ name: f.name, value: BigInt(0) }))
-          : [],
-      };
-    });
+  async getTypeInfo(typeName: string, includeFields?: boolean, includeTemplateArgs?: boolean): Promise<TypeInfo> {
+    return getTypeInfoImpl((fn) => this.executeCommand(fn), typeName, includeFields, includeTemplateArgs);
   }
 
   async getSymbol(threadId: string, frameIndex: number, symbolName?: string, fuzzyMatch?: boolean): Promise<SymbolInfo> {
-    return this.executeCommand(async (executor) => {
-      // Get the current frame's class context
-      const frames = await thread.getThreadFrames(executor, threadId, frameIndex, 1);
-      const frame = frames[0];
-      if (frame === undefined) {
-        throw new APIError(
-          ErrorType.CommandError,
-          ErrorCodes.ResourceNotFound,
-          "No stack frame found",
-          { threadId, frameIndex },
-        );
-      }
-
-      // Get all loaded classes for fuzzy matching
-      const allClasses = await vm.getAllClasses(executor);
-
-      if (symbolName) {
-        // Search for a specific class/symbol
-        const targetSignature = symbolName.startsWith("L")
-          ? symbolName
-          : `L${symbolName.replace(/\./g, "/")};`;
-
-        // Try to find the class
-        const classInfo = await vm.classByName(executor, targetSignature);
-        if (classInfo) {
-          const signature = await referenceType.getSignature(executor, classInfo.refID);
-          const readableName = signature
-            ? signature.replace(/^L|;$/g, "").replace(/\//g, ".")
-            : symbolName;
-
-          return {
-            name: readableName,
-            type: "code",
-            address: parseInt(classInfo.refID, 16) || 0,
-            size: 0,
-            module: "java",
-          };
-        }
-
-        // Fuzzy match if enabled
-        if (fuzzyMatch) {
-          for (const cls of allClasses) {
-            try {
-              const sig = await referenceType.getSignature(executor, cls.refID);
-              if (sig && sig.toLowerCase().includes(targetSignature.toLowerCase())) {
-                const readableName = sig.replace(/^L|;$/g, "").replace(/\//g, ".");
-                return {
-                  name: readableName,
-                  type: "code",
-                  address: parseInt(cls.refID, 16) || 0,
-                  size: 0,
-                  module: "java",
-                };
-              }
-            } catch {
-              continue;
-            }
-          }
-        }
-
-        throw new APIError(
-          ErrorType.CommandError,
-          ErrorCodes.ResourceNotFound,
-          `Symbol '${symbolName}' not found`,
-          { symbolName },
-        );
-      }
-
-      // No symbol name: return info about the current class
-      try {
-        const signatures = await referenceType.getSignature(executor, frame.location);
-        const readableName = signatures
-          ? signatures.replace(/^L|;$/g, "").replace(/\//g, ".")
-          : `class_${frame.location}`;
-
-        return {
-          name: readableName,
-          type: "code",
-          address: parseInt(frame.location, 16) || 0,
-          size: 0,
-          module: "java",
-        };
-      } catch {
-        throw new APIError(
-          ErrorType.CommandError,
-          ErrorCodes.ResourceNotFound,
-          "Could not resolve symbol for current frame",
-          { threadId, frameIndex },
-        );
-      }
-    });
+    return getSymbolImpl((fn) => this.executeCommand(fn), threadId, frameIndex, symbolName, fuzzyMatch);
   }
 
   async getTargetMetadata(): Promise<TargetMetadata> {
@@ -2014,100 +749,11 @@ export class JDWPClient implements DebugProtocol, ExtendedDebugProtocol {
         "Not connected",
       );
     }
-
-    return this.executeCommand(async (executor) => {
-      // Get JVM version info for runtime details
-      let runtimeVersion = "java";
-      try {
-        const versionInfo = await vm.getVersion(executor);
-        runtimeVersion = versionInfo.runtimeVersion;
-      } catch {
-        // use default
-      }
-
-      // Count loaded classes
-      let numClasses = 0;
-      try {
-        const allClasses = await vm.getAllClasses(executor);
-        numClasses = allClasses.length;
-      } catch {
-        // use default
-      }
-
-      // Get class paths for module-like info
-      let classpathCount = 0;
-      try {
-        const classPaths = await vm.getClassPaths(executor);
-        classpathCount = classPaths.classpath.length + classPaths.bootClasspath.length;
-      } catch {
-        // use default
-      }
-
-      return {
-        executable: runtimeVersion,
-        triple: `java-${process.arch}`,
-        numModules: classpathCount,
-        numSections: numClasses,
-        numSymbols: numClasses,
-      };
-    });
+    return getTargetMetadataImpl((fn) => this.executeCommand(fn));
   }
 
   async getThreadBatchInfo(threadId: string): Promise<ThreadBatchInfo> {
-    return this.executeCommand(async (executor) => {
-      const frameCount = await thread.getThreadFrameCount(executor, threadId);
-      if (frameCount === 0) {
-        return {
-          threadId,
-          functions: [],
-          files: [],
-          lines: [],
-          addresses: [],
-          modules: [],
-        };
-      }
-
-      const frames = await thread.getThreadFrames(executor, threadId, 0, frameCount);
-      const functions: string[] = [];
-      const files: string[] = [];
-      const lines: number[] = [];
-      const addresses: bigint[] = [];
-      const modules: string[] = ["java"];
-
-      for (const frame of frames) {
-        // Resolve method name from methodID
-        let methodName = frame.method;
-        try {
-          const sig = await referenceType.getSignature(executor, frame.location);
-          const className = sig ? sig.replace(/^L|;$/g, "").replace(/\//g, ".") : frame.location;
-          methodName = `${className}.${frame.method}`;
-        } catch {
-          // Use raw method ID as fallback
-        }
-        functions.push(methodName);
-
-        // Resolve source file and line from location
-        try {
-          const sig = await referenceType.getSignature(executor, frame.location);
-          const sourcePath = sig ? sig.replace(/^L|;$/g, "").replace(/\//g, "/") + ".java" : "unknown";
-          files.push(sourcePath);
-        } catch {
-          files.push("unknown");
-        }
-
-        lines.push(0); // Line number not directly available from frame info
-        addresses.push(BigInt(0));
-      }
-
-      return {
-        threadId,
-        functions,
-        files,
-        lines,
-        addresses,
-        modules,
-      };
-    });
+    return getThreadBatchInfoImpl((fn) => this.executeCommand(fn), threadId);
   }
 
   supportsFeature(feature: FeatureName): boolean {

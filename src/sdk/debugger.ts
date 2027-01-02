@@ -41,6 +41,9 @@ import type {
 import { DebuggerEventEmitter } from "./events.js";
 import type { SdkEventMap, WaitForStopOptions } from "./events.js";
 import { createQuery } from "./query/index.js";
+import { createDataQuery } from "./data-query.js";
+import type { DataQuery } from "./data-query.js";
+import { StopWaiter } from "./stop-waiter.js";
 import type { QueryModule, VariableDetail } from "./query/index.js";
 import { readSourceContext } from "./query/index.js";
 import { createAssert } from "./assert/index.js";
@@ -107,7 +110,7 @@ export type {
   WatchHandle,
   WatchOptions,
 } from "./debugger-types.js";
-import { startWatch } from "./debugger-watch.js";
+import { DebuggerWatch } from "./watch-service.js";
 
 // ─── Debugger Main Class ─────────────────────────────────────────────────────
 
@@ -127,8 +130,10 @@ import { startWatch } from "./debugger-watch.js";
  */
 export class Debugger {
   private manager: SessionManager;
+  private readonly _watch: DebuggerWatch;
   private _events = new DebuggerEventEmitter();
   private _query: QueryModule | null = null;
+  private _dataQuery: DataQuery | null = null;
   private _assert: AssertModule | null = null;
   private _format: FormatModule | null = null;
   private _perf: PerfClient | null = null;
@@ -141,7 +146,7 @@ export class Debugger {
   private _target: TargetController | null = null;
   private _targetPump: ReturnType<typeof setInterval> | null = null;
   /** Stop-event watermark captured before the most recent resume operation */
-  private _stopWatermark: number | null = null;
+  private _stopWaiter: StopWaiter | null = null;
   /** Serialization chain for logpoint hit handling */
   private _logpointChain: Promise<void> = Promise.resolve();
   /** Serialization chain for lifecycle operations (connect/disconnect/switch) */
@@ -168,6 +173,12 @@ export class Debugger {
       this._sourceContextLines = Math.floor(ctxLines);
     }
     this.manager = new SessionManager();
+    this._watch = new DebuggerWatch(
+      this.manager,
+      () => this.requireClient(),
+      () => this.requireExtendedClient(),
+      () => this._config.protocol,
+    );
     this._events.setLifecycleHandler((event) => this.handleProtocolEvent(event));
   }
 
@@ -477,7 +488,7 @@ export class Debugger {
       this._connected = false;
       this._state = "disconnected";
       this.disposeLogpoints();
-      this._stopWatermark = null;
+      this.stopWaiter.reset();
       this._daemon?.close();
       this._daemon = null;
       this.stopTargetOutputPump();
@@ -584,170 +595,45 @@ export class Debugger {
 
   // ─── Stop Waiting ───
 
+  private get stopWaiter(): StopWaiter {
+    if (!this._stopWaiter) {
+      this._stopWaiter = new StopWaiter({
+        isConnected: () => this._connected,
+        getDaemon: () => this._daemon,
+        getEvents: () => this._events,
+        isLogpointLocation: (location) => {
+          for (const entry of this._logpoints) {
+            if (entry.handle.location === location) return true;
+          }
+          return false;
+        },
+        getCurrentSessionId: () => this.manager.getCurrentSessionId() ?? undefined,
+        handleProtocolEvent: (event) => this.handleProtocolEvent(event),
+      });
+    }
+    return this._stopWaiter;
+  }
+
+  /** Capture the event watermark before a stop-producing operation. */
+  private async captureStopWatermark(): Promise<void> {
+    return this.stopWaiter.capture();
+  }
+
   /**
    * Wait for the next stop event (breakpoint, exception, step, pause).
    *
    * By default the wait uses the watermark captured before the most recent
-   * resume/stop-producing operation (continue, step, pause, breakpoint), so a
-   * stop dispatched between that operation and this call is still matched.
-   * Pass `since: "new"` for strict call-time semantics, or `since: "all"` to
-   * receive the most recent buffered stop immediately. Logpoint hits never
-   * surface here: they auto-continue and the wait continues to the next real
-   * stop.
+   * resume/stop-producing operation, so a stop dispatched between that
+   * operation and this call is still matched. Pass `since: "new"` for strict
+   * call-time semantics, or `since: "all"` to receive the most recent buffered
+   * stop immediately. Logpoint hits never surface here: they auto-continue and
+   * the wait continues to the next real stop.
    *
    * @param options - Wait options
    * @returns The stop event, or null on timeout/cancellation
-   *
-   * @example
-   * ```ts
-   * await dbg.continue();
-   * const stop = await dbg.waitForStop({ timeout: 30_000 });
-   * if (stop) console.log(stop.type, stop.location);
-   * ```
    */
   async waitForStop(options?: WaitForStopOptions): Promise<DebugEvent | null> {
-    if (!this._connected) {
-      throw commandError(ErrorCodes.ResourceNotFound, "No active debug session");
-    }
-    const opts = options ?? {};
-    const watermark = this._stopWatermark;
-    this._stopWatermark = null;
-    if (this._daemon !== null) {
-      return this.waitForStopViaDaemon(opts, watermark);
-    }
-    return this.waitForStopLocal(opts, watermark);
-  }
-
-  /**
-   * Capture an event-buffer watermark before an operation that may stop the
-   * target, so a subsequent waitForStop() cannot miss a stop dispatched or
-   * buffered in between. Failures fall back to call-time semantics.
-   */
-  private async captureStopWatermark(): Promise<void> {
-    if (this._daemon !== null) {
-      if (typeof this._daemon.latestSeq !== "function") {
-        this._stopWatermark = null;
-        return;
-      }
-      try {
-        const sessionId = this.manager.getCurrentSessionId() ?? undefined;
-        this._stopWatermark = await this._daemon.latestSeq(sessionId);
-      } catch {
-        this._stopWatermark = null;
-      }
-      return;
-    }
-    this._stopWatermark = this._events.stopSequenceValue;
-  }
-
-  /** Whether the event is a logpoint hit (which must not surface as a stop) */
-  private isLogpointHit(event: DebugEvent): boolean {
-    if (event.type !== "breakpoint") return false;
-    if (this._logpoints.size === 0) return false;
-    for (const entry of this._logpoints) {
-      if (entry.handle.location === event.location) return true;
-    }
-    return false;
-  }
-
-  /**
-   * Wait for a stop through the daemon's event buffer.
-   *
-   * Uses an explicit watermark captured before the resume operation so
-   * multiple consumers on the same session do not steal each other's events,
-   * and so a stop buffered between resume and this call is still matched.
-   * The wait can be cancelled through `options.signal`, which also cancels
-   * the server-side await instead of leaving it hanging.
-   */
-  private async waitForStopViaDaemon(
-    options: WaitForStopOptions,
-    watermark: number | null,
-  ): Promise<DebugEvent | null> {
-    const daemon = this._daemon;
-    if (daemon === null) {
-      return this._events.waitForStop(options);
-    }
-    const sessionId = this.manager.getCurrentSessionId() ?? undefined;
-    const timeout = options.timeoutMs ?? options.timeout ?? DEFAULT_STOP_WAIT_TIMEOUT_MS;
-    const effectiveTimeout = timeout > 0 ? timeout : 24 * 60 * 60 * 1000;
-
-    if (options.since === "all") {
-      const result = (await daemon.awaitStop(
-        effectiveTimeout,
-        sessionId,
-        undefined,
-        "all",
-        options.signal,
-      )) as { seq: number; event: DebugEvent } | null;
-      const event = result?.event ?? null;
-      if (event !== null) {
-        this.handleProtocolEvent(event);
-      }
-      return event;
-    }
-
-    // A captured watermark means a resume operation precedes this call and
-    // the wait is relative to it. Without one, use strict call-time "new"
-    // semantics so a bare waitForStop() never consumes the shared server
-    // await cursor (which would let concurrent consumers steal events).
-    const mode: "since" | "new" =
-      options.since === "new" || watermark === null ? "new" : "since";
-    let afterSeq = mode === "since" && watermark !== null ? watermark : undefined;
-    const deadline = timeout > 0 ? Date.now() + timeout : Number.POSITIVE_INFINITY;
-
-    for (;;) {
-      const remaining = timeout > 0 ? deadline - Date.now() : effectiveTimeout;
-      if (remaining <= 0) return null;
-      const result = (await daemon.awaitStop(
-        remaining,
-        sessionId,
-        afterSeq,
-        mode,
-        options.signal,
-      )) as { seq: number; event: DebugEvent } | null;
-      if (result === null) return null;
-      if (options.ignoreLogpoints === true || !this.isLogpointHit(result.event)) {
-        this.handleProtocolEvent(result.event);
-        return result.event;
-      }
-      // Logpoint hit: keep waiting for the next real stop after it.
-      afterSeq = result.seq;
-    }
-  }
-
-  /**
-   * Wait for a stop through the local event stream. The captured watermark
-   * becomes the baseline so stops dispatched between the resume operation and
-   * this call are still matched. Logpoint hits are filtered out: the wait
-   * continues strictly after the hit's sequence number.
-   */
-  private async waitForStopLocal(
-    options: WaitForStopOptions,
-    watermark: number | null,
-  ): Promise<DebugEvent | null> {
-    if (options.since === "all") {
-      return this._events.waitForStop({ since: "all" });
-    }
-    const strictNew = options.since === "new";
-    const timeout = options.timeoutMs ?? options.timeout ?? DEFAULT_STOP_WAIT_TIMEOUT_MS;
-    const deadline = timeout > 0 ? Date.now() + timeout : Number.POSITIVE_INFINITY;
-    let remaining = timeout;
-    let afterSeq: number | undefined =
-      !strictNew && watermark !== null ? watermark : undefined;
-
-    for (;;) {
-      const result = await this._events.waitForStopWithSeq({
-        timeout: remaining,
-        since: "new",
-        baseline: afterSeq,
-        signal: options.signal,
-      });
-      if (result === null) return null;
-      if (options.ignoreLogpoints === true || !this.isLogpointHit(result.event)) return result.event;
-      afterSeq = result.seq;
-      remaining = deadline - Date.now();
-      if (remaining <= 0) return null;
-    }
+    return this.stopWaiter.waitForStop(options);
   }
 
   // ─── Output ───
@@ -1453,6 +1339,20 @@ export class Debugger {
 
   // ─── Data Query ───
 
+  private get dataQuery(): DataQuery {
+    if (!this._dataQuery) {
+      this._dataQuery = createDataQuery({
+        requireClient: () => this.requireClient(),
+        requireExtendedClient: () => this.requireExtendedClient(),
+        resolveThreadId: (threadId) => this.resolveThreadId(threadId),
+        getActiveFrameIndex: () => this.manager.getActiveFrameIndex(),
+        getProtocolName: () => this._config.protocol,
+        getQuery: () => this.query,
+      });
+    }
+    return this._dataQuery;
+  }
+
   /**
    * Get local variables for the current scope.
    * @param options - Thread and frame selection (defaults to active context)
@@ -1464,13 +1364,7 @@ export class Debugger {
     optionsOrThreadId?: LocalsOptions | string,
     frameIndex?: number,
   ): Promise<Variable[]> {
-    const client = this.requireClient();
-    const isOptions = typeof optionsOrThreadId === "object";
-    const threadId = isOptions ? optionsOrThreadId.threadId : optionsOrThreadId;
-    const fi = isOptions ? optionsOrThreadId.frameIndex : frameIndex;
-    const tid = await this.resolveThreadId(threadId);
-    const resolvedFrame = fi ?? this.manager.getActiveFrameIndex();
-    return client.locals(tid, resolvedFrame);
+    return this.dataQuery.locals(optionsOrThreadId, frameIndex);
   }
 
   /**
@@ -1479,22 +1373,8 @@ export class Debugger {
    * @param options - Evaluation options
    * @returns Evaluation result
    */
-  async evaluate(
-    expression: string,
-    options?: EvalOptions,
-  ): Promise<EvalResult> {
-    const client = this.requireExtendedClient();
-    const tid = await this.resolveThreadId();
-    const frameIndex = this.manager.getActiveFrameIndex();
-
-    if (typeof client.eval !== "function") {
-      throw commandError(
-        ErrorCodes.UnsupportedCommand,
-        `Expression evaluation is not supported by the '${this._config.protocol}' protocol`,
-      );
-    }
-
-    return client.eval(expression, tid, frameIndex, options);
+  async evaluate(expression: string, options?: EvalOptions): Promise<EvalResult> {
+    return this.dataQuery.evaluate(expression, options);
   }
 
   /**
@@ -1503,15 +1383,8 @@ export class Debugger {
    * @param options - Inspection options
    * @returns Variable details
    */
-  async inspect(
-    name: string,
-    options?: InspectOptions,
-  ): Promise<VariableDetail | undefined> {
-    return this.query.variable(name, {
-      threadId: options?.threadId,
-      frameIndex: options?.frameIndex,
-      depth: options?.depth,
-    });
+  async inspect(name: string, options?: InspectOptions): Promise<VariableDetail | undefined> {
+    return this.dataQuery.inspect(name, options);
   }
 
   /**
@@ -1519,7 +1392,7 @@ export class Debugger {
    * @param objectId - Protocol-specific object handle
    */
   async fields(objectId: string): Promise<Variable[]> {
-    return this.requireClient().fields(objectId);
+    return this.dataQuery.fields(objectId);
   }
 
   /**
@@ -1528,14 +1401,7 @@ export class Debugger {
    * @param depth - Maximum expansion depth (default: 1)
    */
   async expand(objectId: string, depth = 1): Promise<ExpandedVariable[]> {
-    const client = this.requireExtendedClient();
-    if (typeof client.expandVariable !== "function") {
-      throw commandError(
-        ErrorCodes.UnsupportedCommand,
-        `Variable expansion is not supported by the '${this._config.protocol}' protocol`,
-      );
-    }
-    return client.expandVariable(objectId, depth);
+    return this.dataQuery.expand(objectId, depth);
   }
 
   /**
@@ -1551,17 +1417,7 @@ export class Debugger {
     optionsOrIncludeFields?: TypeInfoOptions | boolean,
     includeTemplateArgs?: boolean,
   ): Promise<TypeInfo> {
-    const client = this.requireExtendedClient();
-    if (typeof client.getTypeInfo !== "function") {
-      throw commandError(
-        ErrorCodes.UnsupportedCommand,
-        `Type information is not supported by the '${this._config.protocol}' protocol`,
-      );
-    }
-    const isOptions = typeof optionsOrIncludeFields === "object";
-    const includeFields = isOptions ? optionsOrIncludeFields.includeFields : optionsOrIncludeFields;
-    const templateArgs = isOptions ? optionsOrIncludeFields.includeTemplateArgs : includeTemplateArgs;
-    return client.getTypeInfo(typeName, includeFields, templateArgs);
+    return this.dataQuery.getTypeInfo(typeName, optionsOrIncludeFields, includeTemplateArgs);
   }
 
   /**
@@ -1577,35 +1433,14 @@ export class Debugger {
     symbolName?: string,
     fuzzyMatch?: boolean,
   ): Promise<SymbolInfo> {
-    const client = this.requireExtendedClient();
-    if (typeof client.getSymbol !== "function") {
-      throw commandError(
-        ErrorCodes.UnsupportedCommand,
-        `Symbol information is not supported by the '${this._config.protocol}' protocol`,
-      );
-    }
-    const isOptions = typeof optionsOrThreadId === "object";
-    const threadId = isOptions ? optionsOrThreadId.threadId : optionsOrThreadId;
-    const fi = isOptions ? optionsOrThreadId.frameIndex : frameIndex;
-    const name = isOptions ? optionsOrThreadId.symbolName : symbolName;
-    const fuzzy = isOptions ? optionsOrThreadId.fuzzyMatch : fuzzyMatch;
-    const tid = await this.resolveThreadId(threadId);
-    const resolvedFrame = fi ?? this.manager.getActiveFrameIndex();
-    return client.getSymbol(tid, resolvedFrame, name, fuzzy);
+    return this.dataQuery.getSymbol(optionsOrThreadId, frameIndex, symbolName, fuzzyMatch);
   }
 
   /**
    * Get target metadata such as executable and module counts.
    */
   async getTargetMetadata(): Promise<TargetMetadata> {
-    const client = this.requireExtendedClient();
-    if (typeof client.getTargetMetadata !== "function") {
-      throw commandError(
-        ErrorCodes.UnsupportedCommand,
-        `Target metadata is not supported by the '${this._config.protocol}' protocol`,
-      );
-    }
-    return client.getTargetMetadata();
+    return this.dataQuery.getTargetMetadata();
   }
 
   /**
@@ -1613,23 +1448,14 @@ export class Debugger {
    * @param threadId - Thread ID (defaults to active thread)
    */
   async getThreadBatchInfo(threadId?: string): Promise<ThreadBatchInfo> {
-    const client = this.requireExtendedClient();
-    if (typeof client.getThreadBatchInfo !== "function") {
-      throw commandError(
-        ErrorCodes.UnsupportedCommand,
-        `Thread batch information is not supported by the '${this._config.protocol}' protocol`,
-      );
-    }
-    const tid = await this.resolveThreadId(threadId);
-    return client.getThreadBatchInfo(tid);
+    return this.dataQuery.getThreadBatchInfo(threadId);
   }
 
   /**
    * Get all threads.
    */
   async threads(): Promise<ThreadInfo[]> {
-    const client = this.requireClient();
-    return client.threads();
+    return this.dataQuery.threads();
   }
 
   /**
@@ -1637,9 +1463,7 @@ export class Debugger {
    * @param threadId - Thread ID (defaults to active thread)
    */
   async stack(threadId?: string): Promise<StackFrame[]> {
-    const client = this.requireClient();
-    const tid = await this.resolveThreadId(threadId);
-    return client.stack(tid);
+    return this.dataQuery.stack(threadId);
   }
 
   /**
@@ -1647,9 +1471,7 @@ export class Debugger {
    * @param threadId - Thread ID (defaults to active thread)
    */
   async threadState(threadId?: string): Promise<string> {
-    const client = this.requireClient();
-    const tid = await this.resolveThreadId(threadId);
-    return client.threadState(tid);
+    return this.dataQuery.threadState(threadId);
   }
 
   /**
@@ -1659,8 +1481,7 @@ export class Debugger {
    * @param value - New value
    */
   async setField(objectId: string, fieldId: string, value: unknown): Promise<void> {
-    const client = this.requireClient();
-    await client.setField(objectId, fieldId, value);
+    return this.dataQuery.setField(objectId, fieldId, value);
   }
 
   // ─── Query Module ───
@@ -1991,29 +1812,7 @@ export class Debugger {
     callback: (newValue: unknown, oldValue: unknown) => void,
     options?: WatchOptions,
   ): Promise<WatchHandle> {
-    let lastValue: unknown = undefined;
-
-    return startWatch(
-      async () => {
-        const tid = options?.threadId ?? this.manager.getActiveThread();
-        const frameIndex = options?.frameIndex ?? this.manager.getActiveFrameIndex();
-        if (!tid) return;
-        const locals = await this.requireClient().locals(tid, frameIndex);
-        const variable = locals.find((v) => v.name === name);
-        if (variable) {
-          const newValue = variable.value;
-          if (!Object.is(newValue, lastValue)) {
-            const old = lastValue;
-            lastValue = newValue;
-            callback(newValue, old);
-          }
-        }
-      },
-      {
-        interval: options?.intervalMs ?? options?.interval ?? 200,
-        timeout: options?.timeoutMs ?? options?.timeout ?? 30000,
-      },
-    );
+    return this._watch.watchVariable(name, callback, options);
   }
 
   /**
@@ -2030,35 +1829,7 @@ export class Debugger {
     callback: (result: EvalResult, oldResult: EvalResult | undefined) => void,
     options?: WatchOptions,
   ): Promise<WatchHandle> {
-    const client = this.requireExtendedClient();
-    if (typeof client.eval !== "function") {
-      throw commandError(
-        ErrorCodes.UnsupportedCommand,
-        `Expression evaluation is not supported by the '${this._config.protocol}' protocol`,
-      );
-    }
-
-    let lastResult: EvalResult | undefined;
-    return startWatch(
-      async () => {
-        const tid = options?.threadId ?? this.manager.getActiveThread();
-        const frameIndex = options?.frameIndex ?? this.manager.getActiveFrameIndex();
-        if (!tid) return;
-        const evalFn = client.eval;
-        if (evalFn === undefined) return;
-        const result = await evalFn(expr, tid, frameIndex);
-        const serialized = JSON.stringify(result.value);
-        if (serialized !== JSON.stringify(lastResult?.value)) {
-          const old = lastResult;
-          lastResult = result;
-          callback(result, old);
-        }
-      },
-      {
-        interval: options?.intervalMs ?? options?.interval ?? 500,
-        timeout: options?.timeoutMs ?? options?.timeout ?? 30000,
-      },
-    );
+    return this._watch.watchExpression(expr, callback, options);
   }
 
   /**

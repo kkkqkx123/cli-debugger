@@ -43,6 +43,7 @@ import type {
 } from "../../types/debug.js";
 import { APIError, ErrorType, ErrorCodes } from "../errors.js";
 import { LLDBBridge } from "./bridge.js";
+import { LLDBLowLevel } from "./lowlevel.js";
 import type {
   LLDBConfig,
   LLDBThreadInfo,
@@ -60,17 +61,15 @@ import type {
   LLDBThreadBatchInfo,
   LLDBProcessIOResult,
   LLDBBreakpointLocation,
-  LLDBWatchpoint,
-  LLDBInstruction,
-  LLDBRegisterWriteResult,
-  LLDBSignalPolicyResult,
-  LLDBSaveCoreResult,
 } from "./types.js";
 
 /**
  * LLDB Client
  * Implements ExtendedDebugProtocol for native debugging via LLDB
  */
+import { mapLldbThread, mapLldbFrame, mapLldbVariable, mapLldbEventType } from "./mappers.js";
+import { validateLLDBConfig } from "./config.js";
+
 export class LLDBClient implements ExtendedDebugProtocol {
   private config: LLDBConfig;
   private bridge: LLDBBridge;
@@ -82,6 +81,7 @@ export class LLDBClient implements ExtendedDebugProtocol {
   private currentFrameIndex = 0;
   /** Target PID captured from LLDB launch (used for perf targeting) */
   private perfPid: number | undefined;
+  private readonly lowlevel: LLDBLowLevel;
 
   constructor(config: DebugConfig) {
     // Extract extra fields before validation
@@ -100,50 +100,12 @@ export class LLDBClient implements ExtendedDebugProtocol {
     // Validate base configuration
     const validatedConfig = DebugConfigSchema.parse(config);
     // Validate and cast to LLDB-specific config
-    this.config = this.validateLLDBConfig(validatedConfig, extraConfig);
+    this.config = validateLLDBConfig(validatedConfig, extraConfig);
     this.bridge = new LLDBBridge({
       pythonPath: this.config.pythonPath,
       timeout: this.config.timeout,
     });
-  }
-
-  /**
-   * Validate LLDB-specific config
-   */
-  private validateLLDBConfig(config: DebugConfig, extra: Record<string, unknown>): LLDBConfig {
-    if (config.protocol !== "lldb") {
-      throw new APIError(
-        ErrorType.InputError,
-        ErrorCodes.InvalidInput,
-        `Expected protocol 'lldb', got '${config.protocol}'`,
-        { protocol: config.protocol },
-      );
-    }
-
-    const target = extra["target"] as string | undefined;
-    if (!target) {
-      throw new APIError(
-        ErrorType.InputError,
-        ErrorCodes.InvalidInput,
-        "LLDB requires 'target' configuration",
-        { protocol: config.protocol },
-      );
-    }
-
-    // Build LLDBConfig with defaults
-    return {
-      protocol: "lldb",
-      target: target,
-      coreFile: extra["coreFile"] as string | undefined,
-      pythonPath: extra["pythonPath"] as string | undefined,
-      attachPid: extra["attachPid"] as number | undefined,
-      waitFor: (extra["waitFor"] as boolean) ?? false,
-      timeout: config.timeout,
-      launchArgs: extra["launchArgs"] as string[] | undefined,
-      env: extra["env"] as Record<string, string> | undefined,
-      workingDir: extra["workingDir"] as string | undefined,
-      stopAtEntry: (extra["stopAtEntry"] as boolean) ?? false,
-    };
+    this.lowlevel = new LLDBLowLevel(this.bridge, () => this.ensureConnected());
   }
 
   // ==================== Lifecycle ====================
@@ -262,7 +224,7 @@ export class LLDBClient implements ExtendedDebugProtocol {
 
     const lldbThreads = await this.bridge.call<LLDBThreadInfo[]>("threads", {});
 
-    return lldbThreads.map((t) => this.lldbThreadToThreadInfo(t));
+    return lldbThreads.map((t) => mapLldbThread(t));
   }
 
   async stack(threadId: string): Promise<StackFrame[]> {
@@ -273,7 +235,7 @@ export class LLDBClient implements ExtendedDebugProtocol {
       depth: 50,
     });
 
-    return frames.map((f) => this.lldbFrameToStackFrame(f));
+    return frames.map((f) => mapLldbFrame(f));
   }
 
   async threadState(threadId: string): Promise<string> {
@@ -462,7 +424,7 @@ export class LLDBClient implements ExtendedDebugProtocol {
       frameIndex,
     });
 
-    return vars.map((v) => this.lldbVariableToVariable(v));
+    return vars.map((v) => mapLldbVariable(v));
   }
 
   async fields(objectId: string): Promise<Variable[]> {
@@ -488,7 +450,7 @@ export class LLDBClient implements ExtendedDebugProtocol {
       varName,
     });
 
-    return fields.map((v) => this.lldbVariableToVariable(v));
+    return fields.map((v) => mapLldbVariable(v));
   }
 
   async setField(
@@ -543,7 +505,7 @@ export class LLDBClient implements ExtendedDebugProtocol {
     const currentThread = threads.find((t) => t.state === "stopped");
 
     return {
-      type: this.mapEventType(event.type, event.description),
+      type: mapLldbEventType(event.type, event.description),
       threadId: currentThread?.id ?? "",
       location: currentThread?.name ?? "",
       timestamp: new Date(),
@@ -582,7 +544,7 @@ export class LLDBClient implements ExtendedDebugProtocol {
       {},
     );
 
-    return this.lldbThreadToThreadInfo(result);
+    return mapLldbThread(result);
   }
 
   /**
@@ -606,7 +568,7 @@ export class LLDBClient implements ExtendedDebugProtocol {
       threadId: parseInt(threadId, 10),
     });
 
-    return this.lldbFrameToStackFrame(result);
+    return mapLldbFrame(result);
   }
 
   /**
@@ -669,7 +631,7 @@ export class LLDBClient implements ExtendedDebugProtocol {
       path,
     });
 
-    return this.lldbVariableToVariable(result);
+    return mapLldbVariable(result);
   }
 
   /**
@@ -777,71 +739,6 @@ export class LLDBClient implements ExtendedDebugProtocol {
         ErrorCodes.ConnectionClosed,
         "Not connected to LLDB",
       );
-    }
-  }
-
-  private lldbThreadToThreadInfo(t: LLDBThreadInfo): ThreadInfo {
-    return {
-      id: String(t.id),
-      name: t.name,
-      state: t.state,
-      status: t.stopReason,
-      isSuspended: t.state === "stopped" || t.state === "suspended",
-      isDaemon: false,
-      priority: 0,
-      createdAt: new Date(),
-    };
-  }
-
-  private lldbFrameToStackFrame(f: LLDBStackFrame): StackFrame {
-    return {
-      id: String(f.id),
-      location: f.location,
-      method: f.method,
-      line: f.line,
-      isNative: true, // LLDB is always native
-    };
-  }
-
-  private lldbVariableToVariable(v: LLDBVariable): Variable {
-    return {
-      name: v.name,
-      type: v.type,
-      value: v.value,
-      isPrimitive:
-        !v.isPointer && !v.isArray && !v.isStruct && v.numChildren === 0,
-      isNull: v.isNil,
-    };
-  }
-
-  private mapEventType(type: string, description = ""): DebugEvent["type"] {
-    const detail = `${type} ${description}`.toLowerCase();
-    switch (type) {
-      case "stopped":
-        if (detail.includes("breakpoint")) return "breakpoint";
-        if (detail.includes("step") || detail.includes("plan")) return "step";
-        if (detail.includes("signal") || detail.includes("exception") || detail.includes("crash")) {
-          return "exception";
-        }
-        return "stopped";
-      case "stepping":
-        return "step";
-      case "breakpoint":
-        return "breakpoint";
-      case "step":
-        return "step";
-      case "pause":
-      case "suspended":
-        return "pause";
-      case "crashed":
-      case "signal":
-      case "exception":
-        return "exception";
-      case "exited":
-      case "terminated":
-        return "terminated";
-      default:
-        return "stopped";
     }
   }
 
@@ -981,133 +878,44 @@ export class LLDBClient implements ExtendedDebugProtocol {
   // ==================== Watchpoints / Memory / Disassembly (native) ====================
 
   async setWatchpoint(options: WatchpointOptions): Promise<WatchpointInfo> {
-    this.ensureConnected();
-    const result = await this.bridge.call<LLDBWatchpoint>("setWatchpoint", {
-      address: options.address,
-      expression: options.expression,
-      size: options.size,
-      read: options.read,
-      write: options.write,
-      threadId: this.threadIdOrUndefined(options.threadId),
-      frameIndex: options.frameIndex,
-    });
-    return this.lldbWatchpointToInfo(result);
+    return this.lowlevel.setWatchpoint(options);
   }
 
   async watchpoints(): Promise<WatchpointInfo[]> {
-    this.ensureConnected();
-    const result = await this.bridge.call<LLDBWatchpoint[]>("watchpoints", {});
-    return result.map((watchpoint) => this.lldbWatchpointToInfo(watchpoint));
+    return this.lowlevel.watchpoints();
   }
 
   async removeWatchpoint(id: string): Promise<void> {
-    this.ensureConnected();
-    await this.bridge.call("removeWatchpoint", { id });
+    return this.lowlevel.removeWatchpoint(id);
   }
 
   async readMemory(options: MemoryReadOptions): Promise<MemoryReadResult> {
-    this.ensureConnected();
-    return await this.bridge.call<MemoryReadResult>("readMemory", {
-      address: options.address,
-      expression: options.expression,
-      size: options.size,
-      threadId: this.threadIdOrUndefined(options.threadId),
-      frameIndex: options.frameIndex,
-    });
+    return this.lowlevel.readMemory(options);
   }
 
   async writeMemory(options: MemoryWriteOptions): Promise<MemoryWriteResult> {
-    this.ensureConnected();
-    return await this.bridge.call<MemoryWriteResult>("writeMemory", {
-      address: options.address,
-      data: options.data,
-      format: options.format,
-    });
+    return this.lowlevel.writeMemory(options);
   }
 
   async disassemble(options: DisassembleOptions = {}): Promise<InstructionInfo[]> {
-    this.ensureConnected();
-    const result = await this.bridge.call<LLDBInstruction[]>("disassemble", {
-      threadId: this.threadIdOrUndefined(options.threadId),
-      frameIndex: options.frameIndex,
-      startAddress: options.startAddress,
-      count: options.count,
-    });
-    return result.map((instruction) => ({
-      address: instruction.address,
-      mnemonic: instruction.mnemonic,
-      operands: instruction.operands,
-      comment: instruction.comment ?? null,
-      symbol: instruction.symbol ?? null,
-      file: instruction.file ?? null,
-      line: instruction.line ?? 0,
-    }));
+    return this.lowlevel.disassemble(options);
   }
 
   async stepInstruction(threadId: string, options: StepInstructionOptions = {}): Promise<void> {
-    this.ensureConnected();
-    await this.bridge.call("stepInstruction", {
-      threadId: parseInt(threadId, 10),
-      count: options.count,
-      over: options.over,
-    });
+    return this.lowlevel.stepInstruction(threadId, options);
   }
 
   async writeRegister(options: RegisterWriteOptions): Promise<RegisterWriteResult> {
-    this.ensureConnected();
-    const result = await this.bridge.call<LLDBRegisterWriteResult>("writeRegister", {
-      threadId: this.threadIdOrUndefined(options.threadId),
-      frameIndex: options.frameIndex,
-      name: options.name,
-      value: options.value,
-    });
-    return {
-      name: result.name,
-      value: result.value,
-      ...(result.previousValue === undefined || result.previousValue === null
-        ? {}
-        : { previousValue: result.previousValue }),
-    };
+    return this.lowlevel.writeRegister(options);
   }
 
   async signalPolicy(options: SignalPolicyOptions): Promise<SignalPolicyResult> {
-    this.ensureConnected();
-    const result = await this.bridge.call<LLDBSignalPolicyResult>("signalPolicy", {
-      signal: options.signal,
-      action: options.action,
-    });
-    return {
-      signal: result.signal,
-      action: result.action as SignalPolicyResult["action"],
-    };
+    return this.lowlevel.signalPolicy(options);
   }
 
   async saveCore(path: string): Promise<SaveCoreResult> {
-    this.ensureConnected();
-    const result = await this.bridge.call<LLDBSaveCoreResult>("saveCore", { path });
-    return { path: result.path, success: result.success };
+    return this.lowlevel.saveCore(path);
   }
-
-  private threadIdOrUndefined(threadId?: string): number | undefined {
-    if (threadId === undefined || threadId === "") {
-      return undefined;
-    }
-    const parsed = parseInt(threadId, 10);
-    return Number.isNaN(parsed) ? undefined : parsed;
-  }
-
-  private lldbWatchpointToInfo(watchpoint: LLDBWatchpoint): WatchpointInfo {
-    return {
-      id: watchpoint.id,
-      address: watchpoint.address,
-      size: watchpoint.size,
-      read: watchpoint.read,
-      write: watchpoint.write,
-      hitCount: watchpoint.hitCount,
-      enabled: watchpoint.enabled,
-    };
-  }
-
   supportsFeature(feature: FeatureName): boolean {
     switch (feature) {
       case "eval":

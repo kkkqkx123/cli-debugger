@@ -39,9 +39,10 @@ import { APIError, ErrorType, ErrorCodes } from "../errors.js";
 import { CdpTransport, escapeRegexSpecialChars } from "../../cdp/transport.js";
 import { EventChannel } from "../events.js";
 import { resolveCdpPort } from "./adapter.js";
+import { CdpRemoteObjects } from "./remote-object.js";
 
 /** A CDP RemoteObject as returned in evaluation/property results */
-interface RemoteObject {
+export interface RemoteObject {
   type?: string;
   subtype?: string;
   value?: unknown;
@@ -87,6 +88,8 @@ const OUTPUT_DEDUPE_MS = 500;
 /**
  * CDP-based debug client for Node.js targets.
  */
+import { mapStopReason, resolveExceptionFilter, parseLocation } from "./helpers.js";
+
 export class CdpDebugClient {
   protected config: DebugConfig;
   protected transport: CdpTransport | null = null;
@@ -106,9 +109,11 @@ export class CdpDebugClient {
   private recentLogOutput = new Map<string, number>();
   /** Node version probed after connect (best effort); null until known */
   protected runtimeVersion: string | null = null;
+  private readonly remoteObjects: CdpRemoteObjects;
 
   constructor(config: DebugConfig) {
     this.config = config;
+    this.remoteObjects = new CdpRemoteObjects(() => this.requireTransport());
   }
 
   // ==================== Lifecycle ====================
@@ -374,7 +379,7 @@ export class CdpDebugClient {
     }
 
     if (type === "exception") {
-      const filter = this.resolveExceptionFilter(location || "uncaught");
+      const filter = resolveExceptionFilter(location || "uncaught");
       const bpId = `exception_bp_${this.nextBreakpointId++}`;
       this.breakpointMap.set(bpId, {
         id: bpId,
@@ -774,7 +779,7 @@ export class CdpDebugClient {
       this.lastException = p.data ?? null;
     }
 
-    const type = this.expectedPause && !isBreakpointHit ? "pause" : isBreakpointHit ? "breakpoint" : this.mapStopReason(reason);
+    const type = this.expectedPause && !isBreakpointHit ? "pause" : isBreakpointHit ? "breakpoint" : mapStopReason(reason);
     this.expectedPause = false;
     this.events.enqueue({
       type,
@@ -884,21 +889,6 @@ export class CdpDebugClient {
 
   // ==================== Helpers ====================
 
-  private mapStopReason(reason: string): DebugEvent["type"] {
-    if (reason === "exception" || reason === "promiserejection") return "exception";
-    if (reason === "step") return "step";
-    if (reason === "breakpoint") return "breakpoint";
-    return "stopped";
-  }
-
-  private resolveExceptionFilter(requested: string): "all" | "uncaught" {
-    const normalized = requested.toLowerCase();
-    if (normalized === "all" || normalized === "raised" || normalized === "caught") {
-      return "all";
-    }
-    return "uncaught";
-  }
-
   /** Collect the filters of all enabled exception breakpoints */
   private collectExceptionFilters(): Set<"all" | "uncaught"> {
     const filters = new Set<"all" | "uncaught">();
@@ -946,25 +936,7 @@ export class CdpDebugClient {
   }
 
   private async getPropertiesAsVariables(objectId: string): Promise<Variable[]> {
-    const response = await this.requireTransport().send("Runtime.getProperties", {
-      objectId,
-      ownProperties: true,
-    });
-    const result = (response["result"] as Array<{ name?: string; value?: RemoteObject }>) ?? [];
-    const out: Variable[] = [];
-    for (const item of result) {
-      if (!item.name || item.name.startsWith("__")) continue;
-      const parsed = this.parseRemoteObject(item.value);
-      out.push({
-        name: item.name,
-        type: parsed.type,
-        value: parsed.value,
-        isPrimitive: parsed.isPrimitive,
-        isNull: parsed.isNull,
-        ...(parsed.objectId ? { objectId: parsed.objectId } : {}),
-      });
-    }
-    return out;
+    return this.remoteObjects.getPropertiesAsVariables(objectId);
   }
 
   private parseRemoteObject(obj: RemoteObject | undefined): {
@@ -974,45 +946,8 @@ export class CdpDebugClient {
     isNull: boolean;
     objectId?: string;
   } {
-    if (!obj) {
-      return { value: null, type: "unknown", isPrimitive: true, isNull: true };
-    }
-    const isNull =
-      obj.subtype === "null" ||
-      obj.value === null ||
-      obj.type === "undefined" ||
-      (obj.type === "object" && obj.subtype === "undefined");
-    const isPrimitive = obj.type !== "object" || isNull;
-    let value: unknown;
-    if (isNull) {
-      value = null;
-    } else if (obj.type === "object") {
-      value = obj.description ?? obj.className ?? "Object";
-    } else {
-      value = obj.value;
-    }
-    return {
-      value,
-      type: obj.type ?? "unknown",
-      isPrimitive,
-      isNull,
-      ...(obj.objectId && !isNull ? { objectId: obj.objectId } : {}),
-    };
+    return this.remoteObjects.parseRemoteObject(obj);
   }
-}
-
-/** Split a "path:line" location, honoring Windows drive letters */
-function parseLocation(location: string): { sourcePath: string; line: number } {
-  const colonIndex = location.lastIndexOf(":");
-  if (colonIndex === -1) {
-    return { sourcePath: location, line: 1 };
-  }
-  const linePart = location.substring(colonIndex + 1);
-  const line = Number.parseInt(linePart, 10);
-  if (Number.isNaN(line)) {
-    return { sourcePath: location, line: 1 };
-  }
-  return { sourcePath: location.substring(0, colonIndex), line };
 }
 
 // urlToHttpOptions is imported for parity with inspector options handling

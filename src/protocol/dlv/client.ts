@@ -38,6 +38,12 @@ import * as infoApi from "./api/info.js";
 import * as checkpointApi from "./api/checkpoint.js";
 import * as configApi from "./api/config.js";
 import * as miscApi from "./api/misc.js";
+import { DlvInspection } from "./inspection.js";
+import { createDlvCommands } from "./commands.js";
+import type { DlvCommands } from "./commands.js";
+import { goroutineToThreadInfo, stackFrameToStackFrame, dlvVariableToVariable } from "./mappers.js";
+import { createThreadViews } from "./thread-views.js";
+import type { ThreadViews } from "./thread-views.js";
 
 /**
  * Delve Client
@@ -54,12 +60,16 @@ export class DlvClient implements ExtendedDebugProtocol {
   private lastStopSignature: string | undefined;
   /** Stop reason implied by the most recent execution-control command */
   private pendingStopKind: "step" | "pause" | null = null;
+  private readonly inspection: DlvInspection;
+  private _commands: DlvCommands | null = null;
+  private _threadViews: ThreadViews | null = null;
 
   constructor(config: DebugConfig, loadConfig?: DlvLoadConfig) {
     // Validate configuration
     this.config = DebugConfigSchema.parse(config);
     this.rpc = new DlvRpcClient(this.config.timeout);
     this.loadConfig = loadConfig ?? getDefaultLoadConfig();
+    this.inspection = new DlvInspection(this.rpc, () => this.ensureConnected(), this.breakpointMap);
   }
 
   /**
@@ -182,7 +192,7 @@ export class DlvClient implements ExtendedDebugProtocol {
       }
     }
 
-    return goroutines.map((g) => this.goroutineToThreadInfo(g));
+    return goroutines.map((g) => goroutineToThreadInfo(g));
   }
 
   async stack(threadId: string): Promise<StackFrame[]> {
@@ -191,7 +201,7 @@ export class DlvClient implements ExtendedDebugProtocol {
     const goroutineId = parseInt(threadId, 10);
     const frames = await stackApi.stacktraceGoroutine(this.rpc, goroutineId);
 
-    return (frames || []).map((f, i) => this.stackFrameToStackFrame(f, i));
+    return (frames || []).map((f, i) => stackFrameToStackFrame(f, i));
   }
 
   /**
@@ -203,7 +213,7 @@ export class DlvClient implements ExtendedDebugProtocol {
     const goroutineId = parseInt(threadId, 10);
     const frames = await stackApi.stacktraceWithDefers(this.rpc, goroutineId, depth);
 
-    return frames.map((f, i) => this.stackFrameToStackFrame(f, i));
+    return frames.map((f, i) => stackFrameToStackFrame(f, i));
   }
 
   /**
@@ -215,7 +225,7 @@ export class DlvClient implements ExtendedDebugProtocol {
     const goroutineId = parseInt(threadId, 10);
     const frames = await stackApi.stacktraceFull(this.rpc, goroutineId, depth);
 
-    return frames.map((f, i) => this.stackFrameToStackFrame(f, i));
+    return frames.map((f, i) => stackFrameToStackFrame(f, i));
   }
 
   async threadState(threadId: string): Promise<string> {
@@ -231,87 +241,49 @@ export class DlvClient implements ExtendedDebugProtocol {
     return "waiting";
   }
 
-  /**
-   * List goroutines with pagination
-   */
-  async threadsPaginated(start = 0, count = 100): Promise<{
-    threads: ThreadInfo[];
-    nextIndex: number;
-    hasMore: boolean;
-  }> {
-    this.ensureConnected();
-
-    const result = await goroutineApi.listGoroutines(this.rpc, start, count);
-    const threads = result.Goroutines.map((g) => this.goroutineToThreadInfo(g));
-
-    return {
-      threads,
-      nextIndex: result.Nextg,
-      hasMore: result.Nextg >= 0,
-    };
+  private get threadViews(): ThreadViews {
+    if (!this._threadViews) {
+      this._threadViews = createThreadViews({
+        rpc: this.rpc,
+        ensureConnected: () => this.ensureConnected(),
+      });
+    }
+    return this._threadViews;
   }
 
-  /**
-   * List goroutines with filter
-   */
+  /** List goroutines with pagination */
+  async threadsPaginated(
+    start = 0,
+    count = 100,
+  ): Promise<{ threads: ThreadInfo[]; nextIndex: number; hasMore: boolean }> {
+    return this.threadViews.threadsPaginated(start, count);
+  }
+
+  /** List goroutines with filter */
   async threadsFiltered(params: {
     start?: number;
     count?: number;
     labels?: Record<string, string>;
     filter?: { kind: DlvFilterKind; arg: string | number | boolean };
   }): Promise<ThreadInfo[]> {
-    this.ensureConnected();
-
-    const result = await goroutineApi.listGoroutinesFiltered(this.rpc, params);
-    return result.Goroutines.map((g) => this.goroutineToThreadInfo(g));
+    return this.threadViews.threadsFiltered(params);
   }
 
-  /**
-   * List goroutines grouped by location
-   */
+  /** List goroutines grouped by location */
   async threadsGrouped(
     groupBy: "userloc" | "curloc" | "goloc" | "startloc" | "running" | "user",
   ): Promise<Map<string, ThreadInfo[]>> {
-    this.ensureConnected();
-
-    const result = await goroutineApi.listGoroutinesGrouped(this.rpc, groupBy);
-    const groupMap = goroutineApi.groupByToMap(result);
-
-    const resultMap = new Map<string, ThreadInfo[]>();
-    for (const [group, ids] of groupMap) {
-      const threads: ThreadInfo[] = [];
-      for (const id of ids) {
-        try {
-          const g = await goroutineApi.getGoroutine(this.rpc, id);
-          threads.push(this.goroutineToThreadInfo(g));
-        } catch {
-          // Skip if goroutine no longer exists
-        }
-      }
-      resultMap.set(group, threads);
-    }
-
-    return resultMap;
+    return this.threadViews.threadsGrouped(groupBy);
   }
 
-  /**
-   * List running goroutines only
-   */
+  /** List running goroutines only */
   async runningThreads(): Promise<ThreadInfo[]> {
-    this.ensureConnected();
-
-    const result = await goroutineApi.listRunningGoroutines(this.rpc);
-    return result.Goroutines.map((g) => this.goroutineToThreadInfo(g));
+    return this.threadViews.runningThreads();
   }
 
-  /**
-   * Get goroutine labels
-   */
+  /** Get goroutine labels */
   async getThreadLabels(threadId: string): Promise<Record<string, string>> {
-    this.ensureConnected();
-
-    const goroutineId = parseInt(threadId, 10);
-    return goroutineApi.getGoroutineLabels(this.rpc, goroutineId);
+    return this.threadViews.getThreadLabels(threadId);
   }
 
   // ==================== Execution Control ====================
@@ -532,7 +504,7 @@ export class DlvClient implements ExtendedDebugProtocol {
     const scope = variableApi.createEvalScope(goroutineId, frameIndex);
     const vars = await variableApi.listLocalVars(this.rpc, scope, this.loadConfig);
 
-    return vars.map((v) => this.dlvVariableToVariable(v));
+    return vars.map((v) => dlvVariableToVariable(v));
   }
 
   async fields(objectId: string): Promise<Variable[]> {
@@ -560,7 +532,7 @@ export class DlvClient implements ExtendedDebugProtocol {
       return [];
     }
 
-    return result.children.map((v) => this.dlvVariableToVariable(v));
+    return result.children.map((v) => dlvVariableToVariable(v));
   }
 
   async setField(objectId: string, fieldId: string, value: unknown): Promise<void> {
@@ -689,42 +661,6 @@ export class DlvClient implements ExtendedDebugProtocol {
     }
   }
 
-  private goroutineToThreadInfo(g: DlvGoroutine): ThreadInfo {
-    const funcName = g.userCurrentLoc.function?.name ?? "<unknown>";
-    const isRunning = g.threadId > 0;
-
-    return {
-      id: String(g.id),
-      name: funcName,
-      state: isRunning ? "running" : "waiting",
-      status: isRunning ? "running" : "waiting",
-      isSuspended: !isRunning,
-      isDaemon: g.systemStack,
-      priority: 0,
-      createdAt: new Date(),
-    };
-  }
-
-  private stackFrameToStackFrame(f: DlvStackFrame, index: number): StackFrame {
-    return {
-      id: String(index),
-      location: `${f.file}:${f.line}`,
-      method: f.function?.name ?? "<unknown>",
-      line: f.line,
-      isNative: f.systemStack,
-    };
-  }
-
-  private dlvVariableToVariable(v: DlvVariable): Variable {
-    return {
-      name: v.name,
-      type: v.type,
-      value: variableApi.parseVariableValue(v),
-      isPrimitive: variableApi.isPrimitive(v),
-      isNull: variableApi.isNil(v),
-    };
-  }
-
   // ==================== Extended Methods ====================
 
   /**
@@ -735,7 +671,7 @@ export class DlvClient implements ExtendedDebugProtocol {
     const goroutineId = parseInt(threadId, 10);
     const scope = variableApi.createEvalScope(goroutineId, frameIndex);
     const vars = await variableApi.listFunctionArgs(this.rpc, scope);
-    return vars.map((v) => this.dlvVariableToVariable(v));
+    return vars.map((v) => dlvVariableToVariable(v));
   }
 
   /**
@@ -753,7 +689,7 @@ export class DlvClient implements ExtendedDebugProtocol {
     );
     if (result) {
       this.currentFrameIndex = result.index;
-      return this.stackFrameToStackFrame(result.frame, result.index);
+      return stackFrameToStackFrame(result.frame, result.index);
     }
     return null;
   }
@@ -773,7 +709,7 @@ export class DlvClient implements ExtendedDebugProtocol {
     );
     if (result) {
       this.currentFrameIndex = result.index;
-      return this.stackFrameToStackFrame(result.frame, result.index);
+      return stackFrameToStackFrame(result.frame, result.index);
     }
     return null;
   }
@@ -819,139 +755,92 @@ export class DlvClient implements ExtendedDebugProtocol {
     await debuggerApi.nextInstruction(this.rpc, goroutineId);
   }
 
-  // ==================== Info Methods ====================
+  // ==================== Auxiliary Commands ====================
 
-  /**
-   * List functions
-   */
+  private get commands(): DlvCommands {
+    if (!this._commands) {
+      this._commands = createDlvCommands({
+        rpc: this.rpc,
+        ensureConnected: () => this.ensureConnected(),
+        clearBreakpointsState: () => this.breakpointMap.clear(),
+      });
+    }
+    return this._commands;
+  }
+
+  /** List functions */
   async listFunctions(filter?: string): Promise<string[]> {
-    this.ensureConnected();
-    return infoApi.listFunctions(this.rpc, filter);
+    return this.commands.listFunctions(filter);
   }
 
-  /**
-   * List packages
-   */
+  /** List packages */
   async listPackages(filter?: string): Promise<string[]> {
-    this.ensureConnected();
-    return infoApi.listPackages(this.rpc, filter);
+    return this.commands.listPackages(filter);
   }
 
-  /**
-   * List source files
-   */
+  /** List source files */
   async listSources(filter?: string): Promise<string[]> {
-    this.ensureConnected();
-    return infoApi.listSources(this.rpc, filter);
+    return this.commands.listSources(filter);
   }
 
-  /**
-   * List types
-   */
+  /** List types */
   async listTypes(filter?: string): Promise<string[]> {
-    this.ensureConnected();
-    const types = await infoApi.listTypes(this.rpc, filter);
-    return (types || []).map((t) => t.name);
+    return this.commands.listTypes(filter);
   }
 
-  /**
-   * List dynamic libraries
-   */
+  /** List dynamic libraries */
   async listLibraries(): Promise<infoApi.DlvLibrary[]> {
-    this.ensureConnected();
-    return infoApi.listLibraries(this.rpc);
+    return this.commands.listLibraries();
   }
 
-  /**
-   * Show source code
-   */
+  /** Show source code */
   async showSource(locspec?: string): Promise<infoApi.DlvSourceLocation> {
-    this.ensureConnected();
-    return infoApi.listSource(this.rpc, locspec);
+    return this.commands.showSource(locspec);
   }
 
-  // ==================== Checkpoint Methods ====================
-
-  /**
-   * Create checkpoint
-   */
+  /** Create checkpoint */
   async createCheckpoint(note?: string): Promise<DlvCheckpoint> {
-    this.ensureConnected();
-    return checkpointApi.createCheckpoint(this.rpc, note);
+    return this.commands.createCheckpoint(note);
   }
 
-  /**
-   * List checkpoints
-   */
+  /** List checkpoints */
   async listCheckpoints(): Promise<DlvCheckpoint[]> {
-    this.ensureConnected();
-    return checkpointApi.listCheckpoints(this.rpc);
+    return this.commands.listCheckpoints();
   }
 
-  /**
-   * Clear checkpoint
-   */
+  /** Clear checkpoint */
   async clearCheckpoint(id: number): Promise<void> {
-    this.ensureConnected();
-    await checkpointApi.clearCheckpoint(this.rpc, id);
+    return this.commands.clearCheckpoint(id);
   }
 
-  // ==================== Config Methods ====================
-
-  /**
-   * Get debugger config
-   */
+  /** Get debugger config */
   async getConfig(): Promise<configApi.DlvDebuggerConfig> {
-    this.ensureConnected();
-    return configApi.getConfig(this.rpc);
+    return this.commands.getConfig();
   }
 
-  /**
-   * Set debugger config
-   */
-  async setConfig(
-    config: Partial<configApi.DlvDebuggerConfig>,
-  ): Promise<void> {
-    this.ensureConnected();
-    await configApi.setConfig(this.rpc, config);
+  /** Set debugger config */
+  async setConfig(config: Partial<configApi.DlvDebuggerConfig>): Promise<void> {
+    return this.commands.setConfig(config);
   }
 
-  // ==================== Debug Operations ====================
-
-  /**
-   * Restart the debugged process
-   */
+  /** Restart the debugged process */
   async restart(position?: string, resetArgs = false, newArgs?: string[]): Promise<void> {
-    this.ensureConnected();
-    await debuggerApi.restart(this.rpc, position, resetArgs, newArgs);
-    // Clear breakpoint map as restart may discard breakpoints
-    this.breakpointMap.clear();
+    return this.commands.restart(position, resetArgs, newArgs);
   }
 
-  /**
-   * Dump core
-   */
+  /** Dump core */
   async dumpCore(outputPath: string): Promise<void> {
-    this.ensureConnected();
-    await miscApi.dumpCore(this.rpc, outputPath);
+    return this.commands.dumpCore(outputPath);
   }
 
-  /**
-   * Rebuild target
-   */
+  /** Rebuild target */
   async rebuild(): Promise<void> {
-    this.ensureConnected();
-    await miscApi.rebuild(this.rpc);
+    return this.commands.rebuild();
   }
 
-  // ==================== Target Methods ====================
-
-  /**
-   * Get target process info
-   */
+  /** Get target process info */
   async getTarget(): Promise<miscApi.DlvTarget> {
-    this.ensureConnected();
-    return miscApi.getTarget(this.rpc);
+    return this.commands.getTarget();
   }
 
   // ==================== Extended Features ====================
@@ -1012,237 +901,23 @@ export class DlvClient implements ExtendedDebugProtocol {
   }
 
   async getBreakpointInfo(id: string): Promise<ExtendedBreakpointInfo> {
-    this.ensureConnected();
-    const bp = this.breakpointMap.get(id);
-    if (!bp) {
-      throw new APIError(
-        ErrorType.InputError,
-        ErrorCodes.InvalidInput,
-        `Breakpoint ${id} not found`,
-        { id },
-      );
-    }
-
-    return {
-      id: id,
-      location: `${bp.file}:${bp.line}`,
-      enabled: !bp.disabled,
-      hitCount: bp.hitCount,
-      ignoreCount: 0,
-      condition: bp.Cond || null,
-    };
+    return this.inspection.getBreakpointInfo(id);
   }
 
   async getTypeInfo(typeName: string, includeFields?: boolean, _includeTemplateArgs?: boolean): Promise<TypeInfo> {
-    this.ensureConnected();
-
-    // Use listTypes to find type info
-    const types = await infoApi.listTypes(this.rpc, typeName);
-    const matchedType = types.find(t => t.name === typeName) || types[0];
-
-    if (!matchedType) {
-      throw new APIError(
-        ErrorType.CommandError,
-        ErrorCodes.ResourceNotFound,
-        `Type '${typeName}' not found`,
-        { typeName },
-      );
-    }
-
-    // Try to get fields via eval if requested
-    let fields: TypeInfo["fields"] = [];
-    if (includeFields) {
-      try {
-        const scope = variableApi.createEvalScope(0, 0);
-        // Use a dummy eval to get the type's fields
-        const result = await variableApi.evalExpr(this.rpc, `reflect.TypeOf(${typeName}{})`, scope);
-        // Map fields from the type's structure
-        try {
-          if (result.children) {
-            fields = result.children.map((child) => ({
-              name: child.name,
-              typeName: child.type,
-              offset: 0,
-              byteSize: 0,
-              isStatic: false,
-            }));
-          }
-        } catch {
-          // If eval fails, use the children info from the type
-          if (result.children) {
-            fields = result.children.map((child) => ({
-              name: child.name,
-              typeName: child.type,
-              offset: 0,
-              byteSize: 0,
-              isStatic: false,
-            }));
-          }
-        }
-      } catch {
-        // Fields not available
-      }
-    }
-
-    return {
-      name: matchedType.name,
-      byteSize: matchedType.size,
-      isPointer: false,
-      isArray: false,
-      isStruct: matchedType.kind === 7, // Struct kind
-      isClass: false,
-      isUnion: false,
-      isEnumeration: false,
-      numTemplateArgs: 0,
-      templateArgs: [],
-      fields,
-      baseClasses: [],
-      enumValues: [],
-    };
+    return this.inspection.getTypeInfo(typeName, includeFields, _includeTemplateArgs);
   }
 
   async getSymbol(threadId: string, frameIndex: number, symbolName?: string, fuzzyMatch?: boolean): Promise<SymbolInfo> {
-    this.ensureConnected();
-
-    if (symbolName) {
-      // Try to find the symbol by searching functions, types, and packages
-      try {
-        // Search functions first
-        const functions = await infoApi.listFunctions(this.rpc, fuzzyMatch ? "" : symbolName);
-        const matchedFunc = fuzzyMatch
-          ? functions.find(f => f.toLowerCase().includes(symbolName.toLowerCase()))
-          : functions.find(f => f === symbolName);
-
-        if (matchedFunc) {
-          return {
-            name: matchedFunc,
-            type: "code",
-            address: 0,
-            size: 0,
-            module: "go",
-          };
-        }
-      } catch {
-        // Fall through
-      }
-
-      try {
-        // Search types
-        const types = await infoApi.listTypes(this.rpc, fuzzyMatch ? "" : symbolName);
-        const matchedType = fuzzyMatch
-          ? types.find(t => t.name.toLowerCase().includes(symbolName.toLowerCase()))
-          : types.find(t => t.name === symbolName);
-
-        if (matchedType) {
-          return {
-            name: matchedType.name,
-            type: "data",
-            address: 0,
-            size: matchedType.size,
-            module: "go",
-          };
-        }
-      } catch {
-        // Fall through
-      }
-
-      try {
-        // Search packages as module info
-        const packages = await infoApi.listPackages(this.rpc, fuzzyMatch ? "" : symbolName);
-        const matchedPkg = fuzzyMatch
-          ? packages.find(p => p.toLowerCase().includes(symbolName.toLowerCase()))
-          : packages.find(p => p === symbolName);
-
-        if (matchedPkg) {
-          return {
-            name: matchedPkg,
-            type: "code",
-            address: 0,
-            size: 0,
-            module: "go",
-          };
-        }
-      } catch {
-        // Fall through
-      }
-
-      throw new APIError(
-        ErrorType.CommandError,
-        ErrorCodes.ResourceNotFound,
-        `Symbol '${symbolName}' not found`,
-        { symbolName },
-      );
-    }
-
-    // No symbol name: return current function context
-    try {
-      const state = await debuggerApi.getState(this.rpc);
-      const goroutine = state.currentGoroutine;
-      if (goroutine?.currentLoc?.function?.name) {
-        return {
-          name: goroutine.currentLoc.function.name,
-          type: "code",
-          address: 0,
-          size: 0,
-          module: "go",
-        };
-      }
-    } catch {
-      // Fall through
-    }
-
-    throw new APIError(
-      ErrorType.CommandError,
-      ErrorCodes.ResourceNotFound,
-      "Could not resolve symbol for current context",
-      { threadId, frameIndex },
-    );
+    return this.inspection.getSymbol(threadId, frameIndex, symbolName, fuzzyMatch);
   }
 
   async getTargetMetadata(): Promise<TargetMetadata> {
-    this.ensureConnected();
-    const target = await miscApi.getTarget(this.rpc);
-
-    // Get package count for numModules
-    let numModules = 0;
-    try {
-      const packages = await infoApi.listPackages(this.rpc);
-      numModules = packages.length;
-    } catch {
-      // Packages unavailable
-    }
-
-    return {
-      executable: target.cmd[0] || "",
-      triple: "go",
-      numModules,
-      numSections: 0,
-      numSymbols: 0,
-    };
+    return this.inspection.getTargetMetadata();
   }
 
   async getThreadBatchInfo(threadId: string): Promise<ThreadBatchInfo> {
-    this.ensureConnected();
-
-    const goroutineId = parseInt(threadId, 10);
-    const rawFrames = await stackApi.stacktraceFull(this.rpc, goroutineId, 50);
-
-    // Get module names from listPackages
-    let modules: string[] = [];
-    try {
-      modules = await infoApi.listPackages(this.rpc);
-    } catch {
-      // Packages unavailable
-    }
-
-    return {
-      threadId,
-      functions: rawFrames.map(f => f.function?.name ?? "<unknown>"),
-      files: rawFrames.map(f => f.file),
-      lines: rawFrames.map(f => f.line),
-      addresses: rawFrames.map(f => BigInt(f.pc)),
-      modules,
-    };
+    return this.inspection.getThreadBatchInfo(threadId);
   }
 
   async expandVariable(objectId: string, depth: number = 1): Promise<ExpandedVariable[]> {
